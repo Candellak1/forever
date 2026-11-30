@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
+import { isIPv4 } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import pg from 'pg';
@@ -28,6 +29,14 @@ if (!env.DATABASE_URL && env.PGDATABASE !== 'forever_chat') {
 
 const sha = value => createHash('sha256').update(value).digest();
 const codeHashes = codes.map(sha);
+// A shared PIN is only for this Mac and its direct, private Wi-Fi test address.
+const privateLan = certPath && origin.hostname === bind && isIPv4(bind) &&
+  /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/.test(bind);
+const testPin = env.FOREVER_TEST_PIN;
+if (testPin !== undefined && (!/^\d{4}$/.test(testPin) || (origin.protocol !== 'http:' && !privateLan))) {
+  throw new Error('Общий тестовый PIN доступен только на Mac или по прямому HTTPS в локальной сети.');
+}
+const testPinHash = testPin && sha(testPin);
 const pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 5, connectionTimeoutMillis: 5000 });
 pool.on('error', () => console.error('Соединение с БД прервано.'));
 try {
@@ -72,14 +81,14 @@ app.post('/api/login', async (req, res) => {
     failedLogins = 0;
   }
   if (failedLogins >= 30) return bad(res, 429, 'Слишком много попыток. Попробуй через минуту.');
+  const member = req.body?.member;
+  if (member !== 1 && member !== 2) return bad(res, 400, 'Выбери аккаунт.');
   const supplied = sha(typeof req.body?.code === 'string' ? req.body.code : '');
-  const index = codeHashes.findIndex(hash => timingSafeEqual(hash, supplied));
-  if (index < 0) {
+  if (!timingSafeEqual(testPinHash || codeHashes[member - 1], supplied)) {
     failedLogins++;
     return bad(res, 401, 'Проверь код входа.');
   }
   const token = randomBytes(32).toString('base64url');
-  const member = index + 1;
   await pool.query("UPDATE home_members SET session_hash=$1, expires_at=now()+interval '7 days' WHERE id=$2",
     [sha(token), member]);
   res.cookie(cookie, token, { ...cookieOptions, maxAge: sessionAge }).json({ member });

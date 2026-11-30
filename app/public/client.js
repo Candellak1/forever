@@ -133,7 +133,9 @@ el('login').onsubmit = async event => {
   const button = el('login').querySelector('button');
   button.disabled = true;
   try {
-    const { member } = await api('login', { code: el('code').value.trim() });
+    const { member } = await api('login', {
+      member: Number(el('member').value), code: el('code').value.trim(),
+    });
     el('code').value = '';
     signedIn(member);
   } catch (error) {
