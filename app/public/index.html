@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8eeeb">
+  <title>forever. — Дом для двоих</title>
+  <link rel="icon" href="/mark.png">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/client.js"></script>
+</head>
+<body>
+  <main id="entrance" class="entrance">
+    <article class="welcome">
+      <div class="door" aria-hidden="true"><span>✦</span></div>
+      <p class="wordmark">forever.</p>
+      <p class="signature" lang="en">You. Me. Always.</p>
+      <h1>Дом для двоих</h1>
+      <form id="login" hidden>
+        <label for="member">Аккаунт</label>
+        <select id="member">
+          <option value="1">Луна</option>
+          <option value="2">Солнце</option>
+        </select>
+        <label for="code">Твой код входа</label>
+        <input id="code" type="password" maxlength="128" required autocomplete="current-password" spellcheck="false">
+        <button class="primary">Войти в дом</button>
+      </form>
+      <button id="reconnect" type="button" class="plain" hidden>Обновить страницу</button>
+      <p id="entryStatus" class="status" role="status">Открываем дом…</p>
+    </article>
+  </main>
+
+  <div id="space" class="space" hidden>
+    <aside class="rail">
+      <a class="wordmark" href="#home" aria-label="Forever, домой">forever.</a>
+      <nav aria-label="Комнаты">
+        <a href="#home"><span class="nav-icon" aria-hidden="true">⌂</span> Дом</a>
+        <a href="#chat"><span class="nav-icon" aria-hidden="true">☰</span> Чат</a>
+      </nav>
+      <div class="identity">
+        <span class="avatar" id="memberMark" aria-hidden="true"></span>
+        <span id="memberName"></span>
+        <button id="logout" type="button" class="plain">Выйти</button>
+      </div>
+    </aside>
+
+    <main class="room">
+      <section id="home" class="home" aria-labelledby="homeTitle">
+        <div class="home-copy">
+          <h1 id="homeTitle">Наш дом</h1>
+          <p>Здесь можно написать друг другу в любое время.</p>
+          <a class="primary" href="#chat">Открыть чат <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="floor" aria-hidden="true">
+          <div class="window"><span class="star">✦</span></div><i></i>
+        </div>
+      </section>
+      <section id="chat" class="chat" aria-labelledby="chatTitle" hidden>
+        <header class="chat-head">
+          <div><h1 id="chatTitle" tabindex="-1">Чат</h1><p id="partner"></p></div>
+          <span class="avatar other" id="partnerMark" aria-hidden="true"></span>
+        </header>
+        <div id="history" class="history" tabindex="0" aria-label="Переписка">
+          <button type="button" id="older" class="plain" hidden>Показать предыдущие сообщения</button>
+          <p id="empty">Напиши первое сообщение.</p>
+          <ol id="messages" aria-live="polite"></ol>
+        </div>
+        <div class="compose">
+          <p id="chatStatus" class="status" role="status"></p>
+          <form id="compose">
+            <label class="sr-only" for="body">Сообщение</label>
+            <textarea id="body" placeholder="Написать сообщение…" maxlength="2000" rows="2" required></textarea>
+            <button type="submit" class="primary" id="send">Отправить</button>
+          </form>
+        </div>
+      </section>
+      <p id="spaceStatus" class="status" role="status"></p>
+    </main>
+  </div>
+  <noscript>Для входа в Forever включи JavaScript.</noscript>
+</body>
+</html>
