@@ -1,6 +1,8 @@
 // Одна команда, чтобы открыть Forever на телефоне: собирает приложение, запускает сервер
 // и бесплатный HTTPS-туннель Cloudflare, затем печатает две личные ссылки и QR-коды.
-// npm run phone   (остановить — Ctrl+C)
+// npm run phone              — туннель Cloudflare (протокол http2, ждём реального подключения)
+// npm run phone -- --pinggy  — запасной туннель Pinggy через ssh (бесплатно, сессия до 60 минут)
+// Остановить — Ctrl+C.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -21,8 +23,10 @@ function run(cmd, args) {
   if (r.status !== 0) process.exit(r.status ?? 1)
 }
 
+const usePinggy = process.argv.includes('--pinggy')
+
 // 1. cloudflared установлен?
-if (spawnSync(CLOUDFLARED, ['--version'], { stdio: 'ignore' }).error) {
+if (!usePinggy && spawnSync(CLOUDFLARED, ['--version'], { stdio: 'ignore' }).error) {
   console.error(`\nНе найден cloudflared. На Mac установи его одной командой:\n\n  brew install cloudflared\n\nи запусти npm run phone ещё раз.\n`)
   process.exit(1)
 }
@@ -43,7 +47,9 @@ run('npx', ['vite', 'build', '--logLevel', 'warn'])
 const children = []
 const server = spawn('node', ['server/index.mjs'], { cwd: root, env: { ...process.env, PORT }, stdio: ['ignore', 'inherit', 'inherit'] })
 children.push(server)
-const tunnel = spawn(CLOUDFLARED, ['tunnel', '--no-autoupdate', '--url', `http://localhost:${PORT}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
+const tunnel = usePinggy
+  ? spawn('ssh', ['-tt', '-p', '443', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ServerAliveInterval=30', `-R0:localhost:${PORT}`, 'free.pinggy.io'], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] })
+  : spawn(CLOUDFLARED, ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', `http://localhost:${PORT}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
 children.push(tunnel)
 
 const stop = () => {
@@ -58,16 +64,27 @@ server.on('exit', (code) => {
 })
 
 let shown = false
+let base = ''
+let connected = usePinggy
 const timer = setTimeout(() => {
-  if (!shown) console.error('\nТуннель не ответил за минуту. Проверь интернет или попробуй с VPN/без VPN, затем запусти npm run phone ещё раз.')
-}, 60_000)
+  if (shown) return
+  console.error(
+    usePinggy
+      ? '\nPinggy не ответил за 40 секунд. Проверь интернет и запусти ещё раз.'
+      : '\nCloudflare не подключился за 40 секунд — похоже, его соединения блокируются в этой сети.\nПопробуй: npm run phone -- --pinggy   (или включи/выключи VPN и запусти снова)',
+  )
+}, 40_000)
 
 function onTunnelOutput(chunk) {
-  const m = String(chunk).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)
-  if (!m || shown) return
+  const text = String(chunk)
+  // Показываем ошибки туннеля, чтобы было понятно, что не так.
+  for (const line of text.split('\n')) if (/\bERR\b|error|failed/i.test(line) && !usePinggy) console.error(pink('туннель: ') + line.trim())
+  const m = text.match(usePinggy ? /https:\/\/[a-z0-9.-]+\.pinggy\.(link|online)/ : /https:\/\/[a-z0-9-]+\.trycloudflare\.com/)
+  if (m && !base) base = m[0]
+  if (/Registered tunnel connection/i.test(text)) connected = true
+  if (!base || !connected || shown) return
   shown = true
   clearTimeout(timer)
-  const base = m[0]
   console.log('\n' + bold(pink('forever. открыт для телефона ♡')) + `\n\nАдрес: ${base}\nКомпьютер должен оставаться включённым. Остановить — Ctrl+C.\n`)
   for (const { name, key } of links) {
     const url = `${base}/#key=${key}`
@@ -75,7 +92,9 @@ function onTunnelOutput(chunk) {
     qrcode.generate(url, { small: true })
   }
   console.log('Наведи камеру телефона на QR-код или отправь ссылку себе. Первые секунды туннель может отвечать с задержкой.')
-  console.log('Адрес меняется при каждом запуске npm run phone — ссылки тогда нужно открыть заново.\n')
+  console.log('Адрес меняется при каждом запуске npm run phone — ссылки тогда нужно открыть заново.')
+  if (usePinggy) console.log('Бесплатная сессия Pinggy длится до 60 минут, потом просто запусти команду снова.')
+  console.log('')
 }
 tunnel.stdout.on('data', onTunnelOutput)
 tunnel.stderr.on('data', onTunnelOutput)
