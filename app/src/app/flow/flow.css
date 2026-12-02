@@ -143,9 +143,15 @@
 
 /* Заставка */
 .splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
   gap: 4px;
   cursor: pointer;
-  background: var(--canvas);
+  background: radial-gradient(ellipse 75% 55% at 50% 45%, #fdeef4, #f3c9db 70%, #eab3cb);
+}
+:root[data-theme='dark'] .splash-screen {
+  background: radial-gradient(ellipse 75% 55% at 50% 45%, #3d2836, #261923 70%, #1d121a);
 }
 .splash-word {
   font-size: 60px;

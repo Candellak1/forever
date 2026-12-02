@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
 import { ChatScreen } from '../screens/Chat'
 import { HomeScreen, TabBar, type TabId } from '../screens/Home'
@@ -53,8 +53,8 @@ export function App() {
   return (
     <>
       <AnimatePresence>{stage === 'splash' && <SplashScreen key="splash" onDone={toMain} />}</AnimatePresence>
-      {stage === 'main' && (
-        <motion.div className={`app-shell ${prefs.glass ? 'glass' : ''}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.35 }}>
+      {(stage === 'main' || stage === 'splash') && (
+        <div className={`app-shell ${prefs.glass ? 'glass' : ''}`}>
           {tab === 'chat' ? (
             <ChatScreen variant="tail" glass={prefs.glass} onBack={() => setTab('home')} />
           ) : (
@@ -71,7 +71,7 @@ export function App() {
             </>
           )}
           <AnimatePresence>{settings && <SettingsSheet onClose={() => setSettings(false)} />}</AnimatePresence>
-        </motion.div>
+        </div>
       )}
     </>
   )

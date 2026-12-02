@@ -32,11 +32,12 @@ export function WelcomeScreen({ onEnter }: { onEnter: () => void }) {
 }
 
 // Заставка Infinity: контур прорисовывается от центра, на пересечении появляется сердце, затем надпись.
-// Раскадровка из DESIGN.md: 0–800 мс петля, 650–1000 сердце, 850–1350 надпись. Нажатие пропускает.
+// Раскадровка по видео владельца: 0–850 мс петля от центра (левая, затем правая), 600–950 forever.,
+// 850–1050 сердце, 1100–1450 подпись. Нажатие пропускает.
 export function SplashScreen({ onDone }: { onDone: () => void }) {
   const reduce = useReducedMotion()
   useEffect(() => {
-    const t = window.setTimeout(onDone, reduce ? 500 : 2100)
+    const t = window.setTimeout(onDone, reduce ? 500 : 2300)
     return () => window.clearTimeout(t)
   }, [onDone, reduce])
   return (
@@ -44,7 +45,7 @@ export function SplashScreen({ onDone }: { onDone: () => void }) {
       className="flow-screen splash-screen"
       onClick={onDone}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.35 }}
+      transition={{ duration: 0.5 }}
       aria-label="forever. You. Me. Always."
     >
       <svg viewBox="0 0 160 110" width={190} aria-hidden>
@@ -54,23 +55,23 @@ export function SplashScreen({ onDone }: { onDone: () => void }) {
           stroke="var(--loop)"
           strokeWidth={6}
           strokeLinecap="round"
-          initial={reduce ? false : { pathLength: 0, opacity: 0.3 }}
-          animate={{ pathLength: 1, opacity: 1 }}
-          transition={{ duration: 0.8, ease }}
+          initial={reduce ? false : { pathLength: 0 }}
+          animate={{ pathLength: 1 }}
+          transition={{ duration: 0.85, ease: [0.45, 0.05, 0.35, 1] }}
         />
         <motion.path
           d={MARK_HEART_PATH}
           fill="var(--heart)"
-          style={{ originX: '80px', originY: '48px' }}
+          style={{ transformBox: 'fill-box', originX: 0.5, originY: 0.5 }}
           initial={reduce ? false : { scale: 0, opacity: 0 }}
-          animate={{ scale: [0, 1.18, 1], opacity: 1 }}
-          transition={{ delay: 0.65, duration: 0.45, ease }}
+          animate={{ scale: [0, 1.2, 1], opacity: 1 }}
+          transition={{ delay: 0.85, duration: 0.4, ease }}
         />
       </svg>
-      <motion.p className="wordmark splash-word" initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.85, duration: 0.5, ease }}>
+      <motion.p className="wordmark splash-word" initial={reduce ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6, duration: 0.5, ease }}>
         forever.
       </motion.p>
-      <motion.p className="welcome-tag" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.05, duration: 0.45 }}>
+      <motion.p className="welcome-tag" initial={reduce ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.1, duration: 0.45, ease }}>
         You. Me. Always.
       </motion.p>
     </motion.main>
