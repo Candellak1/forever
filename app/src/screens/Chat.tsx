@@ -114,7 +114,17 @@ function Bubble({ m, variant, first, last }: { m: Exclude<Msg, { kind: 'day' }>;
   )
 }
 
-export function ChatScreen({ variant = 'soft', glass = false, typing = true }: { variant?: BubbleVariant; glass?: boolean; typing?: boolean }) {
+export function ChatScreen({
+  variant = 'soft',
+  glass = false,
+  typing = true,
+  onBack,
+}: {
+  variant?: BubbleVariant
+  glass?: boolean
+  typing?: boolean
+  onBack?: () => void
+}) {
   const historyRef = useRef<HTMLElement>(null)
   // Чат открывается на последних сообщениях.
   useLayoutEffect(() => {
@@ -127,7 +137,7 @@ export function ChatScreen({ variant = 'soft', glass = false, typing = true }: {
         <Stars />
       </div>
       <header className="chat-head">
-        <button className="icon-btn" aria-label="Назад">
+        <button className="icon-btn" aria-label="Назад" onClick={onBack}>
           <Icon name="back" />
         </button>
         <Avatar />

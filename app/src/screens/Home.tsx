@@ -7,7 +7,9 @@ import './home.css'
 
 export type NavVariant = 'classic' | 'capsule' | 'bloom'
 
-const tabs: { id: string; label: string; icon: IconName }[] = [
+export type TabId = 'home' | 'chat' | 'love' | 'memory' | 'plans'
+
+const tabs: { id: TabId; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Мы', icon: 'home' },
   { id: 'chat', label: 'Чат', icon: 'chat' },
   { id: 'love', label: 'Любовь', icon: 'love' },
@@ -15,8 +17,22 @@ const tabs: { id: string; label: string; icon: IconName }[] = [
   { id: 'plans', label: 'Планы', icon: 'plans' },
 ]
 
-export function TabBar({ variant, glass }: { variant: NavVariant; glass?: boolean }) {
-  const [active, setActive] = useState('home')
+export function TabBar({
+  variant,
+  glass,
+  active: activeProp,
+  onChange,
+  unread = 2,
+}: {
+  variant: NavVariant
+  glass?: boolean
+  active?: TabId
+  onChange?: (t: TabId) => void
+  unread?: number
+}) {
+  const [localActive, setLocalActive] = useState<TabId>('home')
+  const active = activeProp ?? localActive
+  const setActive = (t: TabId) => (onChange ? onChange(t) : setLocalActive(t))
   return (
     <nav className={`tabbar nav-${variant} ${glass ? 'glass' : ''}`} aria-label="Разделы">
       {tabs.map((t) => {
@@ -28,7 +44,11 @@ export function TabBar({ variant, glass }: { variant: NavVariant; glass?: boolea
             )}
             <Icon name={t.icon} size={24} />
             <span className="tab-label">{t.label}</span>
-            {t.id === 'chat' && <span className="badge" aria-label="2 новых">2</span>}
+            {t.id === 'chat' && unread > 0 && (
+              <span className="badge" aria-label={`Новых: ${unread}`}>
+                {unread}
+              </span>
+            )}
           </button>
         )
       })}
@@ -47,12 +67,24 @@ function Avatar({ name, tone }: { name: string; tone: string }) {
   )
 }
 
-export function HomeScreen({ nav = 'classic', glass = false }: { nav?: NavVariant; glass?: boolean }) {
+export function HomeScreen({
+  nav = 'classic',
+  glass = false,
+  withNav = true,
+  onSettings,
+  onLove,
+}: {
+  nav?: NavVariant
+  glass?: boolean
+  withNav?: boolean
+  onSettings?: () => void
+  onLove?: () => void
+}) {
   return (
     <div className={`home-shell ${glass ? 'glass' : ''}`}>
       <header className="home-head">
         <Wordmark size={32} />
-        <button className="icon-btn" aria-label="Настройки">
+        <button className="icon-btn" aria-label="Настройки" onClick={onSettings}>
           <Icon name="settings" size={22} />
         </button>
       </header>
@@ -84,12 +116,12 @@ export function HomeScreen({ nav = 'classic', glass = false }: { nav?: NavVarian
           </article>
         </div>
 
-        <button className="love-btn">
+        <button className="love-btn" onClick={onLove}>
           <Icon name="love" size={20} /> Послать немного любви
         </button>
       </main>
 
-      <TabBar variant={nav} glass={glass} />
+      {withNav && <TabBar variant={nav} glass={glass} />}
     </div>
   )
 }

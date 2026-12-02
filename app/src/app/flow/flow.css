@@ -1,0 +1,153 @@
+.flow-screen {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) 20px calc(env(safe-area-inset-bottom, 0px) + 28px);
+  background: var(--coat);
+  text-align: center;
+}
+
+.pill-btn {
+  min-height: 56px;
+  padding: 14px 32px;
+  border-radius: 999px;
+  background: var(--button);
+  color: var(--button-ink);
+  font-size: 18px;
+  font-weight: 600;
+  transition: transform 0.15s var(--spring);
+}
+.pill-btn:active {
+  transform: scale(0.97);
+}
+.quiet-link {
+  min-height: 44px;
+  padding: 8px 16px;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+/* Подарок */
+.gift-card {
+  width: min(100%, 26rem);
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 36px 20px 22px;
+  border-radius: 28px;
+  background: var(--brand-bg, var(--panel));
+}
+:root[data-theme='light'] .gift-card {
+  background: #fbe6ef;
+}
+.box-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.burst {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: 0;
+  height: 0;
+}
+.burst svg {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+}
+.gift-title {
+  font-size: 40px;
+  line-height: 1.15;
+}
+.gift-lead {
+  max-width: 22rem;
+  font-size: 18px;
+  line-height: 1.45;
+}
+.gift-actions {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* Письмо */
+.letter {
+  width: min(100%, 26rem);
+  padding: 32px 24px 28px;
+  border-radius: 24px;
+  background: var(--tile);
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+.letter-title {
+  font-size: 32px;
+  margin-bottom: 14px;
+}
+.letter-p {
+  font-size: 17px;
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+.letter-sign {
+  margin-top: 18px;
+  text-align: right;
+  font-size: 22px;
+}
+
+/* Приветствие */
+.welcome-card {
+  width: min(100%, 26rem);
+  display: grid;
+  justify-items: center;
+  padding: 36px 20px 30px;
+  border-radius: 28px;
+  background: var(--panel);
+}
+:root[data-theme='light'] .welcome-card {
+  background: #fce8f0;
+}
+:root[data-theme='dark'] .welcome-card {
+  background: #34212f;
+}
+.welcome-word {
+  font-size: 64px;
+  margin-top: 10px;
+}
+.welcome-tag {
+  color: var(--muted);
+  font-size: 17px;
+  margin-top: 4px;
+}
+.welcome-card hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--tint);
+  margin: 22px 0 18px;
+}
+.welcome-quote {
+  font-style: italic;
+  color: var(--word);
+  font-size: 18px;
+}
+.welcome-small {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* Заставка */
+.splash-screen {
+  gap: 4px;
+  cursor: pointer;
+  background: var(--canvas);
+}
+.splash-word {
+  font-size: 60px;
+  margin-top: 18px;
+}
