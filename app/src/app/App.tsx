@@ -29,8 +29,8 @@ function markGiftDone() {
 
 export function App() {
   const params = new URLSearchParams(location.search)
-  // ?first=1 — показать первое открытие заново (для проверки).
-  const forceFirst = params.get('first') === '1'
+  // ?first=1 или #first — показать первое открытие заново (для проверки).
+  const forceFirst = params.get('first') === '1' || location.hash === '#first'
   const [stage, setStage] = useState<Stage>(() => (forceFirst || !readGiftDone() ? 'gift' : 'splash'))
   const [tab, setTab] = useState<TabId>('home')
   const [settings, setSettings] = useState(false)
@@ -43,7 +43,7 @@ export function App() {
   const toMain = useCallback(() => setStage('main'), [])
 
   useEffect(() => {
-    if (forceFirst) history.replaceState(null, '', location.pathname)
+    if (forceFirst && params.has('first')) history.replaceState(null, '', location.pathname)
   }, [forceFirst])
 
   if (stage === 'gift') return <GiftScreen onOpened={() => setStage('letter')} onSkip={() => finishGift('splash')} />

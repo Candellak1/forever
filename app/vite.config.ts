@@ -1,7 +1,8 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// https://vite.dev/config/
+// base './' — относительные пути, чтобы сборку можно было открыть с любого адреса.
 export default defineConfig({
+  base: './',
   plugins: [react()],
 })
