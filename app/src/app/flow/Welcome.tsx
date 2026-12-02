@@ -31,6 +31,9 @@ export function WelcomeScreen({ onEnter }: { onEnter: () => void }) {
   )
 }
 
+// Доля контура, которая прорисовывается: как в видео, петля чуть не замыкается снизу справа.
+const SPLASH_DRAWN = 0.93
+
 // Заставка Infinity: контур прорисовывается от центра, на пересечении появляется сердце, затем надпись.
 // Раскадровка по видео владельца: 0–850 мс петля от центра (левая, затем правая), 600–950 forever.,
 // 850–1050 сердце, 1100–1450 подпись. Нажатие пропускает.
@@ -53,26 +56,28 @@ export function SplashScreen({ onDone }: { onDone: () => void }) {
           d={LOOP_PATH}
           fill="none"
           stroke="var(--loop)"
-          strokeWidth={6}
+          strokeWidth={8}
           strokeLinecap="round"
           initial={reduce ? false : { pathLength: 0 }}
-          animate={{ pathLength: 1 }}
+          animate={{ pathLength: SPLASH_DRAWN }}
           transition={{ duration: 0.85, ease: [0.45, 0.05, 0.35, 1] }}
         />
-        <motion.path
-          d={MARK_HEART_PATH}
-          fill="var(--heart)"
-          style={{ transformBox: 'fill-box', originX: 0.5, originY: 0.5 }}
-          initial={reduce ? false : { scale: 0, opacity: 0 }}
-          animate={{ scale: [0, 1.2, 1], opacity: 1 }}
-          transition={{ delay: 0.85, duration: 0.4, ease }}
-        />
+        <g transform="translate(80 56) scale(0.82) translate(-80 -45)">
+          <motion.path
+            d={MARK_HEART_PATH}
+            fill="var(--heart)"
+            style={{ transformBox: 'fill-box', originX: 0.5, originY: 0.5 }}
+            initial={reduce ? false : { scale: 0, opacity: 0 }}
+            animate={{ scale: [0, 1.2, 1], opacity: 1 }}
+            transition={{ delay: 0.85, duration: 0.4, ease }}
+          />
+        </g>
       </svg>
-      <motion.p className="wordmark splash-word" initial={reduce ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6, duration: 0.5, ease }}>
+      <motion.p className="splash-word" initial={reduce ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6, duration: 0.5, ease }}>
         forever.
       </motion.p>
-      <motion.p className="welcome-tag" initial={reduce ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.1, duration: 0.45, ease }}>
-        You. Me. Always.
+      <motion.p className="splash-tag" initial={reduce ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.1, duration: 0.45, ease }}>
+        YOU. ME. ALWAYS.
       </motion.p>
     </motion.main>
   )

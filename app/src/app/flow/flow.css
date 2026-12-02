@@ -148,12 +148,24 @@
   z-index: 60;
   gap: 4px;
   cursor: pointer;
-  background: radial-gradient(ellipse 75% 55% at 50% 45%, #fdeef4, #f3c9db 70%, #eab3cb);
+  background: radial-gradient(ellipse 80% 60% at 50% 46%, #fde9f1, #f6cfdf 65%, #efbcd1);
 }
 :root[data-theme='dark'] .splash-screen {
   background: radial-gradient(ellipse 75% 55% at 50% 45%, #3d2836, #261923 70%, #1d121a);
 }
 .splash-word {
-  font-size: 60px;
+  margin-top: 26px;
+  font-family: var(--font-brand);
+  font-style: normal;
+  font-weight: 400;
+  font-size: 62px;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: var(--word);
+}
+.splash-tag {
   margin-top: 18px;
+  font-size: 14px;
+  letter-spacing: 0.24em;
+  color: var(--muted);
 }
