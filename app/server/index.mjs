@@ -1,0 +1,309 @@
+// Сервер Forever для двоих: личные ссылки, переписка, реакции, медиа и обновления через WebSocket.
+// Запуск: npm run setup (один раз), затем npm run build && npm run server.
+// Данные лежат в server/data (папка в .gitignore): ключи ссылок хранятся только в виде хеша.
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { dirname, extname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { WebSocketServer } from 'ws'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const DATA = process.env.FOREVER_DATA ?? join(here, 'data')
+const DIST = join(here, '..', 'dist')
+const PORT = Number(process.env.PORT ?? 8787)
+const MEDIA = join(DATA, 'media')
+const DB_FILE = join(DATA, 'db.json')
+const CONFIG_FILE = join(DATA, 'config.json')
+
+const MAX_TEXT = 4000
+const MAX_MEDIA = 25 * 1024 * 1024
+const MEDIA_TYPES = { 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
+
+if (!existsSync(CONFIG_FILE)) {
+  console.error('Нет server/data/config.json. Сначала выполни: npm run setup')
+  process.exit(1)
+}
+mkdirSync(MEDIA, { recursive: true })
+
+/** @type {{ members: { id: string, name: string, keyHash: string }[] }} */
+const config = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
+
+/** @type {{ seq: number, messages: any[], media: Record<string, { type: string, owner: string, file: string }> }} */
+const db = existsSync(DB_FILE) ? JSON.parse(readFileSync(DB_FILE, 'utf8')) : { seq: 0, messages: [], media: {} }
+
+let saveTimer = null
+function save() {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    const tmp = DB_FILE + '.tmp'
+    writeFileSync(tmp, JSON.stringify(db))
+    renameSync(tmp, DB_FILE)
+  }, 50)
+}
+
+const sha = (s) => createHash('sha256').update(s).digest()
+function memberByKey(key) {
+  if (typeof key !== 'string' || key.length < 16) return null
+  const h = sha(key)
+  return config.members.find((m) => timingSafeEqual(Buffer.from(m.keyHash, 'hex'), h)) ?? null
+}
+const publicMember = (m) => ({ id: m.id, name: m.name })
+const partnerOf = (m) => config.members.find((x) => x.id !== m.id)
+
+// Каждое изменение получает новый seq: клиент догружает всё, что новее его последнего seq.
+function touch(msg) {
+  msg.seq = ++db.seq
+  save()
+  return msg
+}
+
+/** Представление сообщения для конкретного участника (учёт «удалить у меня»). */
+function view(msg, me) {
+  if (msg.hiddenFor?.includes(me.id)) return { id: msg.id, seq: msg.seq, hidden: true }
+  const { hiddenFor, ...rest } = msg
+  return rest
+}
+
+// ——— HTTP ———
+function send(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+async function readJson(req, limit = 64 * 1024) {
+  let size = 0
+  const chunks = []
+  for await (const c of req) {
+    size += c.length
+    if (size > limit) throw Object.assign(new Error('too large'), { status: 413 })
+    chunks.push(c)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    throw Object.assign(new Error('bad json'), { status: 400 })
+  }
+}
+
+const sockets = new Set()
+function broadcast(event, msg) {
+  for (const ws of sockets) {
+    if (ws.readyState !== 1) continue
+    ws.send(JSON.stringify(msg ? { type: event, message: view(msg, ws.member) } : event))
+  }
+}
+
+const routes = []
+const route = (method, pattern, handler) => routes.push({ method, pattern, handler })
+
+route('POST', /^\/api\/session$/, async (req, res, me) => {
+  send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)) })
+})
+
+route('GET', /^\/api\/messages$/, async (req, res, me, url) => {
+  const after = Number(url.searchParams.get('after') ?? 0)
+  const items = db.messages.filter((m) => m.seq > after).map((m) => view(m, me))
+  send(res, 200, { seq: db.seq, messages: items })
+})
+
+route('POST', /^\/api\/messages$/, async (req, res, me) => {
+  const body = await readJson(req)
+  const opId = String(body.opId ?? '')
+  if (!/^[\w-]{8,64}$/.test(opId)) return send(res, 400, { error: 'Нужен идентификатор операции' })
+  // Повтор той же операции возвращает уже сохранённое сообщение — без дубля.
+  const existing = db.messages.find((m) => m.opId === opId && m.author === me.id)
+  if (existing) return send(res, 200, { message: view(existing, me) })
+
+  const kind = body.kind === 'voice' || body.kind === 'circle' || body.kind === 'gesture' ? body.kind : 'text'
+  const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
+  if (kind === 'text' && !text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
+  let media
+  if (kind === 'voice' || kind === 'circle') {
+    media = db.media[body.mediaId]
+    if (!media || media.owner !== me.id) return send(res, 400, { error: 'Файл не найден' })
+  }
+  const replyTo = db.messages.some((m) => m.id === body.replyTo) ? body.replyTo : undefined
+  const msg = touch({
+    id: randomUUID(),
+    opId,
+    author: me.id,
+    kind,
+    text,
+    mediaId: media ? body.mediaId : undefined,
+    duration: Number.isFinite(body.duration) ? Math.min(Math.max(0, body.duration), 600) : undefined,
+    shape: typeof body.shape === 'string' ? body.shape.slice(0, 16) : undefined,
+    gesture: typeof body.gesture === 'string' ? body.gesture.slice(0, 32) : undefined,
+    replyTo,
+    createdAt: Date.now(),
+    reactions: {},
+    readBy: [me.id],
+  })
+  db.messages.push(msg)
+  broadcast('message', msg)
+  send(res, 200, { message: view(msg, me) })
+})
+
+function findMsg(id, res) {
+  const m = db.messages.find((x) => x.id === id)
+  if (!m) send(res, 404, { error: 'Сообщение не найдено' })
+  return m
+}
+
+route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m) return
+  if (m.author !== me.id || m.kind !== 'text' || m.deleted) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
+  const body = await readJson(req)
+  const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
+  if (!text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
+  m.text = text
+  m.editedAt = Date.now()
+  touch(m)
+  broadcast('update', m)
+  send(res, 200, { message: view(m, me) })
+})
+
+route('DELETE', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m) return
+  if (url.searchParams.get('scope') === 'all') {
+    if (m.author !== me.id) return send(res, 403, { error: 'Удалить у обоих можно только своё сообщение' })
+    Object.assign(m, { deleted: true, text: '', mediaId: undefined, reactions: {}, pinned: false })
+  } else {
+    m.hiddenFor = [...new Set([...(m.hiddenFor ?? []), me.id])]
+  }
+  touch(m)
+  broadcast('update', m)
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/messages\/([\w-]+)\/react$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m || m.deleted) return
+  const { emoji } = await readJson(req)
+  if (typeof emoji !== 'string' || !emoji || emoji.length > 16) return send(res, 400, { error: 'Неверная реакция' })
+  // У каждого одна реакция на сообщение: та же снимается, другая заменяет прежнюю.
+  const had = m.reactions[emoji]?.includes(me.id)
+  for (const [e, who] of Object.entries(m.reactions)) {
+    m.reactions[e] = who.filter((x) => x !== me.id)
+    if (!m.reactions[e].length) delete m.reactions[e]
+  }
+  if (!had) m.reactions[emoji] = [...(m.reactions[emoji] ?? []), me.id]
+  touch(m)
+  broadcast('update', m)
+  send(res, 200, { message: view(m, me) })
+})
+
+route('POST', /^\/api\/messages\/([\w-]+)\/pin$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m || m.deleted) return
+  const pin = !m.pinned
+  // Закреплённое сообщение одно: новое закрепление снимает предыдущее.
+  if (pin)
+    for (const other of db.messages)
+      if (other.pinned) {
+        other.pinned = false
+        touch(other)
+        broadcast('update', other)
+      }
+  m.pinned = pin
+  touch(m)
+  broadcast('update', m)
+  send(res, 200, { message: view(m, me) })
+})
+
+route('POST', /^\/api\/read$/, async (req, res, me) => {
+  const { upTo } = await readJson(req)
+  for (const m of db.messages)
+    if (m.seq <= upTo && m.author !== me.id && !m.readBy.includes(me.id)) {
+      m.readBy.push(me.id)
+      touch(m)
+      broadcast('update', m)
+    }
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/media$/, async (req, res, me) => {
+  const type = String(req.headers['content-type'] ?? '').split(';')[0].trim()
+  const ext = MEDIA_TYPES[type]
+  if (!ext) return send(res, 415, { error: 'Этот формат не поддерживается' })
+  const id = randomUUID()
+  const file = id + ext
+  let size = 0
+  const chunks = []
+  for await (const c of req) {
+    size += c.length
+    if (size > MAX_MEDIA) return send(res, 413, { error: 'Файл слишком большой' })
+    chunks.push(c)
+  }
+  writeFileSync(join(MEDIA, file), Buffer.concat(chunks))
+  db.media[id] = { type, owner: me.id, file }
+  save()
+  send(res, 200, { mediaId: id })
+})
+
+route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  const m = db.media[id]
+  if (!m) return send(res, 404, { error: 'Файл не найден' })
+  const path = join(MEDIA, m.file)
+  res.writeHead(200, { 'content-type': m.type, 'content-length': statSync(path).size, 'cache-control': 'private, max-age=31536000' })
+  createReadStream(path).pipe(res)
+})
+
+// ——— Статика (собранный клиент) ———
+const STATIC_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' }
+function serveStatic(req, res, pathname) {
+  const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '')
+  let file = join(DIST, safe)
+  if (!file.startsWith(DIST) || !existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html')
+  if (!existsSync(file)) return send(res, 503, { error: 'Клиент не собран: npm run build' })
+  const immutable = file.includes(`${join(DIST, 'assets')}`)
+  res.writeHead(200, {
+    'content-type': STATIC_TYPES[extname(file)] ?? 'application/octet-stream',
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-robots-tag': 'noindex, nofollow',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+  })
+  createReadStream(file).pipe(res)
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://local')
+  if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname)
+  const me = memberByKey(req.headers['x-forever-key'])
+  if (!me) return send(res, 401, { error: 'Откройте свою личную ссылку ещё раз' })
+  for (const r of routes) {
+    const m = req.method === r.method && url.pathname.match(r.pattern)
+    if (!m) continue
+    try {
+      return await r.handler(req, res, me, url, m.slice(1))
+    } catch (e) {
+      console.error(req.method, url.pathname, e.status ?? 500)
+      return send(res, e.status ?? 500, { error: 'Не получилось. Попробуйте ещё раз.' })
+    }
+  }
+  send(res, 404, { error: 'Не найдено' })
+})
+
+// ——— WebSocket: новые и изменённые сообщения, «печатает» ———
+const wss = new WebSocketServer({ server, path: '/ws' })
+wss.on('connection', (ws, req) => {
+  const key = new URL(req.url ?? '', 'http://local').searchParams.get('key')
+  const me = memberByKey(key)
+  if (!me) return ws.close(4401, 'unauthorized')
+  ws.member = me
+  sockets.add(ws)
+  ws.on('message', (raw) => {
+    try {
+      const data = JSON.parse(String(raw))
+      if (data.type === 'typing' || data.type === 'recording')
+        for (const other of sockets) if (other !== ws && other.member.id !== me.id && other.readyState === 1) other.send(JSON.stringify({ type: data.type, from: me.id, on: !!data.on }))
+    } catch {
+      /* игнорируем мусор */
+    }
+  })
+  ws.on('close', () => sockets.delete(ws))
+})
+
+server.listen(PORT, () => console.log(`forever. сервер: http://localhost:${PORT}`))

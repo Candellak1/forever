@@ -1,6 +1,7 @@
 import { AnimatePresence } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
-import { ChatScreen } from '../screens/Chat'
+import { ChatView } from '../chat/ChatView'
+import { useChat } from '../data/chat'
 import { HomeScreen, TabBar, type TabId } from '../screens/Home'
 import { GiftScreen, LetterScreen } from './flow/Gift'
 import { SplashScreen, WelcomeScreen } from './flow/Welcome'
@@ -35,6 +36,8 @@ export function App() {
   const [tab, setTab] = useState<TabId>('home')
   const [settings, setSettings] = useState(false)
   const prefs = usePrefs()
+  const chat = useChat()
+  const unread = chat.messages.filter((m) => m.author !== chat.me.id && !m.readBy.includes(chat.me.id) && !m.hidden).length
 
   const finishGift = useCallback((next: Stage) => {
     markGiftDone()
@@ -56,7 +59,7 @@ export function App() {
       {(stage === 'main' || stage === 'splash') && (
         <div className={`app-shell ${prefs.glass ? 'glass' : ''}`}>
           {tab === 'chat' ? (
-            <ChatScreen variant="tail" glass={prefs.glass} onBack={() => setTab('home')} />
+            <ChatView onBack={() => setTab('home')} />
           ) : (
             <>
               <div className="app-page">
@@ -66,7 +69,7 @@ export function App() {
                 {tab === 'plans' && <PlansSection />}
               </div>
               <div className="app-nav">
-                <TabBar variant="capsule" glass={prefs.glass} active={tab} onChange={setTab} />
+                <TabBar variant="capsule" glass={prefs.glass} active={tab} onChange={setTab} unread={unread} />
               </div>
             </>
           )}
