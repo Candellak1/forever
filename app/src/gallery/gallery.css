@@ -1,0 +1,68 @@
+.sheet {
+  padding: 32px;
+  background: #f3eaee;
+  color: #482b3c;
+  width: max-content;
+}
+.sheet-head {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.sheet-head h1 {
+  font-size: 26px;
+  font-weight: 650;
+}
+.sheet-head p {
+  color: #70475c;
+  max-width: 900px;
+}
+.sheet-row {
+  display: flex;
+  gap: 28px;
+  margin-bottom: 28px;
+}
+.sheet-row figure {
+  display: grid;
+  gap: 10px;
+}
+.sheet-row iframe {
+  border: 0;
+  border-radius: 36px;
+  box-shadow: 0 0 0 8px #2a1c27, 0 18px 40px rgba(72, 43, 60, 0.25);
+  background: white;
+}
+.sheet-row figcaption {
+  text-align: center;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+.index {
+  max-width: 34rem;
+  margin: auto;
+  padding: 32px 16px 48px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.index section {
+  width: 100%;
+  margin-top: 24px;
+  padding: 16px;
+  border-radius: 22px;
+  background: var(--tile);
+  text-align: left;
+}
+.index h2 {
+  font-size: 20px;
+}
+.index ul {
+  padding-left: 18px;
+}
+.index a {
+  color: var(--word);
+  line-height: 2;
+}

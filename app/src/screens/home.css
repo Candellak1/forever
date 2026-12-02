@@ -1,0 +1,268 @@
+.home-shell {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--coat);
+}
+.home-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 12px 6px 20px;
+}
+.home-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 16px 16px;
+}
+
+.hero {
+  text-align: center;
+  padding: 26px 16px 24px;
+  border-radius: 26px;
+  background: var(--panel);
+}
+.pair {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 10px;
+}
+.home-avatar {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+.home-avatar .ring {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: 4px solid var(--tile);
+  color: var(--ink);
+}
+.home-avatar figcaption {
+  color: var(--muted);
+  font-size: 17px;
+}
+.hero-heart {
+  margin-top: 22px;
+  animation: heart-breath 5s ease-in-out infinite;
+}
+@keyframes heart-breath {
+  0%,
+  70%,
+  100% {
+    transform: scale(1);
+  }
+  78% {
+    transform: scale(1.1);
+  }
+  86% {
+    transform: scale(1);
+  }
+  92% {
+    transform: scale(1.06);
+  }
+}
+.hero-kicker {
+  margin-top: 16px;
+  font-size: 17px;
+}
+.motto {
+  font-size: 34px;
+  line-height: 1.2;
+  margin-top: 6px;
+}
+.hero-line {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.mini-card {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--tile);
+  color: var(--ink);
+}
+.mini-card svg {
+  color: var(--word);
+  margin-bottom: 6px;
+}
+.mini-card small {
+  color: var(--muted);
+  font-size: 14px;
+}
+.mini-card strong {
+  font-weight: 650;
+  font-size: 17px;
+  line-height: 1.3;
+}
+@media (max-width: 340px) {
+  .duo {
+    grid-template-columns: 1fr;
+  }
+}
+
+.love-btn {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  border-radius: 20px;
+  background: var(--love);
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 17px;
+  transition: transform 0.15s var(--spring);
+}
+.love-btn:active {
+  transform: scale(0.97);
+}
+
+/* ——— Нижнее меню ——— */
+.tabbar {
+  display: flex;
+  justify-content: space-around;
+  z-index: 5;
+}
+.tab {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 56px;
+  min-height: 48px;
+  padding: 6px 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.tab svg,
+.tab-label {
+  position: relative;
+  z-index: 1;
+}
+.tab.on {
+  color: var(--word);
+}
+.badge {
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  right: 8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
+  color: var(--button-ink);
+  background: var(--accent);
+}
+
+/* A — Классическое: как в макете, на всю ширину */
+.nav-classic {
+  padding: 6px 8px max(8px, env(safe-area-inset-bottom, 0px));
+  background: var(--coat);
+}
+.nav-classic .tab.on {
+  font-weight: 700;
+}
+
+/* B — Капсула: плавающая панель, выбранный раздел подсвечен мягкой «таблеткой» */
+.nav-capsule {
+  margin: 0 12px max(12px, env(safe-area-inset-bottom, 0px));
+  padding: 6px;
+  border-radius: 28px;
+  background: var(--tile);
+  box-shadow: var(--shadow);
+}
+.nav-capsule .tab {
+  flex: 1;
+  min-width: 0;
+}
+.nav-capsule .tab-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  background: var(--surface);
+}
+.nav-capsule .tab.on {
+  font-weight: 650;
+}
+
+/* C — Бутон: только иконки, выбранная вкладка раскрывается с подписью */
+.nav-bloom {
+  margin: 0 16px max(12px, env(safe-area-inset-bottom, 0px));
+  padding: 8px;
+  border-radius: 999px;
+  background: var(--tile);
+  box-shadow: var(--shadow);
+  justify-content: space-between;
+}
+.nav-bloom .tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 48px;
+  padding: 10px 12px;
+}
+.nav-bloom .tab-label {
+  display: none;
+}
+.nav-bloom .tab.on .tab-label {
+  display: inline;
+  font-size: 15px;
+  font-weight: 650;
+}
+.nav-bloom .tab-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--love);
+}
+.nav-bloom .tab.on {
+  color: var(--ink);
+}
+.nav-bloom .badge {
+  top: 0;
+  right: 2px;
+}
+
+/* «Стекло» как дополнительная опция */
+.tabbar.glass {
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: var(--shadow), inset 0 0 0 1px var(--glass-edge);
+}
+.home-shell.glass {
+  background:
+    radial-gradient(60% 40% at 20% 15%, color-mix(in srgb, var(--tint) 70%, transparent), transparent),
+    radial-gradient(50% 40% at 90% 70%, color-mix(in srgb, var(--heart) 45%, transparent), transparent),
+    var(--coat);
+}
+.home-shell.glass .hero,
+.home-shell.glass .mini-card,
+.home-shell.glass .love-btn {
+  background: var(--glass);
+  backdrop-filter: blur(20px) saturate(1.5);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: inset 0 0 0 1px var(--glass-edge);
+}
