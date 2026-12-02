@@ -5,6 +5,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: './',
   plugins: [react()],
+  build: { chunkSizeWarningLimit: 1200 },
   // При разработке API и WebSocket уходят на локальный сервер (npm run server).
   server: {
     proxy: {
