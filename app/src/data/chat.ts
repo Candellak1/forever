@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 //  • demo — без ссылки: всё на этом устройстве, собеседник отвечает понарошку (для просмотра интерфейса).
 
 export type Member = { id: string; name: string }
-export type MsgKind = 'text' | 'voice' | 'photo' | 'circle' | 'gesture'
+export type MsgKind = 'text' | 'voice' | 'file' | 'photo' | 'circle' | 'gesture'
 export type SendStatus = 'queued' | 'sending' | 'sent' | 'error'
 
 export type ChatMsg = {

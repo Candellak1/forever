@@ -162,7 +162,7 @@ export function CircleComposer({ onClose, onSend }: {
           {!error && !stream && <p className="attachment-status" role="status">Открываем камеру…</p>}
           <div className="camera-shapes" role="group" aria-label="Форма видеокружка">
             {circleShapes.map((item) => (
-              <button type="button" key={item} aria-pressed={shape === item} onClick={() => setShape(item)}>
+              <button type="button" key={item} aria-label={shapeNames[item]} aria-pressed={shape === item} onClick={() => setShape(item)}>
                 <ShapeBadge shape={item} />
                 {shapeNames[item]}
               </button>

@@ -49,6 +49,16 @@ export function App() {
     if (forceFirst && params.has('first')) history.replaceState(null, '', location.pathname)
   }, [forceFirst])
 
+  if (import.meta.env.VITE_REQUIRE_INVITE === '1' && chat.mode === 'demo') {
+    return (
+      <main style={{ maxWidth: 400, margin: 'auto', padding: '20vh 24px', textAlign: 'center' }}>
+        <h1>Подключи телефон</h1>
+        <p>Открой камерой свой QR-код с экрана Mac. Для второго телефона используй другой код.</p>
+        <p>После подключения этот браузер запомнит твой профиль.</p>
+      </main>
+    )
+  }
+
   if (stage === 'gift') return <GiftScreen onOpened={() => setStage('letter')} onSkip={() => finishGift('splash')} />
   if (stage === 'letter') return <LetterScreen onNext={() => finishGift('welcome')} />
   if (stage === 'welcome') return <WelcomeScreen onEnter={() => setStage('splash')} />

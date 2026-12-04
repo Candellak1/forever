@@ -1,0 +1,42 @@
+.picker, .thumbs { padding: 10px 14px max(12px,env(safe-area-inset-bottom)); background: var(--tile); border-top: 1px solid var(--hairline); }
+.glass .picker, .glass .thumbs, .glass .attachment-dialog { background: var(--glass); backdrop-filter: blur(26px) saturate(150%); border-color: var(--glass-edge); }
+.glass .composer-wrap { background: transparent; }
+.picker button, .thumb button { border: 0; color: inherit; background: transparent; display: grid; place-items: center; min-height: 42px; border-radius: 15px; }
+.picker button:active, .picker button[aria-pressed=true] { background: var(--love); }
+.media-picker { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
+.media-picker button { background: var(--surface); color: var(--accent); gap: 7px; padding: 15px 0; font-size: 14px; }
+.emoji-picker nav { display: flex; justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid var(--hairline); }
+.emoji-picker nav button { width: 15%; font-size: 22px; }
+.emoji-scroll { height: min(35dvh,320px); overflow-y: auto; overscroll-behavior: contain; }
+.emoji-scroll strong { display: block; margin: 12px 4px 5px; color: var(--muted); font-size: 14px; }
+.emoji-scroll section div { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+.emoji-scroll button { padding: 0; font-size: clamp(22px,6.6vw,29px); }
+.attach-btn { position: relative; }
+.attach-btn b { position: absolute; top: 0; right: 0; background: var(--button); color: var(--button-ink); border-radius: 20px; padding: 2px 5px; font-size: 11px; }
+.thumbs { display:flex; gap:8px; overflow-x:auto; padding-bottom:6px; }
+.thumb { position: relative; flex: 0 0 88px; height:88px; overflow:hidden; border-radius: 18px; background: var(--love); }
+.thumb img { width:100%; height:100%; object-fit: cover; }
+.thumb span { display:block; padding: 30px 7px 0; font-size: 12px; overflow-wrap:anywhere; }
+.thumb button { position:absolute; top:3px; right:3px; min-height:28px; width:28px; color:white; background:#261225aa; }
+.file-link { display:flex; align-items:center; gap:6px; color:inherit; overflow-wrap:anywhere; }
+.file-link svg { flex:none; }
+.attachment-dialog:has(.camera-stage)[open] {
+  display:flex; flex-direction:column; width:min(100vw,510px); height:100dvh; max-width:100vw; max-height:100dvh;
+  margin:auto; border:0; border-radius:0; padding: max(12px,env(safe-area-inset-top)) 14px max(20px,env(safe-area-inset-bottom));
+  background: linear-gradient(165deg, color-mix(in srgb,var(--canvas) 90%,transparent),color-mix(in srgb,var(--love) 84%,transparent));
+  backdrop-filter:blur(26px);
+}
+.attachment-dialog:has(.camera-stage)::backdrop { backdrop-filter:blur(24px); }
+.camera-stage { width:min(100%, 55dvh); margin:auto; }
+.camera-stage .video-frame { filter:drop-shadow(0 0 2px var(--accent)) drop-shadow(0 8px 24px #40183322); }
+.camera-shapes { grid-template-columns: repeat(6,1fr); gap:2px; }
+.camera-shapes button { background:transparent; font-size:0; align-content:center; border-radius:50%; }
+.camera-shapes svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:.055; }
+.camera-shapes button[aria-pressed=true] { color:var(--accent); background:transparent; border:0; }
+.camera-shapes button[aria-pressed=true] svg { width:40px; height:40px; }
+.camera-stage ~ .attachment-actions { justify-content:space-between; padding:10px; border-radius:32px; background:var(--tile); }
+.glass .camera-stage ~ .attachment-actions { background:var(--glass); box-shadow:inset 0 0 0 1px var(--glass-edge); }
+.camera-stage ~ .attachment-actions .attachment-secondary { text-decoration:none; }
+.camera-stage ~ .attachment-actions .pill-btn { border-radius:32px; min-height:54px; padding-inline:24px; }
+.camera-shapes + .attachment-actions .pill-btn::before { content:''; display:inline-block; width:14px; height:14px; border-radius:50%; background:currentColor; margin-right:8px; }
+@media (max-height: 520px) { .camera-stage { width:min(100%,38dvh); } }

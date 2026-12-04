@@ -18,7 +18,7 @@ const CONFIG_FILE = join(DATA, 'config.json')
 
 const MAX_TEXT = 4000
 const MAX_MEDIA = 25 * 1024 * 1024
-const MEDIA_TYPES = { 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
+const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 
 if (!existsSync(CONFIG_FILE)) {
   console.error('Нет server/data/config.json. Сначала выполни: npm run setup')
@@ -114,11 +114,11 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
   const existing = db.messages.find((m) => m.opId === opId && m.author === me.id)
   if (existing) return send(res, 200, { message: view(existing, me) })
 
-  const kind = ['voice', 'photo', 'circle', 'gesture'].includes(body.kind) ? body.kind : 'text'
+  const kind = ['voice', 'file', 'photo', 'circle', 'gesture'].includes(body.kind) ? body.kind : 'text'
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (kind === 'text' && !text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
   let media
-  const mediaPrefix = { voice: 'audio/', photo: 'image/', circle: 'video/' }[kind]
+  const mediaPrefix = { file: 'application/octet-stream', voice: 'audio/', photo: 'image/', circle: 'video/' }[kind]
   if (mediaPrefix) {
     media = db.media[body.mediaId]
     if (!media || media.owner !== me.id || !media.type.startsWith(mediaPrefix)) {

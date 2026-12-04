@@ -17,10 +17,12 @@ import { HugBears } from '../ui/Illustrations'
 import { TypingHearts } from '../screens/Chat'
 import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceComposer } from './Voice'
-import { PhotoBubble, PhotoComposer } from './Attachment'
+import { PhotoBubble } from './Attachment'
 import { ReactionBurst, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
 import './live.css'
+import { EmojiPicker, FileBubble, MediaPicker, Thumbnail, type Item } from './Picker'
+import './picker.css'
 
 const time = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
 
@@ -89,9 +91,11 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [toast, setToast] = useState('')
   const [bursts, setBursts] = useState<{ id: number; msgId: string; emoji: string }[]>([])
   const [voice, setVoice] = useState(false)
-  const [photo, setPhoto] = useState<File | null>(null)
+  const [items, setItems] = useState<Item[]>([])
+  const [busy, setBusy] = useState(false)
+  const [panel, setPanel] = useState<'emoji' | 'media' | null>(null)
   const [circle, setCircle] = useState(false)
-  const photoInput = useRef<HTMLInputElement>(null)
+
 
   const historyRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -122,6 +126,14 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
 
   const submit = () => {
     const text = draft.trim()
+    if (busy) return
+    if (!editing && items.length) {
+      nearBottom.current = true
+      for (const item of items) sendMessage({ kind: item.kind, blob: item.blob, text: item.name, replyTo: replyTo?.id })
+      setItems([])
+      setReplyTo(null)
+      setPanel(null)
+    }
     if (!text) return
     if (editing) {
       void editMessage(editing.id, text)
@@ -333,19 +345,21 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
             onError={(t) => (setVoice(false), flash(t))}
           />
         ) : (
+          <>
+          {!editing && items.length > 0 && <div className="thumbs">{items.map((item, i) =>
+            <Thumbnail key={i} item={item} remove={() => setItems(list => list.filter(entry => entry !== item))} />
+          )}</div>}
+          {busy && <div role="status">Готовим вложения…</div>}
           <div className="composer">
-            <input ref={photoInput} type="file" accept="image/*" hidden onChange={(event) => {
-              const file = event.currentTarget.files?.[0]
-              event.currentTarget.value = ''
-              if (file) setPhoto(file)
-            }} />
-            <button className="icon-btn" aria-label="Выбрать фото" disabled={Boolean(editing)} onClick={() => photoInput.current?.click()}>
+            <button className="icon-btn attach-btn" aria-label="Вложения" disabled={Boolean(editing)} onClick={() => setPanel(panel === 'media' ? null : 'media')}>
               <Icon name="clip" />
+              {!!items.length && <b>{items.length}</b>}
             </button>
             <label className="field">
               <span className="sr-only">Сообщение</span>
               <textarea
                 ref={inputRef}
+                onFocus={() => setPanel(null)}
                 rows={1}
                 value={draft}
                 placeholder="Сообщение"
@@ -362,9 +376,13 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 }}
               />
             </label>
+            <button className="icon-btn" aria-label={panel === 'emoji' ? 'Клавиатура' : 'Эмодзи'} onClick={() => {
+              if (panel === 'emoji') inputRef.current?.focus()
+              else setPanel('emoji')
+            }}>{panel === 'emoji' ? '⌨' : <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 14q4 5 8 0M9 8v2m6-2v2"/></svg>}</button>
             <AnimatePresence mode="popLayout" initial={false}>
-              {draft.trim() ? (
-                <motion.button key="send" className="round-btn" aria-label={editing ? 'Сохранить изменение' : 'Отправить'} onClick={submit} initial={{ scale: 0.4, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.4 }}>
+              {draft.trim() || items.length || busy ? (
+                <motion.button key="send" disabled={busy} className="round-btn" aria-label={editing ? 'Сохранить изменение' : 'Отправить'} onClick={submit} initial={{ scale: 0.4, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.4 }}>
                   <Icon name={editing ? 'check' : 'send'} />
                 </motion.button>
               ) : (
@@ -379,16 +397,22 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               )}
             </AnimatePresence>
           </div>
+          {panel === 'media' && !editing && <MediaPicker busy={busy} onBusy={setBusy} error={flash} add={item => setItems(list => [...list, item])} />}
+          {panel === 'emoji' && <EmojiPicker insert={value => {
+            const field = inputRef.current
+            if (!field) return
+            let start = field.selectionStart
+            if (!value && start === field.selectionEnd) {
+              const parts = Array.from(new Intl.Segmenter().segment(draft.slice(0, start)))
+              start = parts.at(-1)?.index ?? 0
+            }
+            const next = draft.slice(0, start) + value + draft.slice(field.selectionEnd)
+            setDraft(next)
+            requestAnimationFrame(() => field.setSelectionRange(start + value.length, start + value.length))
+          }} />}
+          </>
         )}
       </footer>
-      {photo && (
-        <PhotoComposer file={photo} onClose={() => setPhoto(null)} onSend={(blob) => {
-          nearBottom.current = true
-          sendMessage({ kind: 'photo', blob, replyTo: replyTo?.id })
-          setReplyTo(null)
-          setPhoto(null)
-        }} />
-      )}
       {circle && (
         <CircleComposer onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
           nearBottom.current = true
@@ -534,6 +558,7 @@ function MessageRow(props: {
   let body: ReactNode
   if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
   else if (m.kind === 'voice') body = <VoiceBubble m={m} />
+  else if (m.kind === 'file') body = <FileBubble message={m} />
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} />
   else if (m.kind === 'gesture')
     body = (
