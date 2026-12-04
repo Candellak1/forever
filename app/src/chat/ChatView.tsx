@@ -15,13 +15,23 @@ import {
 import { Icon } from '../ui/Icons'
 import { HugBears } from '../ui/Illustrations'
 import { TypingHearts } from '../screens/Chat'
-import { ShapedVideo } from '../ui/ShapedVideo'
+import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceComposer } from './Voice'
+import { PhotoBubble, PhotoComposer } from './Attachment'
 import { ReactionBurst, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
 import './live.css'
 
 const time = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+
+function messageLabel(message: ChatMsg) {
+  if (message.deleted) return 'Сообщение удалено'
+  if (message.kind === 'voice') return 'Голосовое сообщение'
+  if (message.kind === 'photo') return 'Фото'
+  if (message.kind === 'circle') return 'Видеокружок'
+  return message.text || 'Сообщение'
+}
+
 function dayLabel(t: number) {
   const d = new Date(t)
   const today = new Date()
@@ -79,6 +89,9 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [toast, setToast] = useState('')
   const [bursts, setBursts] = useState<{ id: number; msgId: string; emoji: string }[]>([])
   const [voice, setVoice] = useState(false)
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [circle, setCircle] = useState(false)
+  const photoInput = useRef<HTMLInputElement>(null)
 
   const historyRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -230,7 +243,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               <Icon name="bookmark" size={18} />
               <span>
                 <b>Закреплено</b>
-                <span>{pinned.text || (pinned.kind === 'voice' ? 'Голосовое сообщение' : 'Сообщение')}</span>
+                <span>{messageLabel(pinned)}</span>
               </span>
             </motion.button>
           )}
@@ -292,7 +305,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               <Icon name={editing ? 'edit' : 'reply'} size={18} />
               <span>
                 <b>{editing ? 'Изменение' : `Ответ ${replyTo!.author === me.id ? 'себе' : partner.name}`}</b>
-                <span>{(editing ?? replyTo)!.text || 'Голосовое сообщение'}</span>
+                <span>{messageLabel((editing ?? replyTo)!)}</span>
               </span>
               <button
                 className="icon-btn"
@@ -321,7 +334,12 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
           />
         ) : (
           <div className="composer">
-            <button className="icon-btn" aria-label="Фото и файлы" onClick={() => flash('Фото — следующим шагом')}>
+            <input ref={photoInput} type="file" accept="image/*" hidden onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) setPhoto(file)
+            }} />
+            <button className="icon-btn" aria-label="Выбрать фото" disabled={Boolean(editing)} onClick={() => photoInput.current?.click()}>
               <Icon name="clip" />
             </button>
             <label className="field">
@@ -351,7 +369,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 </motion.button>
               ) : (
                 <motion.div key="media" className="media-btns" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
-                  <button className="icon-btn" aria-label="Видеокружок" onClick={() => flash('Кружки — следующим шагом')}>
+                  <button className="icon-btn" aria-label="Видеокружок" disabled={Boolean(editing)} onClick={() => setCircle(true)}>
                     <Icon name="camera" />
                   </button>
                   <button className="round-btn" aria-label="Записать голосовое" onClick={() => setVoice(true)}>
@@ -363,6 +381,22 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
           </div>
         )}
       </footer>
+      {photo && (
+        <PhotoComposer file={photo} onClose={() => setPhoto(null)} onSend={(blob) => {
+          nearBottom.current = true
+          sendMessage({ kind: 'photo', blob, replyTo: replyTo?.id })
+          setReplyTo(null)
+          setPhoto(null)
+        }} />
+      )}
+      {circle && (
+        <CircleComposer onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
+          nearBottom.current = true
+          sendMessage({ kind: 'circle', blob, duration, shape, replyTo: replyTo?.id })
+          setReplyTo(null)
+          setCircle(false)
+        }} />
+      )}
 
       <AnimatePresence>
         {menuFor && (
@@ -500,6 +534,7 @@ function MessageRow(props: {
   let body: ReactNode
   if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
   else if (m.kind === 'voice') body = <VoiceBubble m={m} />
+  else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} />
   else if (m.kind === 'gesture')
     body = (
       <div className="gesture-inline">
@@ -510,7 +545,7 @@ function MessageRow(props: {
         </span>
       </div>
     )
-  else if (m.kind === 'circle') body = <ShapedVideo shape={(m.shape as 'heart') ?? 'circle'} size={180} />
+  else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
   else body = <span className="text">{m.text}</span>
 
   return (
@@ -526,7 +561,7 @@ function MessageRow(props: {
         {props.reply && !m.deleted && (
           <button className="reply-quote" onClick={(e) => (e.stopPropagation(), props.onQuote())}>
             <b>{props.replyAuthor(props.reply.author)}</b>
-            <span>{props.reply.deleted ? 'Сообщение удалено' : props.reply.text || 'Голосовое сообщение'}</span>
+            <span>{messageLabel(props.reply)}</span>
           </button>
         )}
         {body}
@@ -607,7 +642,7 @@ function MessageMenu({
         <AnimatePresence>{all && <ReactionPicker onPick={onReact} selected={myReaction} />}</AnimatePresence>
         <motion.div className="menu-preview" initial={{ scale: 0.96 }} animate={{ scale: 1.02 }}>
           <div className={`bubble ${mine ? 'out' : 'in'} v-tail first last`}>
-            <span className="text">{m.deleted ? 'Сообщение удалено' : m.text || (m.kind === 'voice' ? '🎙 Голосовое сообщение' : 'Сообщение')}</span>
+            <span className="text">{messageLabel(m)}</span>
           </div>
         </motion.div>
         {!all && (

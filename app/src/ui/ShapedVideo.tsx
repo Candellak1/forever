@@ -1,5 +1,5 @@
-import { useId } from 'react'
-import type { CircleShape } from '../screens/data'
+import { useId, type ReactNode } from 'react'
+import { shapeNames, type CircleShape } from '../screens/data'
 
 // Формы видеокружка в единицах 0..1. Каждая форма — объединение простых фигур.
 function ShapeParts({ shape, t }: { shape: CircleShape; t?: string }) {
@@ -28,16 +28,33 @@ function ShapeParts({ shape, t }: { shape: CircleShape; t?: string }) {
           <path transform={t} d="M.87 .45.83 .05Q.81 .02 .78 .04L.53 .22Z" />
         </>
       )
+    case 'cloud':
+      return <path transform={t} d="M.23 .82a.2 .2 0 0 1-.02-.4.24 .24 0 0 1 .46-.1.17 .17 0 0 1 .22 .16A.18 .18 0 0 1 .8 .82Z" />
+    case 'star':
+      return <polygon transform={t} points=".5,.02 .65,.34 .99,.39 .74,.64 .8,.98 .5,.82 .2,.98 .26,.64 .01,.39 .35,.34" />
+    case 'square':
+      return <rect transform={t} x=".04" y=".04" width=".92" height=".92" rx=".15" />
     default:
       return <circle transform={t} cx=".5" cy=".5" r=".5" />
   }
 }
 
-export const shapeNames: Record<CircleShape, string> = {
-  circle: 'Круг',
-  heart: 'Сердце',
-  flower: 'Цветок',
-  cat: 'Котик',
+export function ShapeBadge({ shape }: { shape: CircleShape }) {
+  return <svg viewBox="0 0 1 1" width="19" height="19" aria-hidden><ShapeParts shape={shape} /></svg>
+}
+
+export function VideoFrame({ shape, children }: { shape: CircleShape; children: ReactNode }) {
+  const clip = useId().replace(/:/g, '')
+  return (
+    <div className="video-frame">
+      <svg className="video-frame-defs" width="0" height="0" aria-hidden>
+        <defs>
+          <clipPath id={clip} clipPathUnits="objectBoundingBox"><ShapeParts shape={shape} /></clipPath>
+        </defs>
+      </svg>
+      <div className="video-frame-content" style={{ clipPath: `url(#${clip})` }}>{children}</div>
+    </div>
+  )
 }
 
 export function ShapedVideo({

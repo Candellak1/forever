@@ -1,0 +1,54 @@
+.attachment-dialog {
+  width: min(calc(100% - 24px), 420px);
+  max-height: calc(100dvh - 24px);
+  padding: 18px;
+  color: var(--ink);
+  background: var(--tile);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.attachment-dialog::backdrop { background: rgb(33 22 31 / .52); backdrop-filter: blur(7px); }
+.attachment-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.attachment-head h2 { margin: 0; font-size: 19px; }
+.attachment-dialog .icon-btn { min-width: 44px; min-height: 44px; }
+.attachment-preview { display: block; width: 100%; max-height: 62dvh; object-fit: contain; border-radius: 16px; background: var(--surface); }
+.attachment-status { margin: 14px 0; color: var(--muted); font-size: 14px; }
+.attachment-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.attachment-actions .pill-btn { width: auto; min-height: 44px; }
+.attachment-actions button:disabled { opacity: .58; cursor: default; }
+.attachment-secondary, .attachment-inline { padding: 8px 10px; background: transparent; color: inherit; border: 0; border-radius: 10px; font-size: 14px; }
+.attachment-secondary { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.photo-bubble { display: block; border: 0; padding: 0; background: transparent; max-width: 100%; }
+.photo-bubble img { display: block; max-width: min(230px, 100%); max-height: 260px; object-fit: contain; border-radius: 13px; }
+.photo-bubble:focus-visible, .attachment-dialog button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+.camera-stage { position: relative; width: min(100%, 300px); margin: 0 auto; }
+.video-frame { position: relative; aspect-ratio: 1; width: 100%; }
+.video-frame-defs { position: absolute; pointer-events: none; }
+.video-frame-content { width: 100%; height: 100%; background: #31202d; }
+.video-frame-content video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.camera-clock { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; background: #31202d; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.camera-shapes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.camera-shapes button { display: grid; justify-items: center; gap: 3px; padding: 5px 2px; min-height: 48px; color: var(--ink); background: var(--surface); border: 1px solid transparent; border-radius: 12px; font-size: 13px; }
+.camera-shapes button[aria-pressed='true'] { background: var(--love); border-color: var(--focus); }
+.camera-shapes svg { fill: currentColor; }
+.circle-bubble { width: min(180px, 100%); position: relative; }
+.circle-bubble button { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; position: relative; }
+.circle-bubble button > svg { display: block; width: 100%; height: auto; }
+.circle-play { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: 44px; height: 44px; transform: translate(-50%, -50%); color: var(--button-ink); background: var(--button); border-radius: 50%; }
+.circle-time { display: block; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.circle-toggle, .circle-bubble button.circle-toggle {
+  display: block;
+  width: auto;
+  min-height: 44px;
+  margin: 4px auto;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}

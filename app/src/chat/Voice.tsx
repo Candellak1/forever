@@ -1,7 +1,8 @@
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { mediaUrl, signalTyping, type ChatMsg } from '../data/chat'
+import { signalTyping, type ChatMsg } from '../data/chat'
 import { Icon } from '../ui/Icons'
+import { useAttachment, useObjectUrl } from './useAttachment'
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
@@ -119,14 +120,14 @@ export function VoiceComposer({ onCancel, onSend, onError }: { onCancel: () => v
 }
 
 function VoiceReview({ blob, duration, onDelete, onSend }: { blob: Blob; duration: number; onDelete: () => void; onSend: () => void }) {
-  const url = useMemo(() => URL.createObjectURL(blob), [blob])
+  const url = useObjectUrl(blob)
   return (
     <div className="composer voice-rec">
       <button className="icon-btn" aria-label="Удалить запись" onClick={onDelete}>
         <Icon name="close" />
       </button>
       <div className="review-player">
-        <Player src={url} duration={duration} seed={url} />
+        <Player src={url} duration={duration} seed={url ?? 'preview'} />
       </div>
       <button className="round-btn" aria-label="Отправить голосовое" onClick={onSend}>
         <Icon name="send" />
@@ -189,9 +190,7 @@ function Player({ src, duration, seed }: { src?: string; duration: number; seed:
 }
 
 export function VoiceBubble({ m }: { m: ChatMsg }) {
-  const [src, setSrc] = useState<string | undefined>(m.localUrl)
-  useEffect(() => {
-    if (!src) void mediaUrl(m).then(setSrc)
-  }, [m, src])
+  const { src, failed, retry } = useAttachment(m)
+  if (failed) return <button type="button" className="attachment-inline" onClick={retry}>Голосовое недоступно · Повторить</button>
   return <Player src={src} duration={m.duration ?? 0} seed={m.id} />
 }

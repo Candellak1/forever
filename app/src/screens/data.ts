@@ -21,7 +21,18 @@ export type Msg =
   | { id: string; kind: 'circle'; out: boolean; time: string; duration: string; shape: CircleShape }
   | { id: string; kind: 'gesture'; out: boolean; time: string; title: string; phrase: string }
 
-export type CircleShape = 'circle' | 'heart' | 'flower' | 'cat'
+export const circleShapes = ['circle', 'heart', 'cloud', 'cat', 'star', 'square'] as const
+export type CircleShape = (typeof circleShapes)[number] | 'flower'
+
+export const shapeNames: Record<CircleShape, string> = {
+  circle: 'Круг',
+  heart: 'Сердце',
+  flower: 'Цветок',
+  cat: 'Котик',
+  cloud: 'Облачко',
+  star: 'Звезда',
+  square: 'Квадрат',
+}
 
 export const chat: Msg[] = [
   { id: 'd1', kind: 'day', text: 'Вчера' },

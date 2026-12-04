@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 //  • demo — без ссылки: всё на этом устройстве, собеседник отвечает понарошку (для просмотра интерфейса).
 
 export type Member = { id: string; name: string }
-export type MsgKind = 'text' | 'voice' | 'circle' | 'gesture'
+export type MsgKind = 'text' | 'voice' | 'photo' | 'circle' | 'gesture'
 export type SendStatus = 'queued' | 'sending' | 'sent' | 'error'
 
 export type ChatMsg = {
@@ -181,6 +181,7 @@ async function bootServer() {
 // ——— Отправка с повтором: один opId на все попытки ———
 type Outgoing = { kind: MsgKind; text?: string; replyTo?: string; blob?: Blob; duration?: number; shape?: string; gesture?: string }
 const outbox = new Map<string, Outgoing>()
+const uploading = new Set<string>()
 
 export function sendMessage(o: Outgoing) {
   const opId = uid()
@@ -206,7 +207,7 @@ export function sendMessage(o: Outgoing) {
 
 async function deliver(opId: string) {
   const o = outbox.get(opId)
-  if (!o) return
+  if (!o || uploading.has(opId)) return
   const local = state.messages.find((m) => m.opId === opId)
   if (!local) return
   if (state.mode === 'demo') {
@@ -218,10 +219,14 @@ async function deliver(opId: string) {
     return
   }
   if (state.connection === 'offline') return upsert({ ...local, status: 'queued' })
+  uploading.add(opId)
   upsert({ ...local, status: 'sending', error: undefined })
   try {
     let mediaId: string | undefined
-    if (o.blob) mediaId = (await api<{ mediaId: string }>('/api/media', { method: 'POST', body: o.blob, headers: { 'content-type': o.blob.type.split(';')[0] } })).mediaId
+    if (o.blob) mediaId = (await api<{ mediaId: string }>('/api/media', {
+      method: 'POST', body: o.blob,
+      headers: { 'content-type': o.blob.type.split(';')[0], 'x-forever-operation': opId },
+    })).mediaId
     const { message } = await api<{ message: ChatMsg }>('/api/messages', {
       method: 'POST',
       body: JSON.stringify({ opId, kind: o.kind, text: o.text, replyTo: o.replyTo, mediaId, duration: o.duration, shape: o.shape, gesture: o.gesture }),
@@ -231,7 +236,10 @@ async function deliver(opId: string) {
     set({ messages: state.messages.filter((m) => m.id !== local.id) })
     upsert({ ...fromServer(message), localUrl: local.localUrl })
   } catch (e) {
-    upsert({ ...local, status: 'error', error: (e as Error).message })
+    if (state.messages.some((m) => m.opId === opId && m.status === 'sent')) outbox.delete(opId)
+    else upsert({ ...local, status: 'error', error: (e as Error).message })
+  } finally {
+    uploading.delete(opId)
   }
 }
 
@@ -317,14 +325,9 @@ export function signalTyping(kind: 'typing' | 'recording', on: boolean) {
   if (on && kind === 'typing') typingTimer = window.setTimeout(() => ws?.send(JSON.stringify({ type: 'typing', on: false })), 4000)
 }
 
-export async function mediaUrl(m: ChatMsg): Promise<string | undefined> {
-  if (m.localUrl) return m.localUrl
-  if (!m.mediaId || state.mode !== 'server') return undefined
-  const res = await fetch(`/api/media/${m.mediaId}`, { headers: { 'x-forever-key': key ?? '' } })
-  if (!res.ok) return undefined
-  const url = URL.createObjectURL(await res.blob())
-  upsert({ ...m, localUrl: url })
-  return url
+export async function mediaUrl(mediaId: string, signal?: AbortSignal): Promise<string | undefined> {
+  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}`, { headers: { 'x-forever-key': key ?? '' }, signal })
+  return res.ok ? URL.createObjectURL(await res.blob()) : undefined
 }
 
 // ——— Демо ———

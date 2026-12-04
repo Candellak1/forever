@@ -114,13 +114,16 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
   const existing = db.messages.find((m) => m.opId === opId && m.author === me.id)
   if (existing) return send(res, 200, { message: view(existing, me) })
 
-  const kind = body.kind === 'voice' || body.kind === 'circle' || body.kind === 'gesture' ? body.kind : 'text'
+  const kind = ['voice', 'photo', 'circle', 'gesture'].includes(body.kind) ? body.kind : 'text'
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (kind === 'text' && !text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
   let media
-  if (kind === 'voice' || kind === 'circle') {
+  const mediaPrefix = { voice: 'audio/', photo: 'image/', circle: 'video/' }[kind]
+  if (mediaPrefix) {
     media = db.media[body.mediaId]
-    if (!media || media.owner !== me.id) return send(res, 400, { error: 'Файл не найден' })
+    if (!media || media.owner !== me.id || !media.type.startsWith(mediaPrefix)) {
+      return send(res, 400, { error: 'Файл не найден или не подходит к сообщению' })
+    }
   }
   const replyTo = db.messages.some((m) => m.id === body.replyTo) ? body.replyTo : undefined
   const msg = touch({
@@ -225,8 +228,13 @@ route('POST', /^\/api\/read$/, async (req, res, me) => {
 
 route('POST', /^\/api\/media$/, async (req, res, me) => {
   const type = String(req.headers['content-type'] ?? '').split(';')[0].trim()
+  if (!Object.hasOwn(MEDIA_TYPES, type)) return send(res, 415, { error: 'Этот формат не поддерживается' })
   const ext = MEDIA_TYPES[type]
-  if (!ext) return send(res, 415, { error: 'Этот формат не поддерживается' })
+  if (Number(req.headers['content-length']) > MAX_MEDIA) return send(res, 413, { error: 'Файл слишком большой' })
+  const operation = req.headers['x-forever-operation']
+  if (operation !== undefined && (typeof operation !== 'string' || !/^[\w-]{8,64}$/.test(operation))) {
+    return send(res, 400, { error: 'Неверный идентификатор загрузки' })
+  }
   const id = randomUUID()
   const file = id + ext
   let size = 0
@@ -236,17 +244,38 @@ route('POST', /^\/api\/media$/, async (req, res, me) => {
     if (size > MAX_MEDIA) return send(res, 413, { error: 'Файл слишком большой' })
     chunks.push(c)
   }
-  writeFileSync(join(MEDIA, file), Buffer.concat(chunks))
-  db.media[id] = { type, owner: me.id, file }
+  const bytes = Buffer.concat(chunks)
+  if (!bytes.length) return send(res, 400, { error: 'Пустой файл' })
+  if (type.startsWith('image/') && !isImage(type, bytes)) return send(res, 415, { error: 'Не удалось прочитать фото' })
+  const digest = operation && sha(bytes).toString('hex')
+  if (operation) {
+    const existing = Object.entries(db.media).find(([, media]) => media.owner === me.id && media.operation === operation)
+    if (existing) {
+      const [mediaId, media] = existing
+      return media.type === type && media.digest === digest
+        ? send(res, 200, { mediaId })
+        : send(res, 409, { error: 'Файл этой попытки уже сохранён' })
+    }
+  }
+  writeFileSync(join(MEDIA, file), bytes)
+  db.media[id] = { type, owner: me.id, file, operation, digest }
   save()
   send(res, 200, { mediaId: id })
 })
 
+function isImage(type, bytes) {
+  if (type === 'image/jpeg') return bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+  if (type === 'image/png') return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  return bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+}
+
 route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   const m = db.media[id]
-  if (!m) return send(res, 404, { error: 'Файл не найден' })
+  if (!m || !db.messages.some((msg) => msg.mediaId === id && !msg.deleted && !msg.hiddenFor?.includes(me.id))) {
+    return send(res, 404, { error: 'Файл не найден' })
+  }
   const path = join(MEDIA, m.file)
-  res.writeHead(200, { 'content-type': m.type, 'content-length': statSync(path).size, 'cache-control': 'private, max-age=31536000' })
+  res.writeHead(200, { 'content-type': m.type, 'content-length': statSync(path).size, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
   createReadStream(path).pipe(res)
 })
 
@@ -306,4 +335,4 @@ wss.on('connection', (ws, req) => {
   ws.on('close', () => sockets.delete(ws))
 })
 
-server.listen(PORT, () => console.log(`forever. сервер: http://localhost:${PORT}`))
+server.listen({ port: PORT, host: process.env.FOREVER_HOST }, () => console.log(`forever. сервер: http://localhost:${PORT}`))

@@ -1,7 +1,7 @@
 import { Icon, type IconName } from '../ui/Icons'
-import { ShapedVideo, shapeNames } from '../ui/ShapedVideo'
+import { ShapedVideo } from '../ui/ShapedVideo'
 import { ChatScreen } from './Chat'
-import type { CircleShape } from './data'
+import { circleShapes, shapeNames } from './data'
 import './extras.css'
 
 const reactions = ['❤️', '🥰', '😘', '🤗', '😂', '🥺']
@@ -50,7 +50,6 @@ export function ReactionMenuScreen({ variant }: { variant: 'soft' | 'tail' | 'ai
   )
 }
 
-const shapes: CircleShape[] = ['circle', 'heart', 'flower', 'cat']
 
 // Выбор формы видеокружка перед записью.
 export function ShapesScreen() {
@@ -61,7 +60,7 @@ export function ShapesScreen() {
         <p className="shapes-sub">Выбери форму перед записью</p>
       </header>
       <div className="shape-grid">
-        {shapes.map((s, i) => (
+        {circleShapes.map((s, i) => (
           <figure key={s} className={i === 1 ? 'picked' : ''}>
             <ShapedVideo shape={s} size={140} />
             <figcaption>{shapeNames[s]}</figcaption>
