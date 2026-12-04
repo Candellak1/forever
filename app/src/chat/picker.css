@@ -95,3 +95,29 @@
 .media-picker nav button:first-child { color:var(--word); background:var(--love); }
 .media-picker nav span { font-size:20px; line-height:22px; }
 .gallery-grid:not(:has(.gallery-tile)) .import-photo { grid-column:span 2; grid-row:span 2; }
+.calls, .call-list button, .record-tools, .record-row, .record-bar { display:flex; align-items:center; }
+.calls { position:relative; }
+.call-list {
+  position:absolute; top:calc(100% + 10px); right:0; padding:8px; width:218px;
+  border:1px solid var(--hairline); background:var(--tile); border-radius:24px;
+  transform-origin:top right; box-shadow:var(--shadow);
+}
+.call-list button { width:100%; padding:14px; gap:14px; font-weight:600; color:var(--ink); border-radius:16px; }
+.call-list button:active { background:var(--love); }
+.progress-ring { position:absolute; inset:-1%; width:102%; fill:none; stroke-width:1.4; stroke-linecap:round; transform:rotate(-90deg); pointer-events:none; }
+.record-row { justify-content:space-between; margin:10px 0; }
+.record-tools, .record-row > button, .record-bar { border-radius:32px; background:var(--tile); border:1px solid var(--hairline); }
+.record-tools button, .record-row > button, .record-bar button { display:grid; place-items:center; width:48px; height:48px; color:var(--word); }
+.record-tools button:first-child { font-size:29px; }
+.record-tools button[aria-pressed=true] { color:var(--accent); background:var(--love); border-radius:50%; }
+.record-bar { display:grid; grid-template-columns:38px 1fr auto 1fr 56px; padding:4px; }
+.record-bar time { font-size:14px; font-variant-numeric:tabular-nums; }
+.record-bar button:first-child { color:#e14a56; width:38px; }
+.record-bar button:nth-of-type(2) { width:auto; color:var(--accent); font-weight:600; }
+.record-bar .round-btn { grid-column:5; width:56px; height:56px; color:var(--button-ink); }
+.glass :is(.call-list,.record-bar,.record-tools,.record-row > button) { background:var(--glass); backdrop-filter:blur(24px); border-color:var(--glass-edge); }
+.live .bubble:has(.circle-bubble) { background:transparent; box-shadow:none; border:0; padding:0; color:var(--ink); backdrop-filter:none; }
+.live .bubble:has(.circle-bubble)::before,.live .bubble:has(.circle-bubble)::after,.bubble:has(.circle-bubble) .tail { display:none; }
+.live .circle-bubble { width:min(220px,57vw); }
+.media-picker .folder-choice { background:transparent; padding:6px 12px; margin-left:auto; min-height:34px; }
+.gallery-grid:not(:has(.gallery-tile)) .lens { grid-column:span 3; }

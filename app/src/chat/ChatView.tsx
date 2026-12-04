@@ -1,3 +1,4 @@
+import { Calls } from './Calls'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -91,6 +92,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [toast, setToast] = useState('')
   const [bursts, setBursts] = useState<{ id: number; msgId: string; emoji: string }[]>([])
   const [voice, setVoice] = useState(false)
+  const [folderFiles, setFolderFiles] = useState<File[]>([])
   const [recent, setRecent] = useState<Item[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [busy, setBusy] = useState(false)
@@ -242,9 +244,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 <span>{status || ' '}</span>
               )}
             </div>
-            <button className="icon-btn" aria-label="Оформление чата" onClick={() => flash('Фоны чата — скоро в настройках')}>
-              <Icon name="palette" />
-            </button>
+            <Calls soon={() => flash('Звонки появятся позже')} />
           </>
         )}
       </header>
@@ -400,7 +400,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               )}
             </AnimatePresence>
           </div>
-          {panel === 'media' && !editing && <MediaPicker busy={busy} onBusy={setBusy} error={flash} recent={recent} items={items}
+          {panel === 'media' && !editing && <MediaPicker folderFiles={folderFiles} setFolderFiles={setFolderFiles} busy={busy} onBusy={setBusy} error={flash} recent={recent} items={items}
             toggle={item => setItems(list => list.includes(item) ? list.filter(entry => entry !== item) : [...list, item])}
             add={item => {
               if (item.kind === 'photo') setRecent(list => [item, ...list].slice(0, 24))
