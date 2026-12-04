@@ -1,5 +1,5 @@
 import { AnimatePresence } from 'motion/react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ChatView } from '../chat/ChatView'
 import { useChat } from '../data/chat'
 import { HomeScreen, TabBar, type TabId } from '../screens/Home'
@@ -49,14 +49,9 @@ export function App() {
     if (forceFirst && params.has('first')) history.replaceState(null, '', location.pathname)
   }, [forceFirst])
 
-  if (import.meta.env.VITE_REQUIRE_INVITE === '1' && chat.mode === 'demo') {
-    return (
-      <main style={{ maxWidth: 400, margin: 'auto', padding: '20vh 24px', textAlign: 'center' }}>
-        <h1>Подключи телефон</h1>
-        <p>Открой камерой свой QR-код с экрана Mac. Для второго телефона используй другой код.</p>
-        <p>После подключения этот браузер запомнит твой профиль.</p>
-      </main>
-    )
+  const inviteRequired = import.meta.env.VITE_REQUIRE_INVITE === '1' || matchMedia('(display-mode: standalone)').matches
+  if ((inviteRequired && chat.mode === 'demo') || chat.authError) {
+    return <InviteScreen expired={Boolean(chat.authError)} />
   }
 
   if (stage === 'gift') return <GiftScreen onOpened={() => setStage('letter')} onSkip={() => finishGift('splash')} />
@@ -87,5 +82,39 @@ export function App() {
         </div>
       )}
     </>
+  )
+}
+
+function InviteScreen({ expired }: { expired: boolean }) {
+  const [error, setError] = useState('')
+
+  function connect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const raw = String(new FormData(event.currentTarget).get('invite') ?? '').trim()
+    let url: URL | undefined
+    try {
+      url = new URL(raw)
+    } catch {
+      // The form shows the same guidance for malformed and foreign links.
+    }
+    const key = url?.origin === location.origin ? /^#key=([\w-]{16,})$/.exec(url.hash)?.[1] : undefined
+    if (!key) {
+      setError('Вставь полную личную ссылку для этого стенда Forever.')
+      return
+    }
+    location.replace('/#key=' + key)
+  }
+
+  return (
+    <main className="invite-screen">
+      <h1>Подключи Forever</h1>
+      <p>{expired ? 'Открой свою личную ссылку ещё раз или вставь её ниже.' : 'Открой свою личную ссылку. Если приложение уже установлено, вставь ссылку здесь.'}</p>
+      <form onSubmit={connect}>
+        <label htmlFor="forever-invite">Личная ссылка</label>
+        <input id="forever-invite" name="invite" type="password" autoComplete="off" spellCheck={false} required />
+        {error && <p role="alert">{error}</p>}
+        <button className="pill-btn" type="submit">Открыть профиль</button>
+      </form>
+    </main>
   )
 }

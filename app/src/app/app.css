@@ -251,3 +251,25 @@
   font-size: 14px;
   text-align: center;
 }
+
+.invite-screen {
+  max-width: 424px;
+  margin: auto;
+  padding: clamp(72px, 16vh, 160px) 24px 28px;
+}
+.invite-screen form {
+  display: grid;
+  gap: 12px;
+}
+.invite-screen input {
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--tile);
+  color: var(--ink);
+  font: inherit;
+}
+.invite-screen input:focus-visible {
+  outline: 2px solid var(--focus);
+}
