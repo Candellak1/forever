@@ -56,6 +56,7 @@ export function CircleComposer({ onClose, onSend }: {
   const previewRef = useRef<HTMLVideoElement>(null)
   const review = useObjectUrl(result)
   const cameraActive = phase !== 'review'
+  const mirrored = facing === 'user' && typeof HTMLCanvasElement.prototype.captureStream === 'function'
 
   useEffect(() => {
     if (!cameraActive) return
@@ -273,7 +274,7 @@ export function CircleComposer({ onClose, onSend }: {
     <AttachmentDialog title="Видеокружок" onClose={onClose}>
       <div className={torch && facing === 'user' ? 'camera-stage screen-light' : 'camera-stage'}>
         {cameraActive ? (
-          <VideoFrame shape={shape}><video style={{ transform: facing === 'user' ? 'scaleX(-1)' : undefined }} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
+          <VideoFrame shape={shape}><video data-mirrored={mirrored || undefined} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
         ) : <CirclePlayer shape={shape} src={review} label="Предпросмотр записи" />}
         {phase === 'recording' && shape === 'circle' &&
           <ProgressRing read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}

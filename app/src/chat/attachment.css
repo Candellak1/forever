@@ -30,6 +30,7 @@
 .video-frame-defs { position: absolute; pointer-events: none; }
 .video-frame-content { width: 100%; height: 100%; background: #31202d; }
 .video-frame-content video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.video-frame-content video[data-mirrored='true'] { transform: scaleX(-1); }
 .camera-clock { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; background: #31202d; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .camera-shapes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
 .camera-shapes button { display: grid; justify-items: center; gap: 3px; padding: 5px 2px; min-height: 48px; color: var(--ink); background: var(--surface); border: 1px solid transparent; border-radius: 12px; font-size: 13px; }

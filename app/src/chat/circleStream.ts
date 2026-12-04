@@ -9,7 +9,11 @@ export function circleStream(video: HTMLVideoElement, source: MediaStream) {
     const w = video.videoWidth
     const h = video.videoHeight
     const size = Math.min(w, h)
-    if (size) context?.drawImage(video, (w - size) / 2, (h - size) / 2, size, size, 0, 0, 640, 640)
+    if (!size || !context) return
+    // The preview and the encoded frames use the same facing mode, including after a camera switch.
+    const mirrored = video.dataset.mirrored === 'true'
+    context.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? canvas.width : 0, 0)
+    context.drawImage(video, (w - size) / 2, (h - size) / 2, size, size, 0, 0, canvas.width, canvas.height)
   }
   draw()
   const output = canvas.captureStream(25)

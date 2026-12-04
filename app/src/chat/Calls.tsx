@@ -10,7 +10,13 @@ export function Calls({ soon }: { soon: () => void }) {
   return <div className="calls" onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
     <button className="icon-btn" aria-label="Позвонить" onClick={soon}><Phone /></button>
-    <button className="icon-btn" aria-label="Меню звонков" aria-expanded={open} onClick={() => setOpen(!open)}>•••</button>
+    <button className="icon-btn" aria-label="Меню звонков" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <circle cx="7" cy="12" r="1.7" />
+        <circle cx="12" cy="12" r="1.7" />
+        <circle cx="17" cy="12" r="1.7" />
+      </svg>
+    </button>
     <AnimatePresence>{open && <motion.div className="call-list" initial={{ scale: .85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: .9, opacity: 0 }} transition={{ duration: .16 }}>
       <button onClick={() => { setOpen(false); soon() }}><Phone />Аудиозвонок</button>
       <button onClick={() => { setOpen(false); soon() }}><svg width="23" height="23" fill="currentColor"><rect x="1" y="5" width="14" height="13" rx="4"/><path d="M17 9l6-4v13l-6-4Z"/></svg>Видеозвонок</button>
