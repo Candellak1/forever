@@ -34,7 +34,10 @@ export function useAttachment(m: ChatMsg, enabled = true) {
     })
     return () => {
       controller.abort()
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl)
+        setResult(current => current?.src === objectUrl ? undefined : current)
+      }
     }
   }, [enabled, localUrl, mediaId, attempt])
   return {
