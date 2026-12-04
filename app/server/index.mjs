@@ -26,6 +26,8 @@ const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm',
 const hosted = hostedStorage(process.env)
 const push = createPush()
 const lastPushTest = new Map()
+const pendingPush = new Map()
+const pushAckDelay = 1200
 const inlineConfig = process.env.FOREVER_MEMBERS_JSON
 if (hosted ? !inlineConfig : !existsSync(CONFIG_FILE)) {
   throw new Error(hosted ? 'Настрой FOREVER_MEMBERS_JSON' : 'Нет server/data/config.json. Сначала выполни npm run setup')
@@ -85,10 +87,36 @@ function forgetExpired(entry) {
   }).catch(() => undefined)
 }
 
-async function sendPush(entry, test = false) {
-  const status = await push.send(entry.subscription, test)
+async function sendPush(entry, payload) {
+  const status = await push.send(entry.subscription, payload)
   if (status === 404 || status === 410) forgetExpired(entry)
   return status
+}
+
+const mediaPreview = {
+  photo: 'Фото',
+  voice: 'Голосовое сообщение',
+  circle: 'Видеокружок',
+  file: 'Файл',
+  gesture: 'Жест любви',
+}
+
+function notifyPartner(message, owner) {
+  if (!push || !subscriptions().some(entry => entry.owner === owner)) return
+  const viewedOn = new Set()
+  pendingPush.set(message.id, { owner, viewedOn })
+  setTimeout(() => {
+    pendingPush.delete(message.id)
+    if (db.messages.find(item => item.id === message.id)?.deleted) return
+    const text = message.text.trim().replace(/\s+/gu, ' ')
+    const characters = Array.from(text)
+    const preview = message.kind === 'text'
+      ? characters.slice(0, 160).join('') + (characters.length > 160 ? '…' : '')
+      : mediaPreview[message.kind] ?? 'Новое сообщение'
+    for (const entry of subscriptions()) {
+      if (entry.owner === owner && !viewedOn.has(entry.id)) void sendPush(entry, { preview })
+    }
+  }, pushAckDelay)
 }
 
 // Каждое изменение получает новый seq: клиент догружает всё, что новее его последнего seq.
@@ -179,7 +207,7 @@ route('POST', /^\/api\/push\/test$/, async (req, res, me) => {
   }
   lastPushTest.set(me.id, Date.now())
   // The provider can take several seconds. Keep the chat queue available.
-  void sendPush(entry, true).then(status => send(res, 200, { accepted: status >= 200 && status < 300, status }))
+  void sendPush(entry, { test: true }).then(status => send(res, 200, { accepted: status >= 200 && status < 300, status }))
 })
 
 route('GET', /^\/api\/messages$/, async (req, res, me, url) => {
@@ -227,9 +255,7 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
   await save()
   broadcast('message', msg)
   send(res, 200, { message: view(msg, me) })
-  if (push) {
-    for (const entry of subscriptions().filter(item => item.owner === partnerOf(me).id)) void sendPush(entry)
-  }
+  notifyPartner(msg, partnerOf(me).id)
 })
 
 function findMsg(id, res) {
@@ -445,6 +471,12 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (raw) => {
     try {
       const data = JSON.parse(String(raw))
+      if (data.type === 'push-seen') {
+        const pending = pendingPush.get(data.messageId)
+        if (pending?.owner === me.id && subscriptions().some(entry => entry.owner === me.id && entry.id === data.subscriptionId)) {
+          pending.viewedOn.add(data.subscriptionId)
+        }
+      }
       if (data.type === 'typing' || data.type === 'recording')
         for (const other of sockets) if (other !== ws && other.member.id !== me.id && other.readyState === 1) other.send(JSON.stringify({ type: data.type, from: me.id, on: !!data.on,
           ...(data.type === 'recording' && {

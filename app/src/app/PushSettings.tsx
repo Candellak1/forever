@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { pushApi } from '../data/chat'
+import { pushApi, pushSubscriptionId, trackPushDevice } from '../data/chat'
 
 type PushConfig = { publicKey: string | null; ids: string[] }
 type Ready = {
@@ -11,11 +11,6 @@ type Ready = {
 
 function decode(key: string) {
   return Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0))
-}
-
-async function hash(endpoint: string) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))
-  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 export function PushSettings() {
@@ -35,8 +30,12 @@ export function PushSettings() {
         await navigator.serviceWorker.register('/sw.js')
         const registration = await navigator.serviceWorker.ready
         const subscription = await registration.pushManager.getSubscription()
-        const enabled = Boolean(subscription && ids.includes(await hash(subscription.endpoint)))
-        if (!cancelled) setReady({ registration, applicationServerKey: decode(publicKey), subscription, enabled })
+        const id = subscription && await pushSubscriptionId(subscription.endpoint)
+        const enabled = id !== null && ids.includes(id)
+        if (!cancelled) {
+          trackPushDevice(enabled ? id : null)
+          setReady({ registration, applicationServerKey: decode(publicKey), subscription, enabled })
+        }
       } catch (error) {
         if (!cancelled) setMessage((error as Error).message)
       } finally {
@@ -54,6 +53,7 @@ export function PushSettings() {
     try {
       if (ready.enabled && ready.subscription) {
         await pushApi('', { method: 'DELETE', body: JSON.stringify({ endpoint: ready.subscription.endpoint }) })
+        trackPushDevice(null)
         // Server deletion is sufficient to stop delivery even if the browser is temporarily offline.
         setReady({ ...ready, enabled: false })
         try {
@@ -64,7 +64,8 @@ export function PushSettings() {
         const subscription = ready.subscription ?? await ready.registration.pushManager.subscribe({
           applicationServerKey: ready.applicationServerKey, userVisibleOnly: true,
         })
-        await pushApi('', { method: 'PUT', body: JSON.stringify(subscription.toJSON()) })
+        const { id } = await pushApi<{ id: string }>('', { method: 'PUT', body: JSON.stringify(subscription.toJSON()) })
+        trackPushDevice(id)
         setReady({ ...ready, subscription, enabled: true })
       }
     } catch (error) {
@@ -83,6 +84,7 @@ export function PushSettings() {
         method: 'POST', body: JSON.stringify({ endpoint: ready.subscription.endpoint }),
       })
       if (result.status === 404 || result.status === 410) {
+        trackPushDevice(null)
         setReady({ ...ready, subscription: null, enabled: false })
         await ready.subscription.unsubscribe().catch(() => undefined)
       }
@@ -95,7 +97,7 @@ export function PushSettings() {
 
   return <section className="push-settings" aria-label="Уведомления">
     <p className="set-label">Уведомления</p>
-    <p className="set-note">На этом устройстве. В уведомлении виден только текст «Новое сообщение».</p>
+    <p className="set-note">Начало сообщения видно и на экране блокировки. В открытом чате новые сообщения видны сразу.</p>
     {ready && <div className="push-actions">
       <button className="pill-btn" disabled={busy} onClick={change}>{ready.enabled ? 'Выключить' : 'Включить'}</button>
       {ready.enabled && <button className="push-test" disabled={busy} onClick={test}>Отправить тест</button>}

@@ -64,12 +64,12 @@ export function createPush({ FOREVER_PUSH_SECRET, FOREVER_PUSH_SUBJECT, RENDER_E
 
   return {
     publicKey,
-    async send(subscription, test = false) {
+    async send(subscription, payload) {
       const valid = readSubscription(subscription)
       if (!valid) return 410
       try {
-        const response = await webPush.sendNotification(valid, JSON.stringify({ test }), {
-          vapidDetails, timeout: 8000, TTL: test ? 60 : 3600, urgency: 'high',
+        const response = await webPush.sendNotification(valid, JSON.stringify(payload), {
+          vapidDetails, timeout: 8000, TTL: payload.test ? 60 : 3600, urgency: 'high',
         })
         return response.statusCode
       } catch (error) {

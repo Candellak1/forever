@@ -5,6 +5,7 @@ import {
   deleteMessage,
   editMessage,
   markRead,
+  observeOpenChat,
   retrySend,
   sendMessage,
   signalTyping,
@@ -78,6 +79,7 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
 type Sheet = { kind: 'delete' | 'details'; msg: ChatMsg } | null
 
 export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => void }) {
+  useEffect(observeOpenChat, [])
   const chat = useChat()
   const { me, partner } = chat
   const visible = useMemo(() => chat.messages.filter((m) => !m.hidden), [chat.messages])

@@ -1,12 +1,17 @@
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()))
+
 self.addEventListener('push', event => {
   let test = false
+  let preview
   try {
-    test = event.data?.json()?.test === true
+    const data = event.data?.json()
+    test = data?.test === true
+    if (typeof data?.preview === 'string') preview = data.preview
   } catch {
     // Unexpected payloads still produce neutral notifications.
   }
   event.waitUntil(self.registration.showNotification('Forever', {
-    body: test ? 'Тестовое уведомление' : 'Новое сообщение',
+    body: test ? 'Тестовое уведомление' : preview || 'Новое сообщение',
     icon: '/icons/forever-launch-192.png',
     tag: test ? 'forever-push-test' : 'forever-chat',
   }))

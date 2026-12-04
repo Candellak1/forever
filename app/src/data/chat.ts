@@ -148,6 +148,32 @@ async function sync() {
 
 let ws: WebSocket | null = null
 let retry = 0
+let openChatViews = 0
+let pushDeviceId: string | null = null
+
+export async function pushSubscriptionId(endpoint: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function trackPushDevice(id: string | null) {
+  pushDeviceId = id
+}
+
+export function observeOpenChat() {
+  openChatViews++
+  return () => { openChatViews-- }
+}
+
+function acknowledgeVisibleChat(socket: WebSocket, message: ChatMsg) {
+  if (!pushDeviceId || message.author === state.me.id || openChatViews === 0 || document.hidden) return
+  requestAnimationFrame(() => {
+    if (pushDeviceId && openChatViews > 0 && !document.hidden && document.hasFocus() && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'push-seen', messageId: message.id, subscriptionId: pushDeviceId }))
+    }
+  })
+}
+
 function connect() {
   if (!key) return
   set({ connection: 'connecting' })
@@ -160,9 +186,11 @@ function connect() {
     publishActivity()
     flushQueue()
   }
-  ws.onmessage = (e) => {
+  const socket = ws
+  socket.onmessage = (e) => {
     const data = JSON.parse(e.data)
     if (data.type === 'message' || data.type === 'update') upsert(fromServer(data.message))
+    if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on })
     if (data.type === 'recording') {
       window.clearTimeout(partnerActivityTimer)
@@ -179,6 +207,12 @@ function connect() {
 }
 
 async function bootServer() {
+  void navigator.serviceWorker?.getRegistration()
+    .then(registration => registration?.pushManager.getSubscription())
+    .then(async subscription => {
+      if (subscription && !pushDeviceId) trackPushDevice(await pushSubscriptionId(subscription.endpoint))
+    })
+    .catch(() => undefined)
   try {
     const s = await api<{ me: Member; partner: Member }>('/api/session', { method: 'POST', body: '{}' })
     set({ me: s.me, partner: s.partner })
