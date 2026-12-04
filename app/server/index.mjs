@@ -7,6 +7,8 @@ import { createServer } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
+import { pipeline } from 'node:stream/promises'
+import { hostedStorage } from './hosted-storage.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const DATA = process.env.FOREVER_DATA ?? join(here, 'data')
@@ -20,26 +22,37 @@ const MAX_TEXT = 4000
 const MAX_MEDIA = 25 * 1024 * 1024
 const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 
-if (!existsSync(CONFIG_FILE)) {
-  console.error('Нет server/data/config.json. Сначала выполни: npm run setup')
-  process.exit(1)
+const hosted = hostedStorage(process.env)
+const inlineConfig = process.env.FOREVER_MEMBERS_JSON
+if (hosted ? !inlineConfig : !existsSync(CONFIG_FILE)) {
+  throw new Error(hosted ? 'Настрой FOREVER_MEMBERS_JSON' : 'Нет server/data/config.json. Сначала выполни npm run setup')
 }
-mkdirSync(MEDIA, { recursive: true })
+const config = JSON.parse(hosted ? inlineConfig : readFileSync(CONFIG_FILE, 'utf8'))
+if (config.members?.length !== 2 || new Set(config.members.map(m => m.id)).size !== 2 ||
+  config.members.some(m => typeof m.name !== 'string' || typeof m.id !== 'string' || !/^[a-f0-9]{64}$/.test(m.keyHash))) {
+  throw new Error('Нужны два профиля с именами, идентификаторами и хешами ключей')
+}
+if (!hosted) mkdirSync(MEDIA, { recursive: true })
 
-/** @type {{ members: { id: string, name: string, keyHash: string }[] }} */
-const config = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
+let db = hosted
+  ? await hosted.load()
+  : existsSync(DB_FILE) ? JSON.parse(readFileSync(DB_FILE, 'utf8')) : { seq: 0, messages: [], media: {} }
+let refreshNeeded = false
+let queue = Promise.resolve()
 
-/** @type {{ seq: number, messages: any[], media: Record<string, { type: string, owner: string, file: string }> }} */
-const db = existsSync(DB_FILE) ? JSON.parse(readFileSync(DB_FILE, 'utf8')) : { seq: 0, messages: [], media: {} }
-
-let saveTimer = null
-function save() {
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    const tmp = DB_FILE + '.tmp'
-    writeFileSync(tmp, JSON.stringify(db))
-    renameSync(tmp, DB_FILE)
-  }, 50)
+async function save() {
+  if (hosted) {
+    try {
+      await hosted.save(db)
+    } catch (error) {
+      refreshNeeded = true
+      throw error
+    }
+    return
+  }
+  const tmp = DB_FILE + '.tmp'
+  writeFileSync(tmp, JSON.stringify(db))
+  renameSync(tmp, DB_FILE)
 }
 
 const sha = (s) => createHash('sha256').update(s).digest()
@@ -54,7 +67,6 @@ const partnerOf = (m) => config.members.find((x) => x.id !== m.id)
 // Каждое изменение получает новый seq: клиент догружает всё, что новее его последнего seq.
 function touch(msg) {
   msg.seq = ++db.seq
-  save()
   return msg
 }
 
@@ -142,6 +154,7 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
     readBy: [me.id],
   })
   db.messages.push(msg)
+  await save()
   broadcast('message', msg)
   send(res, 200, { message: view(msg, me) })
 })
@@ -162,6 +175,7 @@ route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =>
   m.text = text
   m.editedAt = Date.now()
   touch(m)
+  await save()
   broadcast('update', m)
   send(res, 200, { message: view(m, me) })
 })
@@ -176,13 +190,15 @@ route('DELETE', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =
     m.hiddenFor = [...new Set([...(m.hiddenFor ?? []), me.id])]
   }
   touch(m)
+  await save()
   broadcast('update', m)
   send(res, 200, { ok: true })
 })
 
 route('POST', /^\/api\/messages\/([\w-]+)\/react$/, async (req, res, me, url, [id]) => {
   const m = findMsg(id, res)
-  if (!m || m.deleted) return
+  if (!m) return
+  if (m.deleted) return send(res, 409, { error: 'Сообщение удалено' })
   const { emoji } = await readJson(req)
   if (typeof emoji !== 'string' || !emoji || emoji.length > 16) return send(res, 400, { error: 'Неверная реакция' })
   // У каждого одна реакция на сообщение: та же снимается, другая заменяет прежнюю.
@@ -193,36 +209,44 @@ route('POST', /^\/api\/messages\/([\w-]+)\/react$/, async (req, res, me, url, [i
   }
   if (!had) m.reactions[emoji] = [...(m.reactions[emoji] ?? []), me.id]
   touch(m)
+  await save()
   broadcast('update', m)
   send(res, 200, { message: view(m, me) })
 })
 
 route('POST', /^\/api\/messages\/([\w-]+)\/pin$/, async (req, res, me, url, [id]) => {
   const m = findMsg(id, res)
-  if (!m || m.deleted) return
+  if (!m) return
+  if (m.deleted) return send(res, 409, { error: 'Сообщение удалено' })
   const pin = !m.pinned
+  const changed = []
   // Закреплённое сообщение одно: новое закрепление снимает предыдущее.
   if (pin)
     for (const other of db.messages)
       if (other.pinned) {
         other.pinned = false
         touch(other)
-        broadcast('update', other)
+        changed.push(other)
       }
   m.pinned = pin
   touch(m)
+  await save()
+  for (const other of changed) broadcast('update', other)
   broadcast('update', m)
   send(res, 200, { message: view(m, me) })
 })
 
 route('POST', /^\/api\/read$/, async (req, res, me) => {
   const { upTo } = await readJson(req)
+  const changed = []
   for (const m of db.messages)
     if (m.seq <= upTo && m.author !== me.id && !m.readBy.includes(me.id)) {
       m.readBy.push(me.id)
       touch(m)
-      broadcast('update', m)
+      changed.push(m)
     }
+  if (changed.length) await save()
+  for (const m of changed) broadcast('update', m)
   send(res, 200, { ok: true })
 })
 
@@ -235,8 +259,6 @@ route('POST', /^\/api\/media$/, async (req, res, me) => {
   if (operation !== undefined && (typeof operation !== 'string' || !/^[\w-]{8,64}$/.test(operation))) {
     return send(res, 400, { error: 'Неверный идентификатор загрузки' })
   }
-  const id = randomUUID()
-  const file = id + ext
   let size = 0
   const chunks = []
   for await (const c of req) {
@@ -257,9 +279,12 @@ route('POST', /^\/api\/media$/, async (req, res, me) => {
         : send(res, 409, { error: 'Файл этой попытки уже сохранён' })
     }
   }
-  writeFileSync(join(MEDIA, file), bytes)
+  const id = operation ? sha(JSON.stringify([me.id, operation, type, digest])).toString('hex') : randomUUID()
+  const file = id + ext
+  if (hosted) await hosted.putMedia(file, type, bytes)
+  else writeFileSync(join(MEDIA, file), bytes)
   db.media[id] = { type, owner: me.id, file, operation, digest }
-  save()
+  await save()
   send(res, 200, { mediaId: id })
 })
 
@@ -275,8 +300,13 @@ route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
     return send(res, 404, { error: 'Файл не найден' })
   }
   const path = join(MEDIA, m.file)
-  res.writeHead(200, { 'content-type': m.type, 'content-length': statSync(path).size, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
-  createReadStream(path).pipe(res)
+  const media = hosted ? await hosted.getMedia(m.file) : { size: statSync(path).size, stream: createReadStream(path) }
+  res.writeHead(200, {
+    'content-type': m.type, ...(media.size == null ? {} : { 'content-length': media.size }),
+    'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+  })
+  // Release the request queue once the private download has started.
+  void pipeline(media.stream, res).catch(() => res.destroy())
 })
 
 // ——— Статика (собранный клиент) ———
@@ -299,18 +329,34 @@ function serveStatic(req, res, pathname) {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://local')
+  if (url.pathname === '/health' && req.method === 'GET') return send(res, 200, { ok: true })
   if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname)
   const me = memberByKey(req.headers['x-forever-key'])
   if (!me) return send(res, 401, { error: 'Откройте свою личную ссылку ещё раз' })
   for (const r of routes) {
     const m = req.method === r.method && url.pathname.match(r.pattern)
     if (!m) continue
-    try {
-      return await r.handler(req, res, me, url, m.slice(1))
-    } catch (e) {
-      console.error(req.method, url.pathname, e.status ?? 500)
-      return send(res, e.status ?? 500, { error: 'Не получилось. Попробуйте ещё раз.' })
+    const handle = async () => {
+      let previous
+      try {
+        if (refreshNeeded) {
+          db = await hosted.load()
+          refreshNeeded = false
+          for (const ws of sockets) ws.close(1012, 'refresh')
+        }
+        if (req.method !== 'GET') previous = structuredClone(db)
+        await r.handler(req, res, me, url, m.slice(1))
+      } catch (error) {
+        if (previous) db = previous
+        console.error(req.method, r.pattern.source, error.status ?? (hosted ? 503 : 500))
+        if (res.headersSent) return res.destroy()
+        send(res, error.status ?? (hosted ? 503 : 500), { error: 'Не получилось. Попробуйте ещё раз.' })
+      }
     }
+    if (!hosted && req.method === 'GET') return handle()
+    const result = queue.then(handle)
+    queue = result.catch(() => {})
+    return result
   }
   send(res, 404, { error: 'Не найдено' })
 })
