@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
 import { pipeline } from 'node:stream/promises'
 import { hostedStorage } from './hosted-storage.mjs'
+import { createPush, pushEndpoint, readSubscription, subscriptionId } from './push.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const DATA = process.env.FOREVER_DATA ?? join(here, 'data')
@@ -23,6 +24,8 @@ const MAX_MEDIA = 25 * 1024 * 1024
 const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 
 const hosted = hostedStorage(process.env)
+const push = createPush()
+const lastPushTest = new Map()
 const inlineConfig = process.env.FOREVER_MEMBERS_JSON
 if (hosted ? !inlineConfig : !existsSync(CONFIG_FILE)) {
   throw new Error(hosted ? 'Настрой FOREVER_MEMBERS_JSON' : 'Нет server/data/config.json. Сначала выполни npm run setup')
@@ -63,6 +66,30 @@ function memberByKey(key) {
 }
 const publicMember = (m) => ({ id: m.id, name: m.name })
 const partnerOf = (m) => config.members.find((x) => x.id !== m.id)
+
+function subscriptions() {
+  return db.push ?? []
+}
+
+function forgetExpired(entry) {
+  queue = queue.then(async () => {
+    const previous = subscriptions()
+    // A user could have replaced the subscription while the request was in flight.
+    if (refreshNeeded || !previous.includes(entry)) return
+    db.push = previous.filter(item => item !== entry)
+    try {
+      await save()
+    } catch {
+      db.push = previous
+    }
+  }).catch(() => undefined)
+}
+
+async function sendPush(entry, test = false) {
+  const status = await push.send(entry.subscription, test)
+  if (status === 404 || status === 410) forgetExpired(entry)
+  return status
+}
 
 // Каждое изменение получает новый seq: клиент догружает всё, что новее его последнего seq.
 function touch(msg) {
@@ -112,6 +139,49 @@ route('POST', /^\/api\/session$/, async (req, res, me) => {
   send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)) })
 })
 
+route('GET', /^\/api\/push$/, async (req, res, me) => {
+  const ids = subscriptions().filter(entry => entry.owner === me.id).map(entry => entry.id)
+  send(res, 200, { publicKey: push?.publicKey ?? null, ids })
+})
+
+route('PUT', /^\/api\/push$/, async (req, res, me) => {
+  if (!push) return send(res, 503, { error: 'Уведомления пока недоступны на этом стенде' })
+  const subscription = readSubscription(await readJson(req, 4096))
+  if (!subscription) return send(res, 400, { error: 'Браузер выдал неподдерживаемую подписку' })
+  const id = subscriptionId(subscription.endpoint)
+  const others = subscriptions().filter(entry => entry.id !== id)
+  if (others.filter(entry => entry.owner === me.id).length >= 8) {
+    return send(res, 409, { error: 'Достигнут лимит устройств для уведомлений' })
+  }
+  db.push = [...others, { id, owner: me.id, subscription }]
+  await save()
+  send(res, 200, { id })
+})
+
+route('DELETE', /^\/api\/push$/, async (req, res, me) => {
+  const endpoint = pushEndpoint((await readJson(req, 4096))?.endpoint)
+  if (!endpoint) return send(res, 400, { error: 'Подписка отсутствует' })
+  const id = subscriptionId(endpoint)
+  const previous = subscriptions()
+  db.push = previous.filter(entry => entry.id !== id || entry.owner !== me.id)
+  if (db.push.length !== previous.length) await save()
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/push\/test$/, async (req, res, me) => {
+  if (!push) return send(res, 503, { error: 'Уведомления пока недоступны на этом стенде' })
+  const endpoint = pushEndpoint((await readJson(req, 4096))?.endpoint)
+  const id = endpoint && subscriptionId(endpoint)
+  const entry = subscriptions().find(item => item.id === id && item.owner === me.id)
+  if (!entry) return send(res, 404, { error: 'Включи уведомления на этом устройстве' })
+  if (Date.now() - (lastPushTest.get(me.id) ?? 0) < 15000) {
+    return send(res, 429, { error: 'Подожди 15 секунд перед повторной проверкой' })
+  }
+  lastPushTest.set(me.id, Date.now())
+  // The provider can take several seconds. Keep the chat queue available.
+  void sendPush(entry, true).then(status => send(res, 200, { accepted: status >= 200 && status < 300, status }))
+})
+
 route('GET', /^\/api\/messages$/, async (req, res, me, url) => {
   const after = Number(url.searchParams.get('after') ?? 0)
   const items = db.messages.filter((m) => m.seq > after).map((m) => view(m, me))
@@ -157,6 +227,9 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
   await save()
   broadcast('message', msg)
   send(res, 200, { message: view(msg, me) })
+  if (push) {
+    for (const entry of subscriptions().filter(item => item.owner === partnerOf(me).id)) void sendPush(entry)
+  }
 })
 
 function findMsg(id, res) {

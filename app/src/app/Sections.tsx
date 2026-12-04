@@ -3,6 +3,8 @@ import { Wordmark } from '../brand/Brand'
 import { Icon } from '../ui/Icons'
 import { GiftBox } from '../ui/Illustrations'
 import { setPrefs, usePrefs, type ThemePref } from './prefs'
+import { useChat } from '../data/chat'
+import { PushSettings } from './PushSettings'
 
 // Разделы пока заполнены основной частью: состав уточним после просмотра.
 
@@ -113,6 +115,7 @@ const themes: { id: ThemePref; label: string }[] = [
 
 export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const prefs = usePrefs()
+  const { mode } = useChat()
   return (
     <motion.div className="sheet-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.section
@@ -147,7 +150,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </span>
           <input type="checkbox" checked={prefs.glass} onChange={(e) => setPrefs({ glass: e.target.checked })} />
         </label>
-        <p className="set-note">Профиль, фон чата, уведомления и приватность появятся здесь следующими.</p>
+        {mode === 'server' && <PushSettings />}
       </motion.section>
     </motion.div>
   )

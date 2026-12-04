@@ -25,3 +25,5 @@ services:
         sync: false
       - key: FOREVER_MEMBERS_JSON
         sync: false
+      - key: FOREVER_PUSH_SECRET
+        generateValue: true

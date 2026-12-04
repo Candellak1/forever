@@ -131,6 +131,10 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T
 }
 
+export function pushApi<T>(path = '', init?: RequestInit) {
+  return api<T>('/api/push' + path, init)
+}
+
 function fromServer(m: ChatMsg & { hidden?: boolean }): ChatMsg {
   if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
   return { ...m, status: 'sent' }

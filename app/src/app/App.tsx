@@ -33,7 +33,7 @@ export function App() {
   // ?first=1 или #first — показать первое открытие заново (для проверки).
   const forceFirst = params.get('first') === '1' || location.hash === '#first'
   const [stage, setStage] = useState<Stage>(() => (forceFirst || !readGiftDone() ? 'gift' : 'splash'))
-  const [tab, setTab] = useState<TabId>('home')
+  const [tab, setTab] = useState<TabId>(() => params.get('chat') === '1' ? 'chat' : 'home')
   const [settings, setSettings] = useState(false)
   const prefs = usePrefs()
   const chat = useChat()
@@ -48,6 +48,18 @@ export function App() {
   useEffect(() => {
     if (forceFirst && params.has('first')) history.replaceState(null, '', location.pathname)
   }, [forceFirst])
+
+  useEffect(() => {
+    const openChat = (event: MessageEvent) => {
+      if (event.data?.type === 'forever-open-chat') {
+        setSettings(false)
+        setTab('chat')
+      }
+    }
+    navigator.serviceWorker?.addEventListener('message', openChat)
+    if (new URLSearchParams(location.search).get('chat') === '1') history.replaceState(null, '', location.pathname)
+    return () => navigator.serviceWorker?.removeEventListener('message', openChat)
+  }, [])
 
   const inviteRequired = import.meta.env.VITE_REQUIRE_INVITE === '1' || matchMedia('(display-mode: standalone)').matches
   if ((inviteRequired && chat.mode === 'demo') || chat.authError) {
