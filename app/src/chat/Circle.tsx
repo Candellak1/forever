@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { circleStream } from './circleStream'
 import { useEffect, useRef, useState } from 'react'
-import type { ChatMsg } from '../data/chat'
+import { signalRecording, type ChatMsg } from '../data/chat'
 import { circleShapes, shapeNames, type CircleShape } from '../screens/data'
 import { Icon } from '../ui/Icons'
 import { ShapeBadge, VideoFrame } from '../ui/ShapedVideo'
@@ -12,6 +12,25 @@ const maxSeconds = 60
 const maxBytes = 25 * 1024 * 1024
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 const stopTracks = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop())
+
+function ProgressRing({ read }: { read: () => number }) {
+  const arc = useRef<SVGCircleElement>(null)
+  const reader = useRef(read)
+  useEffect(() => { reader.current = read }, [read])
+  useEffect(() => {
+    let frame = 0
+    const draw = () => {
+      const percent = Math.max(0, Math.min(1, reader.current())) * 100
+      arc.current?.setAttribute('stroke-dasharray', `${percent} 100`)
+      frame = requestAnimationFrame(draw)
+    }
+    frame = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return <svg className="progress-ring" viewBox="0 0 104 104" aria-hidden>
+    <circle ref={arc} cx="52" cy="52" r="49" pathLength="100" strokeDasharray="0 100" />
+  </svg>
+}
 
 export function CircleComposer({ onClose, onSend }: {
   onClose: () => void
@@ -90,6 +109,7 @@ export function CircleComposer({ onClose, onSend }: {
 
   useEffect(() => {
     if (phase !== 'recording') return
+    signalRecording('circle', true)
     const stopWhenHidden = () => {
       if (document.hidden) stop()
     }
@@ -100,6 +120,7 @@ export function CircleComposer({ onClose, onSend }: {
     }, 100)
     document.addEventListener('visibilitychange', stopWhenHidden)
     return () => {
+      signalRecording('circle', false)
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', stopWhenHidden)
     }
@@ -207,6 +228,7 @@ export function CircleComposer({ onClose, onSend }: {
       }
       instance.onerror = () => { failure = 'Запись прервалась. Попробуй ещё раз.' }
       instance.onstop = () => {
+        signalRecording('circle', false)
         recorder.current = null
         release.current?.()
         setTorch(false)
@@ -253,10 +275,8 @@ export function CircleComposer({ onClose, onSend }: {
         {cameraActive ? (
           <VideoFrame shape={shape}><video style={{ transform: facing === 'user' ? 'scaleX(-1)' : undefined }} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
         ) : <CirclePlayer shape={shape} src={review} label="Предпросмотр записи" />}
-        {phase === 'recording' && shape === 'circle' && <svg className="progress-ring" viewBox="0 0 104 104" aria-hidden>
-          <circle cx="52" cy="52" r="50" stroke="currentColor" opacity=".2" />
-          <circle cx="52" cy="52" r="50" pathLength="60" stroke="var(--accent)" strokeDasharray={seconds + ' 60'} />
-        </svg>}
+        {phase === 'recording' && shape === 'circle' &&
+          <ProgressRing read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
       </div>
       {notice && <div role="status">{notice}</div>}
       {phase === 'camera' && (
@@ -373,9 +393,8 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
             onPause={() => setPaused(true)} onPlay={() => setPaused(false)} onEnded={close}
             onError={() => { setHeader(null); setBroken(true) }} />}
         </VideoFrame>
-        {active && shape === 'circle' && <svg className="progress-ring" viewBox="0 0 104 104" aria-hidden>
-          <circle cx="52" cy="52" r="49" pathLength="100" stroke="white" strokeDasharray={progress * 100 + ' 100'} />
-        </svg>}
+        {active && shape === 'circle' &&
+          <ProgressRing read={() => duration ? (ref.current?.currentTime ?? 0) / duration : 0} />}
         {active && paused && <span className="circle-play"><Icon name="play" /></span>}
       </button>}
     <span className="circle-time">{active ? (shape === 'circle' ? clock(Math.ceil(remaining)) : remaining.toFixed(1).replace('.', ',') + ' с') : clock(Math.ceil(duration))}</span>

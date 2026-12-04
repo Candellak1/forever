@@ -32,13 +32,15 @@ export type ChatMsg = {
   error?: string
 }
 
+type MediaKind = 'voice' | 'circle'
+type Activity = { kind: MediaKind; phase: 'recording' | 'uploading' }
 type State = {
   mode: 'server' | 'demo'
   me: Member
   partner: Member
   messages: ChatMsg[]
   partnerTyping: boolean
-  partnerRecording: boolean
+  partnerActivity: Activity | null
   connection: 'online' | 'connecting' | 'offline'
   authError?: string
 }
@@ -91,7 +93,7 @@ let state: State = {
   partner: { id: 'b', name: 'Мира' },
   messages: [],
   partnerTyping: false,
-  partnerRecording: false,
+  partnerActivity: null,
   connection: key ? 'connecting' : 'online',
 }
 const listeners = new Set<() => void>()
@@ -151,16 +153,22 @@ function connect() {
     retry = 0
     set({ connection: 'online' })
     await sync().catch(() => undefined)
+    publishActivity()
     flushQueue()
   }
   ws.onmessage = (e) => {
     const data = JSON.parse(e.data)
     if (data.type === 'message' || data.type === 'update') upsert(fromServer(data.message))
     if (data.type === 'typing') set({ partnerTyping: data.on })
-    if (data.type === 'recording') set({ partnerRecording: data.on })
+    if (data.type === 'recording') {
+      window.clearTimeout(partnerActivityTimer)
+      set({ partnerActivity: data.on ? { kind: data.kind === 'circle' ? 'circle' : 'voice',
+        phase: data.phase === 'uploading' ? 'uploading' : 'recording' } : null })
+      if (data.on) partnerActivityTimer = window.setTimeout(() => set({ partnerActivity: null }), 10000)
+    }
   }
   ws.onclose = (e) => {
-    set({ connection: 'offline', partnerTyping: false, partnerRecording: false })
+    set({ connection: 'offline', partnerTyping: false, partnerActivity: null })
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
     window.setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++))
   }
@@ -220,6 +228,10 @@ async function deliver(opId: string) {
   }
   if (state.connection === 'offline') return upsert({ ...local, status: 'queued' })
   uploading.add(opId)
+  if (o.kind === 'voice' || o.kind === 'circle') {
+    mediaUploads.set(opId, o.kind)
+    publishActivity()
+  }
   upsert({ ...local, status: 'sending', error: undefined })
   try {
     let mediaId: string | undefined
@@ -240,6 +252,7 @@ async function deliver(opId: string) {
     else upsert({ ...local, status: 'error', error: (e as Error).message })
   } finally {
     uploading.delete(opId)
+    if (mediaUploads.delete(opId)) publishActivity()
   }
 }
 
@@ -317,8 +330,30 @@ export function markRead() {
   void api('/api/read', { method: 'POST', body: JSON.stringify({ upTo: lastSeq }) }).catch(() => undefined)
 }
 
+let partnerActivityTimer = 0
+let activityHeartbeat = 0
+let recording: MediaKind | null = null
+const mediaUploads = new Map<string, MediaKind>()
+
+function publishActivity() {
+  window.clearTimeout(activityHeartbeat)
+  const upload = mediaUploads.values().next().value
+  const kind = upload ?? recording
+  if (ws?.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'recording', on: Boolean(kind), kind, phase: upload ? 'uploading' : 'recording' }))
+  }
+  if (kind) activityHeartbeat = window.setTimeout(publishActivity, 3000)
+}
+
+export function signalRecording(kind: MediaKind, on: boolean) {
+  if (state.mode !== 'server') return
+  if (on) recording = kind
+  else if (recording === kind) recording = null
+  publishActivity()
+}
+
 let typingTimer = 0
-export function signalTyping(kind: 'typing' | 'recording', on: boolean) {
+export function signalTyping(kind: 'typing', on: boolean) {
   if (state.mode !== 'server' || ws?.readyState !== 1) return
   ws.send(JSON.stringify({ type: kind, on }))
   window.clearTimeout(typingTimer)

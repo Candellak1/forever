@@ -119,7 +119,6 @@
 .live .bubble:has(.circle-bubble) { background:transparent; box-shadow:none; border:0; padding:0; color:var(--ink); backdrop-filter:none; }
 .live .bubble:has(.circle-bubble)::before,.live .bubble:has(.circle-bubble)::after,.bubble:has(.circle-bubble) .tail { display:none; }
 .live .circle-bubble { width:min(220px,57vw); }
-.media-picker .folder-choice { background:transparent; padding:6px 12px; margin-left:auto; min-height:34px; }
 .gallery-grid:not(:has(.gallery-tile)) .lens { grid-column:span 3; }
 .attachment-dialog[open]:has(.screen-light) { background:white; color:#322334; }
 .screen-light .video-frame { filter:drop-shadow(0 0 24px #30233255); }
@@ -138,3 +137,22 @@
 .watch-bar > span { flex:1; }
 .watch-bar i { position:absolute; bottom:0; left:0; height:3px; background:var(--accent); }
 @media (prefers-reduced-motion:no-preference) { .live .circle-bubble { transition:width .18s ease; } }
+
+
+.progress-ring circle { stroke: #98949e; opacity: .8; }
+.voice-gesture { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.live .composer:has(.hold-voice) { position: relative; }
+.live .composer:has(.hold-voice) .message-tile,
+.live .composer:has(.hold-voice) .media-btns > button:not(.voice-gesture) { visibility: hidden; }
+.hold-voice {
+  position: absolute; inset: 8px 65px auto 10px; height: 48px; display: flex;
+  align-items: center; gap: 10px; padding: 0 14px; border-radius: 17px;
+  background: var(--tile); border: 1px solid var(--hairline); color: var(--word);
+}
+.hold-voice > :last-child { margin-left: auto; }
+.hold-voice .voice-lock {
+  position: absolute; right: -52px; bottom: calc(100% + 10px); margin: 0;
+  padding: 9px 10px; border-radius: 14px; background: var(--tile); border: 1px solid var(--hairline);
+  white-space: nowrap; pointer-events: none;
+}
+.composer-wrap:has(.hold-voice) { overflow: visible; }

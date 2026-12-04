@@ -327,7 +327,12 @@ wss.on('connection', (ws, req) => {
     try {
       const data = JSON.parse(String(raw))
       if (data.type === 'typing' || data.type === 'recording')
-        for (const other of sockets) if (other !== ws && other.member.id !== me.id && other.readyState === 1) other.send(JSON.stringify({ type: data.type, from: me.id, on: !!data.on }))
+        for (const other of sockets) if (other !== ws && other.member.id !== me.id && other.readyState === 1) other.send(JSON.stringify({ type: data.type, from: me.id, on: !!data.on,
+          ...(data.type === 'recording' && {
+            kind: data.kind === 'circle' ? 'circle' : 'voice',
+            phase: data.phase === 'uploading' ? 'uploading' : 'recording',
+          }),
+        }))
     } catch {
       /* игнорируем мусор */
     }

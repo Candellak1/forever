@@ -17,7 +17,7 @@ import { Icon } from '../ui/Icons'
 import { HugBears } from '../ui/Illustrations'
 import { TypingHearts } from '../screens/Chat'
 import { CircleBubble, CircleComposer } from './Circle'
-import { VoiceBubble, VoiceComposer } from './Voice'
+import { VoiceBubble, VoiceButton } from './Voice'
 import { PhotoBubble } from './Attachment'
 import { ReactionBurst, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
@@ -91,8 +91,6 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [sheet, setSheet] = useState<Sheet>(null)
   const [toast, setToast] = useState('')
   const [bursts, setBursts] = useState<{ id: number; msgId: string; emoji: string }[]>([])
-  const [voice, setVoice] = useState(false)
-  const [folderFiles, setFolderFiles] = useState<File[]>([])
   const [recent, setRecent] = useState<Item[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [busy, setBusy] = useState(false)
@@ -184,9 +182,13 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
     }
   }
 
+  const activity = chat.partnerActivity
+  const activityText = activity
+    ? `${activity.phase === 'recording' ? 'записывает' : 'отправляет'} ${activity.kind === 'circle' ? 'видеосообщение' : 'голосовое'}`
+    : chat.partnerTyping ? 'печатает' : ''
   const status =
     chat.authError ??
-    (chat.partnerRecording ? 'записывает голосовое…' : chat.partnerTyping ? null : chat.connection === 'offline' ? 'нет связи — отправим позже' : chat.connection === 'connecting' ? 'подключаемся…' : '')
+    (chat.connection === 'offline' ? 'нет связи — отправим позже' : chat.connection === 'connecting' ? 'подключаемся…' : '')
 
   let lastDay = ''
   return (
@@ -236,9 +238,9 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
             </span>
             <div className="who">
               <b>{partner.name}</b>
-              {chat.partnerTyping && !chat.partnerRecording ? (
+              {activityText ? (
                 <span className="typing-line">
-                  печатает <TypingHearts />
+                  {activityText} <TypingHearts />
                 </span>
               ) : (
                 <span>{status || ' '}</span>
@@ -293,7 +295,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               </div>
             )
           })}
-          {chat.partnerTyping && (
+          {activityText && (
             <div className="row in">
               <div className="bubble in v-tail first last typing-bubble" aria-hidden>
                 <TypingHearts />
@@ -334,18 +336,6 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
             </motion.div>
           )}
         </AnimatePresence>
-        {voice ? (
-          <VoiceComposer
-            onCancel={() => setVoice(false)}
-            onSend={(blob, duration) => {
-              nearBottom.current = true
-              sendMessage({ kind: 'voice', blob, duration, replyTo: replyTo?.id })
-              setReplyTo(null)
-              setVoice(false)
-            }}
-            onError={(t) => (setVoice(false), flash(t))}
-          />
-        ) : (
           <>
           {!editing && items.length > 0 && <div className="thumbs">{items.map((item, i) =>
             <Thumbnail key={i} item={item} remove={() => setItems(list => list.filter(entry => entry !== item))} />
@@ -393,17 +383,19 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                   <button className="icon-btn" aria-label="Видеокружок" disabled={Boolean(editing)} onClick={() => { setPanel(null); setCircle(true) }}>
                     <Icon name="camera" />
                   </button>
-                  <button className="round-btn" aria-label="Записать голосовое" onClick={() => setVoice(true)}>
-                    <Icon name="mic" />
-                  </button>
+                  <VoiceButton onStart={() => setPanel(null)} onError={flash} onSend={(blob, duration) => {
+                    nearBottom.current = true
+                    sendMessage({ kind: 'voice', blob, duration, replyTo: replyTo?.id })
+                    setReplyTo(null)
+                  }} />
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
-          {panel === 'media' && !editing && <MediaPicker folderFiles={folderFiles} setFolderFiles={setFolderFiles} busy={busy} onBusy={setBusy} error={flash} recent={recent} items={items}
+          {panel === 'media' && !editing && <MediaPicker busy={busy} onBusy={setBusy} error={flash} recent={recent} items={items}
             toggle={item => setItems(list => list.includes(item) ? list.filter(entry => entry !== item) : [...list, item])}
             add={item => {
-              if (item.kind === 'photo') setRecent(list => [item, ...list].slice(0, 24))
+              if (item.kind === 'photo' || item.previewVideo) setRecent(list => [item, ...list].slice(0, 24))
               setItems(list => [...list, item])
             }} />}
           {panel === 'emoji' && <EmojiPicker insert={value => {
@@ -419,7 +411,6 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
             requestAnimationFrame(() => field.setSelectionRange(start + value.length, start + value.length))
           }} />}
           </>
-        )}
       </footer>
       {circle && (
         <CircleComposer onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
