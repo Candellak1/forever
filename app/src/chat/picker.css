@@ -40,3 +40,58 @@
 .camera-stage ~ .attachment-actions .pill-btn { border-radius:32px; min-height:54px; padding-inline:24px; }
 .camera-shapes + .attachment-actions .pill-btn::before { content:''; display:inline-block; width:14px; height:14px; border-radius:50%; background:currentColor; margin-right:8px; }
 @media (max-height: 520px) { .camera-stage { width:min(100%,38dvh); } }
+
+.live .chat-head {
+  position: absolute; inset: 0 0 auto; background: transparent;
+  border: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.live .chat-head::before {
+  content: ''; position: absolute; inset: 0 0 -28px; z-index: -1; pointer-events: none;
+  background: color-mix(in srgb,var(--canvas) 68%,transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  mask-image: linear-gradient(black 48%, transparent);
+}
+.live .chat-main { grid-row: 1 / 3; }
+.live .chat-main .history { padding-top: calc(80px + env(safe-area-inset-top)); scroll-padding-top: 86px; }
+.live .pinned-bar { margin-top: calc(66px + env(safe-area-inset-top)); }
+.live .chat-main:has(.pinned-bar) .history { padding-top: 10px; }
+.live .composer-wrap { grid-row: 3; border: none; background: transparent; }
+.live .composer-wrap .composer {
+  position: static; background: transparent; border: none; box-shadow: none; backdrop-filter: none;
+  gap: 7px; padding: 8px 10px max(10px,env(safe-area-inset-bottom));
+}
+.live .message-tile, .live .media-btns button {
+  background: color-mix(in srgb,var(--tile) 88%,transparent);
+  border: 1px solid color-mix(in srgb,var(--word) 18%,transparent);
+  box-shadow: inset 0 1px 0 #ffffff27, 0 3px 12px #48192d09;
+  border-radius: 17px; color: var(--word); min-height: 48px;
+}
+.glass .live :is(.message-tile,.media-btns button,.media-picker nav) {
+  background: var(--glass); border-color: var(--glass-edge); backdrop-filter: blur(22px) saturate(160%);
+}
+.live .message-tile { display:flex; align-items:flex-end; flex:1; min-width:0; padding:1px; }
+.message-tile .field { min-width:0; }
+.message-tile .field textarea { background:transparent; border:none; padding:11px 0; border-radius:0; }
+.message-tile .icon-btn { flex:none; width:38px; }
+.live .media-btns { gap:7px; }
+.live .media-btns button { width:48px; }
+.live .media-picker { display:block; padding: 10px 8px; border-radius:24px 24px 0 0; }
+.gallery-grid { display:grid; grid-template-columns: repeat(3,1fr); grid-auto-rows: min(31vw,14dvh,145px); gap:4px; max-height:33dvh; overflow:auto; border-radius:16px; }
+.gallery-grid .lens { grid-row:span 2; position:relative; overflow:hidden; border-radius:14px; background:#352530; }
+.gallery-grid button { padding:0; position:relative; overflow:hidden; border-radius:12px; }
+.gallery-grid :is(video,img) { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.gallery-grid .lens > button { position:absolute; inset:0; background:transparent; color:white; filter:drop-shadow(0 1px 4px #0009); }
+.gallery-grid .lens.expanded { position:fixed; inset:0; z-index:20; border-radius:0; }
+.live .composer-wrap:has(.expanded) .media-picker { backdrop-filter:none; }
+.shutter { position:absolute; inset:auto 0 6%; display:flex; justify-content:space-evenly; align-items:center; }
+.shutter button { width:48px; height:48px; background:#25182988; color:white; border-radius:50%; font-size:26px; }
+.shutter button:nth-child(2) { width:72px; height:72px; background:var(--button); color:var(--button-ink); border:3px solid white; }
+.gallery-grid .import-photo { background:var(--love); align-content:center; }
+.import-photo span { font-size:30px; }
+.gallery-grid .gallery-tile b { position:absolute; top:6px; right:6px; border:2px solid white; border-radius:50%; background:#21152650; color:white; width:24px; height:24px; }
+.gallery-grid .gallery-tile[aria-pressed=true] b { background:var(--button); }
+.media-picker nav { display:flex; padding:4px; margin:9px 4px 0; border-radius:32px; border:1px solid var(--hairline); background:var(--surface); box-shadow:var(--shadow); }
+.media-picker nav button { flex:1; background:transparent; color:var(--ink); gap:2px; padding:5px; border-radius:28px; font-size:13px; }
+.media-picker nav button:first-child { color:var(--word); background:var(--love); }
+.media-picker nav span { font-size:20px; line-height:22px; }
+.gallery-grid:not(:has(.gallery-tile)) .import-photo { grid-column:span 2; grid-row:span 2; }

@@ -91,6 +91,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [toast, setToast] = useState('')
   const [bursts, setBursts] = useState<{ id: number; msgId: string; emoji: string }[]>([])
   const [voice, setVoice] = useState(false)
+  const [recent, setRecent] = useState<Item[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [busy, setBusy] = useState(false)
   const [panel, setPanel] = useState<'emoji' | 'media' | null>(null)
@@ -351,6 +352,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
           )}</div>}
           {busy && <div role="status">Готовим вложения…</div>}
           <div className="composer">
+            <div className="message-tile">
             <button className="icon-btn attach-btn" aria-label="Вложения" disabled={Boolean(editing)} onClick={() => setPanel(panel === 'media' ? null : 'media')}>
               <Icon name="clip" />
               {!!items.length && <b>{items.length}</b>}
@@ -380,6 +382,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               if (panel === 'emoji') inputRef.current?.focus()
               else setPanel('emoji')
             }}>{panel === 'emoji' ? '⌨' : <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 14q4 5 8 0M9 8v2m6-2v2"/></svg>}</button>
+            </div>
             <AnimatePresence mode="popLayout" initial={false}>
               {draft.trim() || items.length || busy ? (
                 <motion.button key="send" disabled={busy} className="round-btn" aria-label={editing ? 'Сохранить изменение' : 'Отправить'} onClick={submit} initial={{ scale: 0.4, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.4 }}>
@@ -387,7 +390,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 </motion.button>
               ) : (
                 <motion.div key="media" className="media-btns" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
-                  <button className="icon-btn" aria-label="Видеокружок" disabled={Boolean(editing)} onClick={() => setCircle(true)}>
+                  <button className="icon-btn" aria-label="Видеокружок" disabled={Boolean(editing)} onClick={() => { setPanel(null); setCircle(true) }}>
                     <Icon name="camera" />
                   </button>
                   <button className="round-btn" aria-label="Записать голосовое" onClick={() => setVoice(true)}>
@@ -397,7 +400,12 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               )}
             </AnimatePresence>
           </div>
-          {panel === 'media' && !editing && <MediaPicker busy={busy} onBusy={setBusy} error={flash} add={item => setItems(list => [...list, item])} />}
+          {panel === 'media' && !editing && <MediaPicker busy={busy} onBusy={setBusy} error={flash} recent={recent} items={items}
+            toggle={item => setItems(list => list.includes(item) ? list.filter(entry => entry !== item) : [...list, item])}
+            add={item => {
+              if (item.kind === 'photo') setRecent(list => [item, ...list].slice(0, 24))
+              setItems(list => [...list, item])
+            }} />}
           {panel === 'emoji' && <EmojiPicker insert={value => {
             const field = inputRef.current
             if (!field) return

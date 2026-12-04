@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../ui/Icons'
 import { useObjectUrl, useAttachment } from './useAttachment'
 import type { ChatMsg } from '../data/chat'
@@ -20,14 +20,69 @@ export function Thumbnail({ item, remove }: { item: Item; remove: () => void }) 
   </div>
 }
 
-export function MediaPicker({ add, busy, onBusy, error }: {
+function PhotoCamera({ capture, fallback }: { capture: (file: File) => void; fallback: () => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  const [expanded, expand] = useState(false)
+  const [failed, fail] = useState(false)
+  const [front, flip] = useState(false)
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let closed = false
+    let stream: MediaStream | undefined
+    async function open() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: front ? 'user' : 'environment', width: { ideal: 1920 } } })
+        if (closed) stream.getTracks().forEach(track => track.stop())
+        else if (video.current) video.current.srcObject = stream
+      } catch { if (!closed) fail(true) }
+    }
+    void open()
+    return () => {
+      closed = true
+      stream?.getTracks().forEach(track => track.stop())
+    }
+  }, [front])
+  function snap() {
+    const view = video.current
+    if (!view?.videoWidth) return
+    const frame = document.createElement('canvas')
+    frame.width = view.videoWidth
+    frame.height = view.videoHeight
+    frame.getContext('2d')?.drawImage(view, 0, 0)
+    frame.toBlob(blob => {
+      if (blob) capture(new File([blob], 'photo.jpg', { type: 'image/jpeg' }))
+      else fallback()
+      expand(false)
+    }, 'image/jpeg', .94)
+  }
+  return <div className={expanded ? 'lens expanded' : 'lens'}>
+    <video muted playsInline autoPlay ref={video} onPlaying={() => setReady(true)} />
+    {!expanded ? <button aria-label="Камера" onClick={() => failed ? fallback() : expand(true)}><Icon name="camera" /></button> :
+      <div className="shutter">
+        <button aria-label="Закрыть камеру" onClick={() => expand(false)}><Icon name="close" /></button>
+        <button aria-label="Снять фото" disabled={!ready && !failed} onClick={failed ? fallback : snap}><Icon name="camera" /></button>
+        <button aria-label="Сменить камеру" onClick={() => { setReady(false); flip(!front) }}>↻</button>
+      </div>}
+  </div>
+}
+
+function Tile({ item, index, toggle }: { item: Item; index: number; toggle: () => void }) {
+  const src = useObjectUrl(item.blob)
+  return <button className="gallery-tile" aria-label="Выбрать снимок" aria-pressed={index >= 0} onClick={toggle}>
+    <img src={src} alt="" /><b>{index >= 0 ? index + 1 : ''}</b>
+  </button>
+}
+
+export function MediaPicker({ add, busy, onBusy, error, recent, items, toggle }: {
+  recent: Item[]; items: Item[]; toggle: (item: Item) => void
   add: (item: Item) => void; busy: boolean; onBusy: (busy: boolean) => void; error: (message: string) => void
 }) {
   const photos = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
+  const music = useRef<HTMLInputElement>(null)
   const files = useRef<HTMLInputElement>(null)
-  async function choose(input: HTMLInputElement, original = false) {
-    const list = Array.from(input.files ?? [])
+  async function choose(input: HTMLInputElement, original = false, shot?: File) {
+    const list = shot ? [shot] : Array.from(input.files ?? [])
     input.value = ''
     onBusy(true)
     try {
@@ -47,9 +102,17 @@ export function MediaPicker({ add, busy, onBusy, error }: {
     <input hidden ref={photos} type="file" multiple accept="image/*" onChange={e => void choose(e.target)} />
     <input hidden ref={camera} type="file" capture="environment" accept="image/*" onChange={e => void choose(e.target)} />
     <input hidden ref={files} type="file" multiple onChange={e => void choose(e.target, true)} />
-    <button disabled={busy} onClick={() => camera.current?.click()}><Icon name="camera" />Камера</button>
-    <button disabled={busy} onClick={() => photos.current?.click()}><svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="2" y="3" width="20" height="18" rx="5"/><circle cx="8" cy="9" r="2"/><path d="m3 18 5-4 3 2 5-6 6 7"/></svg>Фото</button>
-    <button disabled={busy} onClick={() => files.current?.click()}><Icon name="clip" />Файлы</button>
+    <input hidden ref={music} type="file" accept="audio/*" multiple onChange={e => void choose(e.target, true)} />
+    <div className="gallery-grid">
+      <PhotoCamera capture={file => void choose(camera.current!, false, file)} fallback={() => camera.current?.click()} />
+      <button className="import-photo" disabled={busy} onClick={() => photos.current?.click()}><span>＋</span>Из галереи</button>
+      {recent.map((item, i) => <Tile key={i} item={item} index={items.indexOf(item)} toggle={() => toggle(item)} />)}
+    </div>
+    <nav>
+      <button disabled={busy} onClick={() => photos.current?.click()}><svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="2" y="3" width="18" height="16" rx="4"/><path d="m3 16 5-5 3 3 4-5 5 6"/></svg>Медиа</button>
+      <button disabled={busy} onClick={() => files.current?.click()}><Icon name="clip" size={21}/>Файл</button>
+      <button disabled={busy} onClick={() => music.current?.click()}><span>♫</span>Музыка</button>
+    </nav>
   </div>
 }
 
