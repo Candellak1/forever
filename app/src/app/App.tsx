@@ -50,6 +50,10 @@ export function App() {
   }, [forceFirst])
 
   useEffect(() => {
+    if (import.meta.env.PROD) void navigator.serviceWorker?.register('/sw.js').catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
     const openChat = (event: MessageEvent) => {
       if (event.data?.type === 'forever-open-chat') {
         setSettings(false)

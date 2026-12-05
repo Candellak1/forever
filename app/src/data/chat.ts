@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { pendingMessages, removePending, storePending, type Outgoing, type PendingMessage } from './outbox'
 
 // Хранилище переписки. Два режима:
 //  • server — личная ссылка (#key=…): REST + WebSocket к нашему серверу;
@@ -106,7 +107,7 @@ function upsert(msg: ChatMsg) {
   const i = list.findIndex((m) => m.id === msg.id || (msg.opId && m.opId === msg.opId && m.author === msg.author))
   if (i >= 0) list[i] = { ...list[i], ...msg, localUrl: msg.localUrl ?? list[i].localUrl }
   else list.push(msg)
-  list.sort((a, b) => a.createdAt - b.createdAt)
+  list.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.seq ?? 0) - (b.seq ?? 0))
   set({ messages: list })
   if (state.mode === 'demo') persistDemo()
 }
@@ -122,12 +123,14 @@ export function useChat() {
 }
 
 // ——— Сервер ———
+let syncCursor = 0
 let lastSeq = 0
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, { ...init, headers: { 'x-forever-key': key ?? '', ...(init.body && !(init.body instanceof Blob) ? { 'content-type': 'application/json' } : {}), ...init.headers } })
-  const data = await res.json().catch(() => ({}))
-  if (res.status === 401) set({ authError: data.error ?? 'Откройте свою личную ссылку ещё раз' })
-  if (!res.ok) throw Object.assign(new Error(data.error ?? 'Нет связи'), { status: res.status })
+  const res = await fetch(path, { signal: AbortSignal.timeout?.(init.body instanceof Blob ? 90000 : 15000), ...init, headers: { 'x-forever-key': key ?? '', ...(init.body && !(init.body instanceof Blob) ? { 'content-type': 'application/json' } : {}), ...init.headers } })
+  const data = await res.json().catch(() => null)
+  if (res.status === 401) set({ authError: data?.error ?? 'Откройте свою личную ссылку ещё раз' })
+  if (!res.ok) throw Object.assign(new Error(data?.error ?? 'Нет связи'), { status: res.status })
+  if (data === null) throw new Error('Сервер пока недоступен')
   return data as T
 }
 
@@ -135,15 +138,15 @@ export function pushApi<T>(path = '', init?: RequestInit) {
   return api<T>('/api/push' + path, init)
 }
 
-function fromServer(m: ChatMsg & { hidden?: boolean }): ChatMsg {
+function fromServer(m: ChatMsg): ChatMsg {
   if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
   return { ...m, status: 'sent' }
 }
 
 async function sync() {
-  const data = await api<{ seq: number; messages: ChatMsg[] }>(`/api/messages?after=${lastSeq}`)
-  data.messages.forEach((m) => upsert(fromServer(m)))
-  lastSeq = Math.max(lastSeq, data.seq)
+  const data = await api<{ seq: number; messages: ChatMsg[] }>(`/api/messages?after=${syncCursor}`)
+  data.messages.forEach(m => acceptMessage(fromServer(m)))
+  syncCursor = Math.max(syncCursor, data.seq)
 }
 
 let ws: WebSocket | null = null
@@ -175,21 +178,27 @@ function acknowledgeVisibleChat(socket: WebSocket, message: ChatMsg) {
 }
 
 function connect() {
-  if (!key) return
+  if (!key || ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN || !navigator.onLine || state.authError) return
   set({ connection: 'connecting' })
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
   ws = new WebSocket(`${proto}://${location.host}/ws?key=${encodeURIComponent(key)}`)
-  ws.onopen = async () => {
-    retry = 0
-    set({ connection: 'online' })
-    await sync().catch(() => undefined)
-    publishActivity()
-    flushQueue()
-  }
   const socket = ws
+  socket.onopen = async () => {
+    try {
+      await openSession()
+      await sync()
+      if (ws !== socket || socket.readyState !== WebSocket.OPEN) return
+      retry = 0
+      set({ connection: 'online' })
+      publishActivity()
+      resumeSending()
+    } catch {
+      socket.close()
+    }
+  }
   socket.onmessage = (e) => {
     const data = JSON.parse(e.data)
-    if (data.type === 'message' || data.type === 'update') upsert(fromServer(data.message))
+    if (data.type === 'message' || data.type === 'update') acceptMessage(fromServer(data.message))
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on })
     if (data.type === 'recording') {
@@ -199,7 +208,8 @@ function connect() {
       if (data.on) partnerActivityTimer = window.setTimeout(() => set({ partnerActivity: null }), 10000)
     }
   }
-  ws.onclose = (e) => {
+  socket.onclose = (e) => {
+    if (ws !== socket) return
     set({ connection: 'offline', partnerTyping: false, partnerActivity: null })
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
     window.setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++))
@@ -213,92 +223,198 @@ async function bootServer() {
       if (subscription && !pushDeviceId) trackPushDevice(await pushSubscriptionId(subscription.endpoint))
     })
     .catch(() => undefined)
-  try {
-    const s = await api<{ me: Member; partner: Member }>('/api/session', { method: 'POST', body: '{}' })
-    set({ me: s.me, partner: s.partner })
-    await sync()
-  } catch {
-    set({ connection: 'offline' })
-  }
+  await restoreOutbox()
+  if (!navigator.onLine) set({ connection: 'offline' })
   connect()
-  window.addEventListener('online', () => ws?.readyState !== 1 && connect())
+  window.addEventListener('offline', () => {
+    set({ connection: 'offline' })
+    ws?.close()
+  })
+  window.addEventListener('online', () => {
+    connect()
+    resumeSending()
+  })
+}
+
+async function openSession() {
+  if (authReady) return
+  const session = await api<{ me: Member; partner: Member }>('/api/session', { method: 'POST', body: '{}' })
+  set(session)
+  for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
+  const profile = await accountScope().catch(() => '')
+  if (profile) safeSet('forever.profile.' + profile, JSON.stringify(session))
+  authReady = true
 }
 
 // ——— Отправка с повтором: один opId на все попытки ———
-type Outgoing = { kind: MsgKind; text?: string; replyTo?: string; blob?: Blob; duration?: number; shape?: string; gesture?: string }
-const outbox = new Map<string, Outgoing>()
-const uploading = new Set<string>()
+const outbox = new Map<string, PendingMessage>()
+const saving = new Set<string>()
+let flushing = false
+let sendRetryTimer = 0
+let sendBackoff = 1000
+let authReady = false
+let latestQueuedAt = 0
 
-export function sendMessage(o: Outgoing) {
-  const opId = uid()
-  outbox.set(opId, o)
+function accountScope() {
+  return profileScope ??= key && crypto.subtle
+    ? pushSubscriptionId('forever-outbox:' + key)
+    : Promise.resolve('')
+}
+let profileScope: Promise<string> | undefined
+
+function pendingMessage(item: PendingMessage, status: SendStatus, error?: string) {
+  const existing = state.messages.find(m => m.id === 'local-' + item.opId)
   upsert({
-    id: 'local-' + opId,
-    opId,
+    id: 'local-' + item.opId,
+    opId: item.opId,
     author: state.me.id,
-    kind: o.kind,
-    text: o.text ?? '',
-    replyTo: o.replyTo,
-    duration: o.duration,
-    shape: o.shape,
-    gesture: o.gesture,
-    localUrl: o.blob ? URL.createObjectURL(o.blob) : undefined,
-    createdAt: Date.now(),
+    kind: item.kind,
+    text: item.text ?? '',
+    replyTo: item.replyTo,
+    duration: item.duration,
+    shape: item.shape,
+    gesture: item.gesture,
+    localUrl: existing?.localUrl ?? (item.blob ? URL.createObjectURL(item.blob) : undefined),
+    createdAt: item.createdAt,
     reactions: {},
     readBy: [state.me.id],
-    status: state.connection === 'offline' ? 'queued' : 'sending',
+    status,
+    error,
   })
-  void deliver(opId)
 }
 
-async function deliver(opId: string) {
-  const o = outbox.get(opId)
-  if (!o || uploading.has(opId)) return
-  const local = state.messages.find((m) => m.opId === opId)
-  if (!local) return
+export function sendMessage(outgoing: Outgoing) {
+  latestQueuedAt = Math.max(Date.now(), latestQueuedAt + 1)
+  const item: PendingMessage = { ...outgoing, profile: '', opId: uid(), createdAt: latestQueuedAt }
   if (state.mode === 'demo') {
+    pendingMessage(item, 'sending')
     window.setTimeout(() => {
-      outbox.delete(opId)
-      upsert({ ...local, id: opId, status: 'sent' })
+      const local = state.messages.find(m => m.opId === item.opId)
+      if (!local) return
+      upsert({ ...local, id: item.opId, status: 'sent' })
       demoReply(local)
     }, 350)
     return
   }
-  if (state.connection === 'offline') return upsert({ ...local, status: 'queued' })
-  uploading.add(opId)
-  if (o.kind === 'voice' || o.kind === 'circle') {
-    mediaUploads.set(opId, o.kind)
+  outbox.set(item.opId, item)
+  pendingMessage(item, 'sending')
+  void enqueue(item)
+}
+
+async function enqueue(item: PendingMessage) {
+  if (saving.has(item.opId)) return
+  saving.add(item.opId)
+  try {
+    item.profile = await accountScope()
+    if (item.profile) await storePending(item)
+    pendingMessage(item, 'queued')
+  } catch {
+    item.error = 'Не удалось сохранить сообщение на устройстве. Повтори отправку.'
+    pendingMessage(item, 'error', item.error)
+  } finally {
+    saving.delete(item.opId)
+  }
+  void flushQueue()
+}
+
+async function restoreOutbox() {
+  try {
+    const profile = await accountScope()
+    if (!profile) return
+    const cached = safeGet('forever.profile.' + profile)
+    if (cached) {
+      const { me, partner } = JSON.parse(cached) as { me: Member; partner: Member }
+      set({ me, partner })
+    }
+    const pending = await pendingMessages(profile)
+    pending.sort((a, b) => a.createdAt - b.createdAt)
+    for (const item of pending) {
+      latestQueuedAt = Math.max(latestQueuedAt, item.createdAt)
+      if (outbox.has(item.opId)) continue
+      outbox.set(item.opId, item)
+      pendingMessage(item, item.error ? 'error' : 'queued', item.error)
+    }
+  } catch {
+    // The session and server history are still usable if storage is unavailable.
+  }
+}
+
+function acceptMessage(message: ChatMsg) {
+  const current = state.messages.find(m => m.id === message.id)
+  if (current?.seq && message.seq && current.seq > message.seq) return
+  const local = message.author === state.me.id && message.opId ? outbox.get(message.opId) : undefined
+  if (local) {
+    outbox.delete(local.opId)
+    if (local.profile) void removePending(local.profile, local.opId).catch(() => undefined)
+  }
+  upsert({ ...message, status: 'sent', error: undefined })
+}
+
+async function deliver(item: PendingMessage) {
+  const { opId, kind } = item
+  if (kind === 'voice' || kind === 'circle') {
+    mediaUploads.set(opId, kind)
     publishActivity()
   }
-  upsert({ ...local, status: 'sending', error: undefined })
+  pendingMessage(item, 'sending')
   try {
     let mediaId: string | undefined
-    if (o.blob) mediaId = (await api<{ mediaId: string }>('/api/media', {
-      method: 'POST', body: o.blob,
-      headers: { 'content-type': o.blob.type.split(';')[0], 'x-forever-operation': opId },
+    if (item.blob) mediaId = (await api<{ mediaId: string }>('/api/media', {
+      method: 'POST', body: item.blob,
+      headers: { 'content-type': item.blob.type.split(';')[0], 'x-forever-operation': opId },
     })).mediaId
     const { message } = await api<{ message: ChatMsg }>('/api/messages', {
       method: 'POST',
-      body: JSON.stringify({ opId, kind: o.kind, text: o.text, replyTo: o.replyTo, mediaId, duration: o.duration, shape: o.shape, gesture: o.gesture }),
+      body: JSON.stringify({ opId, kind, text: item.text, replyTo: item.replyTo, mediaId, duration: item.duration, shape: item.shape, gesture: item.gesture }),
     })
-    outbox.delete(opId)
-    // Удаляем локальную копию и ставим серверную (у неё свой id).
-    set({ messages: state.messages.filter((m) => m.id !== local.id) })
-    upsert({ ...fromServer(message), localUrl: local.localUrl })
-  } catch (e) {
-    if (state.messages.some((m) => m.opId === opId && m.status === 'sent')) outbox.delete(opId)
-    else upsert({ ...local, status: 'error', error: (e as Error).message })
+    acceptMessage(fromServer(message))
+    sendBackoff = 1000
+    return true
+  } catch (error) {
+    if (!outbox.has(opId)) return true
+    const { status, message } = error as Error & { status?: number }
+    if (!status || status === 401 || status === 408 || status === 429 || status >= 500) {
+      pendingMessage(item, 'queued')
+      if (status !== 401 && navigator.onLine) {
+        sendRetryTimer = window.setTimeout(() => { sendRetryTimer = 0; void flushQueue() }, sendBackoff)
+        sendBackoff = Math.min(sendBackoff * 2, 15000)
+      }
+      return false
+    }
+    item.error = message
+    pendingMessage(item, 'error', message)
+    if (item.profile) await storePending(item).catch(() => undefined)
+    return true
   } finally {
-    uploading.delete(opId)
     if (mediaUploads.delete(opId)) publishActivity()
   }
 }
 
 export function retrySend(opId: string) {
-  void deliver(opId)
+  const item = outbox.get(opId)
+  if (!item || saving.has(opId) || !item.error) return
+  item.error = undefined
+  void enqueue(item)
 }
-function flushQueue() {
-  for (const opId of outbox.keys()) void deliver(opId)
+
+async function flushQueue() {
+  if (flushing || !authReady || !navigator.onLine || state.authError || sendRetryTimer) return
+  flushing = true
+  try {
+    for (const item of outbox.values()) {
+      if (saving.has(item.opId) || !navigator.onLine) break
+      if (!item.error && !await deliver(item)) break
+    }
+  } finally {
+    flushing = false
+  }
+}
+
+function resumeSending() {
+  window.clearTimeout(sendRetryTimer)
+  sendRetryTimer = 0
+  sendBackoff = 1000
+  void flushQueue()
 }
 
 // ——— Действия с сообщением ———
