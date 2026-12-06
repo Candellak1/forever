@@ -24,9 +24,8 @@ import { ReactionBurst, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
 import './live.css'
 import { EmojiPicker, FileBubble, MediaPicker, Thumbnail, type Item } from './Picker'
+import { dayLabel, lastSeenLabel, time } from './time'
 import './picker.css'
-
-const time = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
 
 function messageLabel(message: ChatMsg) {
   if (message.deleted) return 'Сообщение удалено'
@@ -36,15 +35,21 @@ function messageLabel(message: ChatMsg) {
   return message.text || 'Сообщение'
 }
 
-function dayLabel(t: number) {
-  const d = new Date(t)
-  const today = new Date()
-  const y = new Date()
-  y.setDate(today.getDate() - 1)
-  const same = (a: Date, b: Date) => a.toDateString() === b.toDateString()
-  if (same(d, today)) return 'Сегодня'
-  if (same(d, y)) return 'Вчера'
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) })
+function LastSeen({ at }: { at: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    let timer: number
+    const update = () => {
+      const current = Date.now()
+      setNow(current)
+      const elapsed = Math.max(0, current - at)
+      const untilMinute = 60_000 - (elapsed < 6 * 3600_000 ? elapsed : current) % 60_000
+      timer = window.setTimeout(update, untilMinute)
+    }
+    update()
+    return () => window.clearTimeout(timer)
+  }, [at])
+  return <span>{lastSeenLabel(at, now)}</span>
 }
 
 function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
@@ -250,6 +255,8 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 <span className="typing-line">
                   {activityText} <TypingHearts />
                 </span>
+              ) : !status && chat.partnerLastSeen ? (
+                <LastSeen at={chat.partnerLastSeen} />
               ) : (
                 <span>{status || ' '}</span>
               )}

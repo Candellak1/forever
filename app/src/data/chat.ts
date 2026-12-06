@@ -42,6 +42,7 @@ type State = {
   messages: ChatMsg[]
   partnerTyping: boolean
   partnerOnline: boolean
+  partnerLastSeen: number | null
   partnerActivity: Activity | null
   connection: 'online' | 'connecting' | 'offline'
   authError?: string
@@ -96,6 +97,7 @@ let state: State = {
   messages: [],
   partnerTyping: false,
   partnerOnline: false,
+  partnerLastSeen: null,
   partnerActivity: null,
   connection: key ? 'connecting' : 'online',
 }
@@ -214,7 +216,12 @@ function connect() {
     if (data.type === 'message' || data.type === 'update') acceptMessage(fromServer(data.message))
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
-    if (data.type === 'presence') set({ partnerOnline: data.on === true })
+    if (data.type === 'presence') {
+      set({
+        partnerOnline: data.on === true,
+        partnerLastSeen: Number.isSafeInteger(data.lastSeenAt) && data.lastSeenAt > 0 ? data.lastSeenAt : null,
+      })
+    }
     if (data.type === 'recording') {
       window.clearTimeout(partnerActivityTimer)
       set({ partnerActivity: data.on ? { kind: data.kind === 'circle' ? 'circle' : 'voice',

@@ -463,12 +463,20 @@ const server = createServer(async (req, res) => {
 // ——— WebSocket: обновления чата и кратковременные статусы ———
 const wss = new WebSocketServer({ server, path: '/ws' })
 const onlineMembers = new Map()
+const lastPresenceSignal = new Map()
+const recentLastSeen = new Map()
 const PRESENCE_LEASE_MS = 30_000
 const PRESENCE_GRACE_MS = 4000
 const TYPING_IDLE_MS = 2500
 
-function sendPartnerStatus(memberId, type, on) {
-  const event = JSON.stringify({ type, from: memberId, on })
+function presenceEvent(memberId) {
+  const on = onlineMembers.has(memberId)
+  const lastSeenAt = Math.max(recentLastSeen.get(memberId) ?? 0, db.lastSeen?.[memberId] ?? 0)
+  return { type: 'presence', from: memberId, on, lastSeenAt: on ? null : lastSeenAt || null }
+}
+
+function sendPartnerStatus(memberId, status) {
+  const event = JSON.stringify({ from: memberId, ...status })
   for (const socket of sockets) {
     if (socket.member.id !== memberId && socket.readyState === 1) socket.send(event)
   }
@@ -478,20 +486,48 @@ function hasActiveSocket(memberId, timer) {
   return [...sockets].some(socket => socket.member.id === memberId && socket[timer])
 }
 
-function setPresence(socket, visible) {
+function saveLastSeen(memberId, at, attempts = 3) {
+  queue = queue.then(async () => {
+    if (refreshNeeded) {
+      db = await hosted.load()
+      refreshNeeded = false
+    }
+    if ((db.lastSeen?.[memberId] ?? 0) >= at) return
+    const previous = db.lastSeen
+    db.lastSeen = { ...previous, [memberId]: at }
+    try {
+      await save()
+    } catch (error) {
+      db.lastSeen = previous
+      throw error
+    }
+  }).catch(() => {
+    if (attempts > 1) setTimeout(() => saveLastSeen(memberId, at, attempts - 1), 2000)
+    else console.error('Не удалось сохранить время последнего визита')
+  })
+}
+
+function setPresence(socket, visible, at = Date.now()) {
   const { id } = socket.member
+  const wasActive = Boolean(socket.presenceTimer)
+  if (visible || wasActive) lastPresenceSignal.set(id, Math.max(at, lastPresenceSignal.get(id) ?? 0))
   clearTimeout(socket.presenceTimer)
   socket.presenceTimer = visible
-    ? setTimeout(() => setPresence(socket, false), PRESENCE_LEASE_MS)
+    ? setTimeout(() => setPresence(socket, false, at), PRESENCE_LEASE_MS)
     : undefined
   if (visible) {
-    if (!onlineMembers.has(id)) sendPartnerStatus(id, 'presence', true)
+    const wasOnline = onlineMembers.has(id)
     clearTimeout(onlineMembers.get(id))
     onlineMembers.set(id, null)
-  } else if (onlineMembers.has(id) && !onlineMembers.get(id) && !hasActiveSocket(id, 'presenceTimer')) {
+    if (!wasOnline) sendPartnerStatus(id, presenceEvent(id))
+  } else if (wasActive && !hasActiveSocket(id, 'presenceTimer')) {
     onlineMembers.set(id, setTimeout(() => {
       onlineMembers.delete(id)
-      sendPartnerStatus(id, 'presence', false)
+      const lastSeenAt = lastPresenceSignal.get(id)
+      lastPresenceSignal.delete(id)
+      recentLastSeen.set(id, lastSeenAt)
+      sendPartnerStatus(id, presenceEvent(id))
+      saveLastSeen(id, lastSeenAt)
     }, PRESENCE_GRACE_MS))
   }
 }
@@ -502,7 +538,7 @@ function setTyping(socket, typing) {
   clearTimeout(socket.typingTimer)
   socket.typingTimer = typing ? setTimeout(() => setTyping(socket, false), TYPING_IDLE_MS) : undefined
   const isTyping = hasActiveSocket(id, 'typingTimer')
-  if (isTyping !== wasTyping) sendPartnerStatus(id, 'typing', isTyping)
+  if (isTyping !== wasTyping) sendPartnerStatus(id, { type: 'typing', on: isTyping })
 }
 
 wss.on('connection', (ws, req) => {
@@ -512,7 +548,7 @@ wss.on('connection', (ws, req) => {
   ws.member = me
   sockets.add(ws)
   const partner = partnerOf(me)
-  ws.send(JSON.stringify({ type: 'presence', from: partner.id, on: onlineMembers.has(partner.id) }))
+  ws.send(JSON.stringify(presenceEvent(partner.id)))
   if (hasActiveSocket(partner.id, 'typingTimer')) ws.send(JSON.stringify({ type: 'typing', from: partner.id, on: true }))
   ws.on('message', (raw) => {
     try {
