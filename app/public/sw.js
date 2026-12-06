@@ -5,7 +5,16 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     if (offlineShell) {
       const cache = await caches.open(offlineShell.cache)
-      await cache.addAll(offlineShell.files.map(url => new Request(url, { cache: 'reload', credentials: 'omit' })))
+      try {
+        await cache.addAll(offlineShell.files.map(url => new Request(url, { cache: 'reload', credentials: 'omit' })))
+        const index = await cache.match('/')
+        const digest = await crypto.subtle.digest('SHA-256', await index.arrayBuffer())
+        const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+        if (hash !== offlineShell.indexHash) throw new Error('Forever app shell does not match this build')
+      } catch (error) {
+        await caches.delete(offlineShell.cache)
+        throw error
+      }
     }
     await self.skipWaiting()
   })())
@@ -28,14 +37,9 @@ self.addEventListener('fetch', event => {
 
   if (event.request.mode === 'navigate' && url.pathname === '/') {
     event.respondWith((async () => {
-      try {
-        const response = await fetch(event.request)
-        if (response.ok) return response
-      } catch {
-        // A cold start without network can use the installed shell.
-      }
       const cache = await caches.open(offlineShell.cache)
-      return (await cache.match('/')) ?? Response.error()
+      // Start Forever immediately. The chat connects to the server from the app.
+      return (await cache.match('/')) ?? fetch(event.request)
     })())
   } else if (offlineShell.files.includes(url.pathname) && url.pathname.startsWith('/assets/')) {
     event.respondWith((async () => {
