@@ -41,6 +41,7 @@ type State = {
   partner: Member
   messages: ChatMsg[]
   partnerTyping: boolean
+  partnerOnline: boolean
   partnerActivity: Activity | null
   connection: 'online' | 'connecting' | 'offline'
   authError?: string
@@ -94,6 +95,7 @@ let state: State = {
   partner: { id: 'b', name: 'Мира' },
   messages: [],
   partnerTyping: false,
+  partnerOnline: false,
   partnerActivity: null,
   connection: key ? 'connecting' : 'online',
 }
@@ -151,6 +153,7 @@ async function sync() {
 
 let ws: WebSocket | null = null
 let retry = 0
+let presenceHeartbeat = 0
 let openChatViews = 0
 let pushDeviceId: string | null = null
 
@@ -177,6 +180,13 @@ function acknowledgeVisibleChat(socket: WebSocket, message: ChatMsg) {
   })
 }
 
+function publishPresence(visible = !document.hidden) {
+  window.clearTimeout(presenceHeartbeat)
+  if (ws?.readyState !== WebSocket.OPEN) return
+  ws.send(JSON.stringify({ type: 'presence', on: visible }))
+  if (visible) presenceHeartbeat = window.setTimeout(publishPresence, 10_000)
+}
+
 function connect() {
   if (!key || ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN || !navigator.onLine || state.authError) return
   set({ connection: 'connecting' })
@@ -184,6 +194,8 @@ function connect() {
   ws = new WebSocket(`${proto}://${location.host}/ws?key=${encodeURIComponent(key)}`)
   const socket = ws
   socket.onopen = async () => {
+    if (ws !== socket) return
+    publishPresence()
     try {
       await openSession()
       await sync()
@@ -197,10 +209,12 @@ function connect() {
     }
   }
   socket.onmessage = (e) => {
+    if (ws !== socket) return
     const data = JSON.parse(e.data)
     if (data.type === 'message' || data.type === 'update') acceptMessage(fromServer(data.message))
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
-    if (data.type === 'typing') set({ partnerTyping: data.on })
+    if (data.type === 'typing') set({ partnerTyping: data.on === true })
+    if (data.type === 'presence') set({ partnerOnline: data.on === true })
     if (data.type === 'recording') {
       window.clearTimeout(partnerActivityTimer)
       set({ partnerActivity: data.on ? { kind: data.kind === 'circle' ? 'circle' : 'voice',
@@ -210,7 +224,8 @@ function connect() {
   }
   socket.onclose = (e) => {
     if (ws !== socket) return
-    set({ connection: 'offline', partnerTyping: false, partnerActivity: null })
+    window.clearTimeout(presenceHeartbeat)
+    set({ connection: 'offline', partnerTyping: false, partnerOnline: false, partnerActivity: null })
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
     window.setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++))
   }
@@ -226,6 +241,9 @@ async function bootServer() {
   await restoreOutbox()
   if (!navigator.onLine) set({ connection: 'offline' })
   connect()
+  document.addEventListener('visibilitychange', () => publishPresence())
+  window.addEventListener('pagehide', () => publishPresence(false))
+  window.addEventListener('pageshow', () => { connect(); publishPresence() })
   window.addEventListener('offline', () => {
     set({ connection: 'offline' })
     ws?.close()
@@ -506,12 +524,9 @@ export function signalRecording(kind: MediaKind, on: boolean) {
   publishActivity()
 }
 
-let typingTimer = 0
-export function signalTyping(kind: 'typing', on: boolean) {
-  if (state.mode !== 'server' || ws?.readyState !== 1) return
-  ws.send(JSON.stringify({ type: kind, on }))
-  window.clearTimeout(typingTimer)
-  if (on && kind === 'typing') typingTimer = window.setTimeout(() => ws?.send(JSON.stringify({ type: 'typing', on: false })), 4000)
+export function signalTyping(on: boolean) {
+  if (ws?.readyState !== WebSocket.OPEN || (on && document.hidden)) return
+  ws.send(JSON.stringify({ type: 'typing', on }))
 }
 
 export async function mediaUrl(mediaId: string, signal?: AbortSignal): Promise<string | undefined> {

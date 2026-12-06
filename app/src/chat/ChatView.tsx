@@ -80,6 +80,7 @@ type Sheet = { kind: 'delete' | 'details'; msg: ChatMsg } | null
 
 export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => void }) {
   useEffect(observeOpenChat, [])
+  useEffect(() => () => signalTyping(false), [])
   const chat = useChat()
   const { me, partner } = chat
   const visible = useMemo(() => chat.messages.filter((m) => !m.hidden), [chat.messages])
@@ -99,6 +100,11 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [panel, setPanel] = useState<'emoji' | 'media' | null>(null)
   const [circle, setCircle] = useState(false)
 
+  const updateDraft = (value: string) => {
+    if (value === draft) return
+    setDraft(value)
+    signalTyping(Boolean(value))
+  }
 
   const historyRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -147,7 +153,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
       setReplyTo(null)
     }
     setDraft('')
-    signalTyping('typing', false)
+    signalTyping(false)
     inputRef.current?.focus()
   }
 
@@ -190,7 +196,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
     : chat.partnerTyping ? 'печатает' : ''
   const status =
     chat.authError ??
-    (chat.connection === 'offline' ? 'нет связи — отправим позже' : chat.connection === 'connecting' ? 'подключаемся…' : '')
+    (chat.connection === 'offline' ? 'нет связи — отправим позже' : chat.connection === 'connecting' ? 'подключаемся…' : chat.partnerOnline ? 'в сети' : '')
 
   let lastDay = ''
   return (
@@ -328,7 +334,10 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 className="icon-btn"
                 aria-label="Отменить"
                 onClick={() => {
-                  if (editing) setDraft('')
+                  if (editing) {
+                    setDraft('')
+                    signalTyping(false)
+                  }
                   setEditing(null)
                   setReplyTo(null)
                 }}
@@ -357,10 +366,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 rows={1}
                 value={draft}
                 placeholder="Сообщение"
-                onChange={(e) => {
-                  setDraft(e.target.value)
-                  signalTyping('typing', !!e.target.value)
-                }}
+                onChange={(e) => updateDraft(e.target.value)}
                 onKeyDown={(e) => {
                   // На компьютере Enter отправляет, Shift+Enter — новая строка. На телефоне Enter — новая строка.
                   if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) {
@@ -409,7 +415,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               start = parts.at(-1)?.index ?? 0
             }
             const next = draft.slice(0, start) + value + draft.slice(field.selectionEnd)
-            setDraft(next)
+            updateDraft(next)
             requestAnimationFrame(() => field.setSelectionRange(start + value.length, start + value.length))
           }} />}
           </>

@@ -460,14 +460,60 @@ const server = createServer(async (req, res) => {
   send(res, 404, { error: 'Не найдено' })
 })
 
-// ——— WebSocket: новые и изменённые сообщения, «печатает» ———
+// ——— WebSocket: обновления чата и кратковременные статусы ———
 const wss = new WebSocketServer({ server, path: '/ws' })
+const onlineMembers = new Map()
+const PRESENCE_LEASE_MS = 30_000
+const PRESENCE_GRACE_MS = 4000
+const TYPING_IDLE_MS = 2500
+
+function sendPartnerStatus(memberId, type, on) {
+  const event = JSON.stringify({ type, from: memberId, on })
+  for (const socket of sockets) {
+    if (socket.member.id !== memberId && socket.readyState === 1) socket.send(event)
+  }
+}
+
+function hasActiveSocket(memberId, timer) {
+  return [...sockets].some(socket => socket.member.id === memberId && socket[timer])
+}
+
+function setPresence(socket, visible) {
+  const { id } = socket.member
+  clearTimeout(socket.presenceTimer)
+  socket.presenceTimer = visible
+    ? setTimeout(() => setPresence(socket, false), PRESENCE_LEASE_MS)
+    : undefined
+  if (visible) {
+    if (!onlineMembers.has(id)) sendPartnerStatus(id, 'presence', true)
+    clearTimeout(onlineMembers.get(id))
+    onlineMembers.set(id, null)
+  } else if (onlineMembers.has(id) && !onlineMembers.get(id) && !hasActiveSocket(id, 'presenceTimer')) {
+    onlineMembers.set(id, setTimeout(() => {
+      onlineMembers.delete(id)
+      sendPartnerStatus(id, 'presence', false)
+    }, PRESENCE_GRACE_MS))
+  }
+}
+
+function setTyping(socket, typing) {
+  const { id } = socket.member
+  const wasTyping = hasActiveSocket(id, 'typingTimer')
+  clearTimeout(socket.typingTimer)
+  socket.typingTimer = typing ? setTimeout(() => setTyping(socket, false), TYPING_IDLE_MS) : undefined
+  const isTyping = hasActiveSocket(id, 'typingTimer')
+  if (isTyping !== wasTyping) sendPartnerStatus(id, 'typing', isTyping)
+}
+
 wss.on('connection', (ws, req) => {
   const key = new URL(req.url ?? '', 'http://local').searchParams.get('key')
   const me = memberByKey(key)
   if (!me) return ws.close(4401, 'unauthorized')
   ws.member = me
   sockets.add(ws)
+  const partner = partnerOf(me)
+  ws.send(JSON.stringify({ type: 'presence', from: partner.id, on: onlineMembers.has(partner.id) }))
+  if (hasActiveSocket(partner.id, 'typingTimer')) ws.send(JSON.stringify({ type: 'typing', from: partner.id, on: true }))
   ws.on('message', (raw) => {
     try {
       const data = JSON.parse(String(raw))
@@ -477,18 +523,25 @@ wss.on('connection', (ws, req) => {
           pending.viewedOn.add(data.subscriptionId)
         }
       }
-      if (data.type === 'typing' || data.type === 'recording')
-        for (const other of sockets) if (other !== ws && other.member.id !== me.id && other.readyState === 1) other.send(JSON.stringify({ type: data.type, from: me.id, on: !!data.on,
-          ...(data.type === 'recording' && {
-            kind: data.kind === 'circle' ? 'circle' : 'voice',
-            phase: data.phase === 'uploading' ? 'uploading' : 'recording',
-          }),
+      if (data.type === 'presence') {
+        setPresence(ws, data.on === true)
+        if (data.on !== true) setTyping(ws, false)
+      }
+      if (data.type === 'typing') setTyping(ws, data.on === true)
+      if (data.type === 'recording')
+        for (const other of sockets) if (other.member.id !== me.id && other.readyState === 1) other.send(JSON.stringify({ type: 'recording', from: me.id, on: !!data.on,
+          kind: data.kind === 'circle' ? 'circle' : 'voice',
+          phase: data.phase === 'uploading' ? 'uploading' : 'recording',
         }))
     } catch {
       /* игнорируем мусор */
     }
   })
-  ws.on('close', () => sockets.delete(ws))
+  ws.on('close', () => {
+    setPresence(ws, false)
+    setTyping(ws, false)
+    sockets.delete(ws)
+  })
 })
 
 server.listen({ port: PORT, host: process.env.FOREVER_HOST }, () => console.log(`forever. сервер: http://localhost:${PORT}`))
