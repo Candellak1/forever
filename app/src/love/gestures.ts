@@ -12,7 +12,6 @@ export const gestures: Gesture[] = [
   { id: 'heartbeat', title: 'Сердцебиение', phrase: 'Моё сердце бьётся для тебя', burst: ['💗', '💓', '❤️'] },
   { id: 'hands', title: 'Держу за руку', phrase: 'Держу тебя за руку', burst: ['🫶', '💞', '✨'] },
   { id: 'tulip', title: 'Цветочек', phrase: 'Это тебе', burst: ['🌷', '🌸', '💐'] },
-  { id: 'night', title: 'Сладких снов', phrase: 'Сладких снов, моя радость', burst: ['🌙', '⭐', '💤'] },
   { id: 'sun', title: 'Моё солнышко', phrase: 'Ты моё солнышко', burst: ['☀️', '🌼', '💛'] },
   { id: 'letter', title: 'Признание', phrase: 'Я тебя люблю', burst: ['💌', '💕', '❤️'] },
   { id: 'butterflies', title: 'Бабочки', phrase: 'Бабочки в животе от тебя', burst: ['🦋', '💜', '✨'] },
@@ -27,6 +26,7 @@ const retired: Gesture[] = [
   { id: 'teddy', title: 'Мишутка', phrase: '', burst: ['🧸', '💗', '✨'] },
   { id: 'surprise', title: 'Сюрприз', phrase: '', burst: ['🎁', '🎉', '✨'] },
   { id: 'magic', title: 'Волшебство', phrase: '', burst: ['✨', '💫', '⭐'] },
+  { id: 'night', title: 'Сладких снов', phrase: '', burst: ['🌙', '⭐', '💤'] },
 ]
 
 // Особенное: не в общем каталоге, у каждого своё место в «Любви».
