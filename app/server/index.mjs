@@ -100,7 +100,7 @@ const mediaPreview = {
   voice: 'Голосовое сообщение',
   circle: 'Видеокружок',
   file: 'Файл',
-  gesture: 'Жест любви',
+  gesture: 'Знак внимания ♡',
 }
 
 function notifyPartner(message, owner) {

@@ -15,7 +15,6 @@ import {
   type ChatMsg,
 } from '../data/chat'
 import { Icon } from '../ui/Icons'
-import { HugBears } from '../ui/Illustrations'
 import { TypingHearts } from '../screens/Chat'
 import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceButton } from './Voice'
@@ -25,6 +24,7 @@ import '../screens/chat.css'
 import './live.css'
 import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
 import { ChatProfile } from './Profile'
+import { GestureCard, LoveSheet } from '../love/Love'
 import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
 import { Sky } from '../app/Sky'
@@ -104,7 +104,7 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
 
 type Sheet = { kind: 'delete' | 'details'; msg: ChatMsg } | null
 
-export function ChatView({ onBack, onSaveToMemory, onLove }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => void; onLove?: () => void }) {
+export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => void }) {
   useEffect(observeOpenChat, [])
   useEffect(() => () => signalTyping(false), [])
   const chat = useChat()
@@ -127,6 +127,7 @@ export function ChatView({ onBack, onSaveToMemory, onLove }: { onBack: () => voi
   const quickCircle = useRef<QuickCircle | null>(null)
   const circleHold = useRef<{ x: number; y: number; timer: number; on: boolean; locked: boolean } | null>(null)
   const [profile, setProfile] = useState(false)
+  const [loveOpen, setLoveOpen] = useState(false)
   // Поиск по переписке: совпадения сверху вниз, «вверх» ведёт к более ранним.
   const [search, setSearch] = useState<string | null>(null)
   const [hitIndex, setHitIndex] = useState(0)
@@ -396,6 +397,7 @@ export function ChatView({ onBack, onSaveToMemory, onLove }: { onBack: () => voi
                   onReact={(e) => react(m, e)}
                   onRetry={() => m.opId && retrySend(m.opId)}
                   onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
+                  partnerName={partner.name}
                   onReply={() => {
                     setReplyTo(m)
                     setEditing(null)
@@ -498,8 +500,8 @@ export function ChatView({ onBack, onSaveToMemory, onLove }: { onBack: () => voi
                 }}
               />
             </label>
-            {onLove && !editing && (
-              <button className="icon-btn love-shortcut" aria-label="Знаки внимания" onClick={onLove}>
+            {!editing && (
+              <button className="icon-btn love-shortcut" aria-label="Знаки внимания" onClick={() => { setPanel(null); setLoveOpen(true) }}>
                 <Icon name="love" />
               </button>
             )}
@@ -601,6 +603,7 @@ export function ChatView({ onBack, onSaveToMemory, onLove }: { onBack: () => voi
           }} />}
           </>
       </footer>
+      <AnimatePresence>{loveOpen && <LoveSheet key="love" onClose={() => setLoveOpen(false)} onSent={() => (nearBottom.current = true)} />}</AnimatePresence>
       <AnimatePresence>
         {profile && (
           <ChatProfile
@@ -802,6 +805,7 @@ function MessageRow(props: {
   onReact: (e: string) => void
   onRetry: () => void
   onQuote: () => void
+  partnerName: string
   onReply: () => void
   onDouble: () => void
   query?: string
@@ -824,16 +828,7 @@ function MessageRow(props: {
   else if (m.kind === 'voice') body = <VoiceBubble m={m} />
   else if (m.kind === 'file') body = <FileBubble message={m} />
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} />
-  else if (m.kind === 'gesture')
-    body = (
-      <div className="gesture-inline">
-        <HugBears size={72} />
-        <span>
-          <b className="gesture-title">Обнимашки</b>
-          <span className="gesture-phrase">{m.text}</span>
-        </span>
-      </div>
-    )
+  else if (m.kind === 'gesture') body = <GestureCard gesture={m.gesture} text={m.text} from={mine ? undefined : props.partnerName} />
   else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
   else body = <span className="text"><Highlight text={m.text} query={props.query} /></span>
 

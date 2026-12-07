@@ -1,0 +1,183 @@
+/* ——— Любовь: каталог, предпросмотр, карточка в чате и сцена на весь экран ——— */
+.love-scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.love-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.love-card {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 12px 6px 12px;
+  border-radius: 22px;
+  background: var(--pane-solid);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 14px;
+  transition: transform 0.15s var(--spring);
+}
+.glass .love-card {
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+}
+.love-card:active {
+  transform: scale(0.95);
+}
+.love-card-art {
+  width: 74px;
+}
+.love-card-title {
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+.love-grid.compact .love-card {
+  padding: 8px 4px 10px;
+  font-size: 13px;
+  box-shadow: none;
+  background: var(--surface);
+}
+.love-grid.compact .love-card-art {
+  width: 60px;
+}
+.love-sheet {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.love-preview {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.love-preview-art {
+  width: min(62vw, 240px);
+}
+.love-preview-title {
+  font-size: 32px;
+  font-weight: 400;
+  color: var(--word);
+}
+.love-phrase {
+  width: 100%;
+}
+.love-phrase input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  font-size: 16px;
+  text-align: center;
+  color: var(--ink);
+  background: var(--pill);
+}
+.love-hint {
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 22rem;
+}
+.love-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+/* Карточка в чате */
+.live .gesture-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.gesture-art {
+  flex: none;
+  width: 72px;
+}
+.gesture-inline .gesture-title {
+  display: block;
+  font-family: var(--font-brand);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 21px;
+  color: var(--word);
+}
+.gesture-inline .gesture-phrase {
+  display: block;
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+.glass .live .bubble.gesture,
+.live .bubble.gesture {
+  background: var(--pane) !important;
+  box-shadow: var(--pane-shadow);
+  color: var(--ink) !important;
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+}
+
+/* Сцена на весь экран */
+.gesture-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  background: radial-gradient(70% 55% at 50% 45%, rgba(255, 246, 250, 0.97), rgba(249, 218, 233, 0.95) 60%, rgba(236, 196, 220, 0.94));
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  cursor: pointer;
+  overflow: hidden;
+}
+:root[data-theme='dark'] .gesture-overlay {
+  background: radial-gradient(70% 55% at 50% 45%, rgba(74, 47, 66, 0.97), rgba(40, 26, 38, 0.96) 60%, rgba(24, 15, 22, 0.95));
+}
+.gesture-stage {
+  width: min(72vw, 330px);
+  filter: drop-shadow(0 18px 40px rgba(150, 70, 110, 0.25));
+}
+.gesture-big-title {
+  font-size: clamp(36px, 11vw, 48px);
+  line-height: 1.1;
+  color: var(--word);
+}
+.gesture-big-phrase {
+  max-width: 22rem;
+  font-size: 19px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.gesture-big-from {
+  font-family: var(--font-brand);
+  font-style: italic;
+  font-size: 17px;
+  color: var(--muted);
+}
+.gesture-burst span {
+  position: absolute;
+  bottom: -40px;
+  pointer-events: none;
+}

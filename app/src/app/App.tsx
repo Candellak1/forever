@@ -1,5 +1,7 @@
 import { AnimatePresence } from 'motion/react'
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { GestureOverlay, playGesture } from '../love/Love'
+import { gestureById } from '../love/gestures'
 import { ChatView } from '../chat/ChatView'
 import { useChat } from '../data/chat'
 import { HomeScreen, TabBar, TouchToast, type TabId } from '../screens/Home'
@@ -44,8 +46,19 @@ export function App() {
     if (!m) return null
     const label: Record<string, string> = { voice: 'Голосовое', photo: 'Фото', circle: 'Видеокружок', file: 'Файл', gesture: 'Знак внимания' }
     const time = new Date(m.createdAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
-    return { text: m.kind === 'text' ? m.text : (label[m.kind] ?? m.text), time, mine: m.author === chat.me.id }
+    return { text: m.kind === 'text' ? m.text : m.kind === 'gesture' ? `${gestureById(m.gesture).title} ♡` : (label[m.kind] ?? m.text), time, mine: m.author === chat.me.id }
   }, [chat.messages, chat.me.id])
+  // Знак внимания на весь экран: свой — сразу при отправке, от партнёра — если пришёл, пока приложение открыто.
+  const [openedAt] = useState(() => Date.now() - 1500)
+  const playedGestures = useRef(new Set<string>())
+  useEffect(() => {
+    for (const m of chat.messages) {
+      const key = m.opId ?? m.id
+      if (m.kind !== 'gesture' || m.deleted || m.createdAt < openedAt || playedGestures.current.has(key)) continue
+      playedGestures.current.add(key)
+      playGesture(m.gesture, m.text, m.author === chat.me.id ? undefined : chat.partner.name)
+    }
+  }, [chat.messages, chat.me.id, chat.partner.name, openedAt])
   const unread = chat.messages.filter((m) => m.author !== chat.me.id && !m.readBy.includes(chat.me.id) && !m.hidden).length
 
   const finishGift = useCallback(() => {
@@ -92,7 +105,7 @@ export function App() {
       {(stage === 'main' || stage === 'splash') && (
         <div className={`app-shell ${prefs.glass ? 'glass' : ''} ${stage === 'splash' ? 'arriving' : ''} ${landed ? 'landed' : ''}`}>
           {tab === 'chat' ? (
-            <ChatView onBack={() => setTab('home')} onLove={() => setTab('love')} />
+            <ChatView onBack={() => setTab('home')} />
           ) : (
             <>
               <div className="app-page">
@@ -110,7 +123,7 @@ export function App() {
                     onChat={() => setTab('chat')}
                   />
                 )}
-                {tab === 'love' && <LoveSection />}
+                {tab === 'love' && <LoveSection onSent={() => setTab('chat')} />}
                 {tab === 'memory' && <MemorySection onOpenGift={() => setStage('gift')} />}
                 {tab === 'plans' && <PlansSection />}
               </div>
@@ -120,6 +133,7 @@ export function App() {
             </>
           )}
           <AnimatePresence>{settings && <SettingsSheet onClose={() => setSettings(false)} />}</AnimatePresence>
+          <GestureOverlay />
           <AnimatePresence>{chat.partnerTouch && tab !== 'home' && <TouchToast name={chat.partner.name} />}</AnimatePresence>
         </div>
       )}
