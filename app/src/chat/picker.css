@@ -156,3 +156,167 @@
   white-space: nowrap; pointer-events: none;
 }
 .composer-wrap:has(.hold-voice) { overflow: visible; }
+
+/* ——— Меню скрепки ——— */
+.live .attach-menu {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 12px 12px max(14px, env(safe-area-inset-bottom));
+  margin: 0 8px 8px;
+  border-radius: 28px;
+  border: 0;
+  background: var(--pane-solid);
+  box-shadow: var(--shadow);
+}
+.glass .live .attach-menu {
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+}
+.attach-menu .attach-option {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  min-height: 112px;
+  padding: 14px 4px 10px;
+  border-radius: 22px;
+  color: var(--ink);
+  text-align: center;
+  transition: transform 0.15s var(--spring), background 0.2s;
+}
+.attach-menu .attach-option:active {
+  transform: scale(0.95);
+  background: var(--pill);
+}
+.attach-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 6px;
+  border-radius: 20px;
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(150, 70, 110, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.attach-option.camera .attach-icon {
+  background: linear-gradient(140deg, #f2a6c8, #c9618f);
+}
+.attach-option.photos .attach-icon {
+  background: linear-gradient(140deg, #ffc3a8, #e07c8f);
+}
+.attach-option.file .attach-icon {
+  background: linear-gradient(140deg, #d4b5f0, #9a6fc6);
+}
+.attach-option b {
+  font-size: 15px;
+  font-weight: 650;
+}
+.attach-option small {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+/* Камера на весь экран */
+.camera-full {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #000;
+}
+.camera-full video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.camera-full video.mirrored {
+  transform: scaleX(-1);
+}
+.camera-full .shutter {
+  inset: auto 0 calc(env(safe-area-inset-bottom, 0px) + 6%);
+}
+.camera-full .shutter button {
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.camera-full .shutter button:nth-child(2) {
+  width: 78px;
+  height: 78px;
+  background: transparent;
+  border: 4px solid #fff;
+}
+.camera-full .shutter button:nth-child(2) span {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.12s;
+}
+.camera-full .shutter button:nth-child(2):active span {
+  transform: scale(0.88);
+}
+
+/* Вложения внутри поля ввода */
+.live .message-tile {
+  flex-direction: column;
+  align-items: stretch;
+}
+.tile-row {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+.tile-row .field {
+  flex: 1;
+}
+.live .message-tile .thumbs {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  overflow: hidden;
+}
+.thumbs-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 8px 2px;
+  scrollbar-width: none;
+}
+.live .message-tile .thumb {
+  flex: 0 0 112px;
+  height: 112px;
+  border-radius: 16px;
+  box-shadow: 0 4px 12px rgba(72, 25, 45, 0.15);
+}
+.live .message-tile .thumb button {
+  top: 6px;
+  right: 6px;
+  width: 30px;
+  min-height: 30px;
+  border-radius: 50%;
+  background: rgba(33, 18, 30, 0.55);
+  backdrop-filter: blur(8px);
+}
+.thumb-busy {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.thumb-busy span {
+  padding: 0 !important;
+}
+.attach-btn b {
+  top: -2px;
+  right: -2px;
+  min-width: 18px;
+  padding: 1px 5px;
+  border: 2px solid var(--tile);
+}

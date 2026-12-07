@@ -23,7 +23,8 @@ import { PhotoBubble } from './Attachment'
 import { ReactionBurst, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
 import './live.css'
-import { EmojiPicker, FileBubble, MediaPicker, Thumbnail, type Item } from './Picker'
+import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
+import { ChatProfile } from './Profile'
 import { dayLabel, lastSeenLabel, time } from './time'
 import './picker.css'
 
@@ -99,11 +100,11 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [sheet, setSheet] = useState<Sheet>(null)
   const [toast, setToast] = useState('')
   const [bursts, setBursts] = useState<{ id: number; msgId: string; emoji: string }[]>([])
-  const [recent, setRecent] = useState<Item[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [busy, setBusy] = useState(false)
   const [panel, setPanel] = useState<'emoji' | 'media' | null>(null)
   const [circle, setCircle] = useState(false)
+  const [profile, setProfile] = useState(false)
 
   const updateDraft = (value: string) => {
     if (value === draft) return
@@ -203,6 +204,16 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
     chat.authError ??
     (chat.connection === 'offline' ? 'нет связи — отправим позже' : chat.connection === 'connecting' ? 'подключаемся…' : chat.partnerOnline ? 'в сети' : '')
 
+  const statusLine = activityText ? (
+    <span className="typing-line">
+      {activityText} <TypingHearts />
+    </span>
+  ) : !status && chat.partnerLastSeen ? (
+    <LastSeen at={chat.partnerLastSeen} />
+  ) : (
+    <span>{status || ' '}</span>
+  )
+
   let lastDay = ''
   return (
     <div className="chat-shell live">
@@ -246,21 +257,13 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
             <button className="icon-btn" aria-label="Назад" onClick={onBack}>
               <Icon name="back" />
             </button>
-            <span className="avatar" style={{ width: 38, height: 38, background: 'var(--avatar-b)' }}>
-              <Icon name="user" size={20} />
-            </span>
+            <button className="who-btn" aria-label={`Профиль: ${partner.name}`} onClick={() => setProfile(true)}>
+            <span className="head-avatar">{Array.from(partner.name.trim())[0]?.toUpperCase()}</span>
             <div className="who">
               <b>{partner.name}</b>
-              {activityText ? (
-                <span className="typing-line">
-                  {activityText} <TypingHearts />
-                </span>
-              ) : !status && chat.partnerLastSeen ? (
-                <LastSeen at={chat.partnerLastSeen} />
-              ) : (
-                <span>{status || ' '}</span>
-              )}
+              {statusLine}
             </div>
+            </button>
             <Calls soon={() => flash('Звонки появятся позже')} />
           </>
         )}
@@ -355,12 +358,25 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
           )}
         </AnimatePresence>
           <>
-          {!editing && items.length > 0 && <div className="thumbs">{items.map((item, i) =>
-            <Thumbnail key={i} item={item} remove={() => setItems(list => list.filter(entry => entry !== item))} />
-          )}</div>}
-          {busy && <div role="status">Готовим вложения…</div>}
           <div className="composer">
             <div className="message-tile">
+            <AnimatePresence initial={false}>
+              {!editing && (items.length > 0 || busy) && (
+                <motion.div className="thumbs" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
+                  <div className="thumbs-row">
+                    <AnimatePresence initial={false}>
+                      {items.map((item) => (
+                        <motion.div key={items.indexOf(item) + ':' + item.blob.size} layout initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
+                          <Thumbnail item={item} remove={() => setItems(list => list.filter(entry => entry !== item))} />
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                    {busy && <div className="thumb thumb-busy" role="status"><span>Готовим…</span></div>}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <div className="tile-row">
             <button className="icon-btn attach-btn" aria-label="Вложения" disabled={Boolean(editing)} onClick={() => setPanel(panel === 'media' ? null : 'media')}>
               <Icon name="clip" />
               {!!items.length && <b>{items.length}</b>}
@@ -388,6 +404,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               else setPanel('emoji')
             }}>{panel === 'emoji' ? '⌨' : <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 14q4 5 8 0M9 8v2m6-2v2"/></svg>}</button>
             </div>
+            </div>
             <AnimatePresence mode="popLayout" initial={false}>
               {draft.trim() || items.length || busy ? (
                 <motion.button key="send" disabled={busy} className="round-btn" aria-label={editing ? 'Сохранить изменение' : 'Отправить'} onClick={submit} initial={{ scale: 0.4, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.4 }}>
@@ -407,12 +424,8 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               )}
             </AnimatePresence>
           </div>
-          {panel === 'media' && !editing && <MediaPicker busy={busy} onBusy={setBusy} error={flash} recent={recent} items={items}
-            toggle={item => setItems(list => list.includes(item) ? list.filter(entry => entry !== item) : [...list, item])}
-            add={item => {
-              if (item.kind === 'photo' || item.previewVideo) setRecent(list => [item, ...list].slice(0, 24))
-              setItems(list => [...list, item])
-            }} />}
+          {panel === 'media' && !editing && <AttachMenu busy={busy} onBusy={setBusy} error={flash}
+            add={item => setItems(list => [...list, item])} />}
           {panel === 'emoji' && <EmojiPicker insert={value => {
             const field = inputRef.current
             if (!field) return
@@ -427,6 +440,22 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
           }} />}
           </>
       </footer>
+      <AnimatePresence>
+        {profile && (
+          <ChatProfile
+            key="profile"
+            name={partner.name}
+            status={statusLine}
+            messages={visible.filter((m) => !m.deleted)}
+            meId={me.id}
+            onClose={() => setProfile(false)}
+            onShow={(id) => {
+              setProfile(false)
+              window.setTimeout(() => scrollToMsg(id), 320)
+            }}
+          />
+        )}
+      </AnimatePresence>
       {circle && (
         <CircleComposer onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
           nearBottom.current = true
