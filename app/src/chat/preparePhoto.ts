@@ -1,4 +1,4 @@
-export async function preparePhoto(file: File) {
+export async function preparePhoto(file: File, maxSide = 2048) {
   if (file.size > 25 * 1024 * 1024) throw new Error('Выбери фото размером до 25 МБ.')
   const original = URL.createObjectURL(file)
   try {
@@ -6,7 +6,7 @@ export async function preparePhoto(file: File) {
     image.src = original
     await image.decode()
     if (!image.naturalWidth || !image.naturalHeight) throw new Error()
-    const scale = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight))
+    const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))

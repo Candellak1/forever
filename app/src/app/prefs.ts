@@ -5,14 +5,16 @@ export type ThemePref = 'system' | 'light' | 'dark'
 // live — «Живой фон»: небо, сезонные частицы и плавное движение фона. Выключение делает фон статичным.
 // effects — эффекты на слова в чате («люблю» — сердечки, «с Новым годом» — салют).
 // heard — сообщать собеседнику, что его голосовое прослушано.
-export type Prefs = { theme: ThemePref; glass: boolean; live: boolean; effects: boolean; heard: boolean }
+// wallpaper — обои чата у каждого свои: живое небо, шёлк, ночь, сердечки или своё фото.
+export type Wallpaper = 'sky' | 'silk' | 'night' | 'hearts' | 'photo'
+export type Prefs = { theme: ThemePref; glass: boolean; live: boolean; effects: boolean; heard: boolean; wallpaper: Wallpaper }
 
 const KEY = 'forever.prefs'
 // Жидкое стекло — основной стиль, его можно выключить в настройках.
 // v2: раньше стекло было выключено по умолчанию, поэтому старые сохранённые настройки включают его один раз.
 // v3: эффекты на слова стали выключены по умолчанию.
 const VERSION = 3
-const defaults: Prefs = { theme: 'system', glass: true, live: true, effects: false, heard: true }
+const defaults: Prefs = { theme: 'system', glass: true, live: true, effects: false, heard: true, wallpaper: 'sky' }
 let current: Prefs = load()
 const listeners = new Set<() => void>()
 
@@ -69,3 +71,33 @@ export function useTheme() {
 }
 
 export const currentPrefs = () => current
+
+// Своё фото для обоев хранится только на этом устройстве.
+const WALL_KEY = 'forever.wallpaper.photo'
+let wallPhoto: string | null = (() => {
+  try {
+    return localStorage.getItem(WALL_KEY)
+  } catch {
+    return null
+  }
+})()
+const wallListeners = new Set<() => void>()
+export function setWallPhoto(dataUrl: string | null) {
+  try {
+    if (dataUrl) localStorage.setItem(WALL_KEY, dataUrl)
+    else localStorage.removeItem(WALL_KEY)
+  } catch {
+    throw new Error('Фото слишком большое для этого устройства')
+  }
+  wallPhoto = dataUrl
+  wallListeners.forEach((l) => l())
+}
+export function useWallPhoto() {
+  return useSyncExternalStore(
+    (l) => {
+      wallListeners.add(l)
+      return () => wallListeners.delete(l)
+    },
+    () => wallPhoto,
+  )
+}

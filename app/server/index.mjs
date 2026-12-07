@@ -68,7 +68,8 @@ function memberByKey(key) {
   const h = sha(key)
   return config.members.find((m) => timingSafeEqual(Buffer.from(m.keyHash, 'hex'), h)) ?? null
 }
-const publicMember = (m) => ({ id: m.id, name: m.name })
+// Имя можно поменять в настройках: замена хранится в базе, исходное — в закрытой конфигурации.
+const publicMember = (m) => ({ id: m.id, name: db.profiles?.[m.id]?.name ?? m.name })
 const partnerOf = (m) => config.members.find((x) => x.id !== m.id)
 
 function subscriptions() {
@@ -167,6 +168,88 @@ const route = (method, pattern, handler) => routes.push({ method, pattern, handl
 
 route('POST', /^\/api\/session$/, async (req, res, me) => {
   send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)), moods: db.moods ?? {} })
+})
+
+route('POST', /^\/api\/profile$/, async (req, res, me) => {
+  const body = await readJson(req, 1024)
+  const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 32) : ''
+  if (!name) return send(res, 400, { error: 'Имя не может быть пустым' })
+  db.profiles = { ...db.profiles, [me.id]: { name } }
+  await save()
+  broadcast({ type: 'profile', member: publicMember(me) })
+  send(res, 200, { member: publicMember(me) })
+})
+
+// ——— Общие «Память» и «Планы» ———
+// Небольшие списки: при любом изменении обоим уходит свежая копия.
+const shared = () => ({ memories: db.memories ?? [], plans: db.plans ?? [] })
+const pushShared = () => broadcast({ type: 'shared', ...shared() })
+const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
+const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+route('GET', /^\/api\/shared$/, async (req, res) => send(res, 200, shared()))
+
+route('POST', /^\/api\/memories$/, async (req, res, me) => {
+  const body = await readJson(req, 8192)
+  const opId = String(body.opId ?? '')
+  if (!/^[\w-]{8,64}$/.test(opId)) return send(res, 400, { error: 'Нужен идентификатор операции' })
+  const existing = (db.memories ?? []).find((m) => m.opId === opId && m.author === me.id)
+  if (existing) return send(res, 200, { memory: existing })
+  let mediaId
+  if (body.mediaId) {
+    const media = db.media[body.mediaId]
+    const fromChat = db.messages.some((m) => m.mediaId === body.mediaId && !m.hiddenFor?.includes(me.id))
+    if (!media || !media.type.startsWith('image/') || (media.owner !== me.id && !fromChat)) return send(res, 400, { error: 'Фото не найдено' })
+    mediaId = body.mediaId
+  }
+  const text = clean(body.text, 1000)
+  if (!mediaId && !text) return send(res, 400, { error: 'Добавь фото или пару слов' })
+  const memory = { id: randomUUID(), opId, author: me.id, mediaId, text, date: isoDate(body.date) ?? new Date().toISOString().slice(0, 10), messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined, createdAt: Date.now() }
+  db.memories = [...(db.memories ?? []), memory]
+  await save()
+  pushShared()
+  send(res, 200, { memory })
+})
+
+route('DELETE', /^\/api\/memories\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  if (!(db.memories ?? []).some((m) => m.id === id)) return send(res, 404, { error: 'Не найдено' })
+  db.memories = db.memories.filter((m) => m.id !== id)
+  await save()
+  pushShared()
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/plans$/, async (req, res, me) => {
+  const body = await readJson(req, 4096)
+  const title = clean(body.title, 80)
+  const date = isoDate(body.date)
+  if (!title || !date) return send(res, 400, { error: 'Нужны название и дата' })
+  const plan = { id: randomUUID(), author: me.id, title, date, note: clean(body.note, 400), createdAt: Date.now() }
+  db.plans = [...(db.plans ?? []), plan]
+  await save()
+  pushShared()
+  send(res, 200, { plan })
+})
+
+route('PATCH', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  const plan = (db.plans ?? []).find((p) => p.id === id)
+  if (!plan) return send(res, 404, { error: 'Не найдено' })
+  const body = await readJson(req, 4096)
+  const title = clean(body.title, 80)
+  const date = isoDate(body.date)
+  if (!title || !date) return send(res, 400, { error: 'Нужны название и дата' })
+  db.plans = db.plans.map((p) => (p.id === id ? { ...p, title, date, note: clean(body.note, 400), editedAt: Date.now() } : p))
+  await save()
+  pushShared()
+  send(res, 200, { ok: true })
+})
+
+route('DELETE', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  if (!(db.plans ?? []).some((p) => p.id === id)) return send(res, 404, { error: 'Не найдено' })
+  db.plans = db.plans.filter((p) => p.id !== id)
+  await save()
+  pushShared()
+  send(res, 200, { ok: true })
 })
 
 // Настроение участника: одно на профиль, видно обоим. null убирает его.
@@ -429,7 +512,9 @@ function isImage(type, bytes) {
 
 route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   const m = db.media[id]
-  if (!m || !db.messages.some((msg) => msg.mediaId === id && !msg.deleted && !msg.hiddenFor?.includes(me.id))) {
+  const inChat = db.messages.some((msg) => msg.mediaId === id && !msg.deleted && !msg.hiddenFor?.includes(me.id))
+  const inMemory = (db.memories ?? []).some((memory) => memory.mediaId === id)
+  if (!m || !(inChat || inMemory)) {
     return send(res, 404, { error: 'Файл не найден' })
   }
   const path = join(MEDIA, m.file)

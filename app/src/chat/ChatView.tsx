@@ -27,7 +27,7 @@ import { ChatProfile } from './Profile'
 import { GestureCard, LoveSheet } from '../love/Love'
 import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
-import { Sky } from '../app/Sky'
+import { ChatWallpaper } from '../app/Wallpaper'
 import { usePrefs } from '../app/prefs'
 import { dayLabel, lastSeenLabel, time } from './time'
 import './picker.css'
@@ -104,7 +104,7 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
 
 type Sheet = { kind: 'delete' | 'details'; msg: ChatMsg } | null
 
-export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => void }) {
+export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => Promise<void>; onWallpaper?: () => void }) {
   useEffect(observeOpenChat, [])
   useEffect(() => () => signalTyping(false), [])
   const chat = useChat()
@@ -230,7 +230,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
     ]
     if (mine && m.kind === 'text') list.push({ icon: 'edit', label: 'Изменить', run: () => (setEditing(m), setReplyTo(null), setDraft(m.text), inputRef.current?.focus()) })
     if (m.text) list.push({ icon: 'copy', label: 'Копировать', run: () => void copy(m.text) })
-    list.push({ icon: 'love', label: 'Сохранить в Память', run: () => (onSaveToMemory?.(m), flash('Сохранено в Память ♡')) })
+    list.push({ icon: 'love', label: 'Сохранить в Память', run: () => void onSaveToMemory?.(m).then(() => flash('Сохранено в Память ♡'), () => flash('Не получилось сохранить в Память')) })
     list.push({ icon: 'check', label: 'Выбрать', run: () => setSelecting(new Set([m.id])) })
     list.push({ icon: 'clock', label: 'Подробнее', run: () => setSheet({ kind: 'details', msg: m }) })
     list.push({ icon: 'close', label: 'Удалить', run: () => setSheet({ kind: 'delete', msg: m }), danger: true })
@@ -267,7 +267,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   let lastDay = ''
   return (
     <div className="chat-shell live">
-      <Sky live={prefs.live} density={0.35} className="in-chat" />
+      <ChatWallpaper />
       <EffectLayer effect={effect} onDone={() => setEffect(null)} />
 
       <header className="chat-head">
@@ -346,7 +346,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               {statusLine}
             </div>
             </button>
-            <Calls soon={() => flash('Звонки появятся позже')} onSearch={() => { setSearch(''); setHitIndex(0) }} />
+            <Calls soon={() => flash('Звонки появятся позже')} onSearch={() => { setSearch(''); setHitIndex(0) }} onWallpaper={onWallpaper} />
           </>
         )}
       </header>

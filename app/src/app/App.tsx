@@ -8,7 +8,11 @@ import { useChat } from '../data/chat'
 import { HomeScreen, TabBar, TouchToast, type TabId } from '../screens/Home'
 import { GiftFlow } from './flow/Gift'
 import { SplashScreen } from './flow/Welcome'
-import { LoveSection, MemorySection, PlansSection, SettingsSheet } from './Sections'
+import { LoveSection } from './Sections'
+import { MemorySection, saveMessageToMemory } from './Memory'
+import { PlansSection } from './Plans'
+import { SettingsScreen } from './Settings'
+import { Sky } from './Sky'
 import { usePrefs } from './prefs'
 import './app.css'
 
@@ -37,7 +41,7 @@ export function App() {
   const forceFirst = params.get('first') === '1' || location.hash === '#first'
   const [stage, setStage] = useState<Stage>(() => (forceFirst || !readGiftDone() ? 'gift' : 'splash'))
   const [tab, setTab] = useState<TabId>(() => params.get('chat') === '1' ? 'chat' : 'home')
-  const [settings, setSettings] = useState(false)
+  const [settings, setSettings] = useState<false | 'all' | 'wallpaper'>(false)
   const [firstSplash, setFirstSplash] = useState(false)
   const [landed, setLanded] = useState(false)
   const prefs = usePrefs()
@@ -106,7 +110,7 @@ export function App() {
       {(stage === 'main' || stage === 'splash') && (
         <div className={`app-shell ${prefs.glass ? 'glass' : ''} ${stage === 'splash' ? 'arriving' : ''} ${landed ? 'landed' : ''}`}>
           {tab === 'chat' ? (
-            <ChatView onBack={() => setTab('home')} />
+            <ChatView onBack={() => setTab('home')} onWallpaper={() => setSettings('wallpaper')} onSaveToMemory={(m) => saveMessageToMemory(m)} />
           ) : (
             <>
               <div className="app-page">
@@ -119,11 +123,12 @@ export function App() {
                     partnerName={chat.partner.name}
                     last={lastMessage}
                     unread={unread}
-                    onSettings={() => setSettings(true)}
+                    onSettings={() => setSettings('all')}
                     onLove={() => setTab('love')}
                     onChat={() => setTab('chat')}
                   />
                 )}
+                {tab !== 'home' && <Sky live={prefs.live} density={0.3} className="page-sky" />}
                 {tab === 'love' && <LoveSection onSent={() => setTab('chat')} />}
                 {tab === 'memory' && <MemorySection onOpenGift={() => setStage('gift')} />}
                 {tab === 'plans' && <PlansSection />}
@@ -133,7 +138,7 @@ export function App() {
               </div>
             </>
           )}
-          <AnimatePresence>{settings && <SettingsSheet onClose={() => setSettings(false)} />}</AnimatePresence>
+          <AnimatePresence>{settings && <SettingsScreen key="settings" focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
           <AnimatePresence>{chat.partnerTouch && tab !== 'home' && <TouchToast name={chat.partner.name} />}</AnimatePresence>

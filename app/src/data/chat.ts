@@ -43,6 +43,10 @@ export type ChatMsg = {
   error?: string
 }
 
+// Общие «Память» и «Планы»: видны обоим, синхронизируются целиком.
+export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; text: string; date: string; messageId?: string; createdAt: number }
+export type Plan = { id: string; author: string; title: string; date: string; note: string; createdAt: number }
+
 type MediaKind = 'voice' | 'circle'
 type Activity = { kind: MediaKind; phase: 'recording' | 'uploading' }
 type State = {
@@ -56,6 +60,8 @@ type State = {
   partnerActivity: Activity | null
   partnerTouch: boolean
   moods: Record<string, Mood | undefined>
+  memories: Memory[]
+  plans: Plan[]
   connection: 'online' | 'connecting' | 'offline'
   authError?: string
 }
@@ -113,6 +119,8 @@ let state: State = {
   partnerActivity: null,
   partnerTouch: false,
   moods: {},
+  memories: [],
+  plans: [],
   connection: key ? 'connecting' : 'online',
 }
 const listeners = new Set<() => void>()
@@ -215,6 +223,7 @@ function connect() {
     try {
       await openSession()
       await sync()
+      void api<{ memories: Memory[]; plans: Plan[] }>('/api/shared').then((d) => set({ memories: d.memories, plans: d.plans })).catch(() => undefined)
       if (ws !== socket || socket.readyState !== WebSocket.OPEN) return
       retry = 0
       set({ connection: 'online' })
@@ -231,6 +240,11 @@ function connect() {
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
+    if (data.type === 'shared') set({ memories: data.memories ?? [], plans: data.plans ?? [] })
+    if (data.type === 'profile' && data.member?.id) {
+      if (data.member.id === state.me.id) set({ me: { ...state.me, name: data.member.name } })
+      else if (data.member.id === state.partner.id) set({ partner: { ...state.partner, name: data.member.name } })
+    }
     if (data.type === 'mood' && typeof data.from === 'string') set({ moods: { ...state.moods, [data.from]: data.mood ?? undefined } })
     if (data.type === 'presence') {
       set({
@@ -568,6 +582,92 @@ export async function mediaUrl(mediaId: string, signal?: AbortSignal): Promise<s
   return res.ok ? URL.createObjectURL(await res.blob()) : undefined
 }
 
+// ——— Имя ———
+const DEMO_NAMES = 'forever.demo.names'
+export async function renameMe(name: string) {
+  const clean = name.trim().replace(/\s+/g, ' ').slice(0, 32)
+  if (!clean) throw new Error('Имя не может быть пустым')
+  const previous = state.me
+  set({ me: { ...state.me, name: clean } })
+  if (state.mode === 'demo') return safeSet(DEMO_NAMES, JSON.stringify({ me: clean }))
+  try {
+    await api('/api/profile', { method: 'POST', body: JSON.stringify({ name: clean }) })
+  } catch (error) {
+    set({ me: previous })
+    throw error
+  }
+}
+
+// ——— Память и Планы ———
+const DEMO_SHARED = 'forever.demo.shared'
+function persistShared() {
+  if (state.mode !== 'demo') return
+  try {
+    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined })), plans: state.plans }))
+  } catch {
+    throw new Error('На этом устройстве закончилось место для демо-фото')
+  }
+}
+const toDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+
+export async function addMemory(input: { blob?: Blob; mediaId?: string; text: string; date: string; messageId?: string }) {
+  const opId = uid()
+  if (state.mode === 'demo') {
+    const localUrl = input.blob ? await toDataUrl(input.blob) : undefined
+    set({ memories: [...state.memories, { id: opId, author: state.me.id, mediaId: input.mediaId, localUrl, text: input.text, date: input.date, messageId: input.messageId, createdAt: Date.now() }] })
+    return persistShared()
+  }
+  let mediaId = input.mediaId
+  if (input.blob) mediaId = (await api<{ mediaId: string }>('/api/media', { method: 'POST', body: input.blob, headers: { 'content-type': input.blob.type.split(';')[0], 'x-forever-operation': opId } })).mediaId
+  const { memory } = await api<{ memory: Memory }>('/api/memories', { method: 'POST', body: JSON.stringify({ opId, mediaId, text: input.text, date: input.date, messageId: input.messageId }) })
+  if (!state.memories.some((m) => m.id === memory.id)) set({ memories: [...state.memories, memory] })
+}
+
+export async function removeMemory(id: string) {
+  const previous = state.memories
+  set({ memories: state.memories.filter((m) => m.id !== id) })
+  if (state.mode === 'demo') return persistShared()
+  try {
+    await api(`/api/memories/${id}`, { method: 'DELETE' })
+  } catch (error) {
+    set({ memories: previous })
+    throw error
+  }
+}
+
+export async function savePlan(plan: { id?: string; title: string; date: string; note: string }) {
+  if (state.mode === 'demo') {
+    const next = plan.id
+      ? state.plans.map((p) => (p.id === plan.id ? { ...p, ...plan } : p))
+      : [...state.plans, { id: uid(), author: state.me.id, title: plan.title, date: plan.date, note: plan.note, createdAt: Date.now() }]
+    set({ plans: next })
+    return persistShared()
+  }
+  if (plan.id) await api(`/api/plans/${plan.id}`, { method: 'PATCH', body: JSON.stringify(plan) })
+  else {
+    const { plan: saved } = await api<{ plan: Plan }>('/api/plans', { method: 'POST', body: JSON.stringify(plan) })
+    if (!state.plans.some((p) => p.id === saved.id)) set({ plans: [...state.plans, saved] })
+  }
+}
+
+export async function deletePlan(id: string) {
+  const previous = state.plans
+  set({ plans: state.plans.filter((p) => p.id !== id) })
+  if (state.mode === 'demo') return persistShared()
+  try {
+    await api(`/api/plans/${id}`, { method: 'DELETE' })
+  } catch (error) {
+    set({ plans: previous })
+    throw error
+  }
+}
+
 // ——— Настроение ———
 const DEMO_MOODS = 'forever.demo.moods'
 export async function setMood(id: MoodId | null) {
@@ -624,6 +724,14 @@ function demoSeed(): ChatMsg[] {
   ]
 }
 function loadDemo() {
+  try {
+    const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as { memories: Memory[]; plans: Plan[] } | null
+    if (shared) set({ memories: shared.memories ?? [], plans: shared.plans ?? [] })
+    const names = JSON.parse(safeGet(DEMO_NAMES) ?? 'null') as { me?: string } | null
+    if (names?.me) set({ me: { ...state.me, name: names.me } })
+  } catch {
+    /* демо без сохранённых данных */
+  }
   try {
     const saved = JSON.parse(safeGet(DEMO_MOODS) ?? 'null') as Record<string, Mood> | null
     set({ moods: saved ?? { b: { id: 'hug', at: Date.now() - 2 * H } } })
