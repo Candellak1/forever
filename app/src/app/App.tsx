@@ -92,7 +92,7 @@ export function App() {
       {(stage === 'main' || stage === 'splash') && (
         <div className={`app-shell ${prefs.glass ? 'glass' : ''} ${stage === 'splash' ? 'arriving' : ''} ${landed ? 'landed' : ''}`}>
           {tab === 'chat' ? (
-            <ChatView onBack={() => setTab('home')} />
+            <ChatView onBack={() => setTab('home')} onLove={() => setTab('love')} />
           ) : (
             <>
               <div className="app-page">

@@ -642,3 +642,92 @@
   font-weight: 600;
   color: var(--error);
 }
+
+/* ——— Жесты по сообщению ——— */
+.live .bubble {
+  transition: transform 0.28s var(--spring);
+}
+.row {
+  position: relative;
+}
+.swipe-reply {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--word);
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  transition: transform 0.2s var(--spring);
+}
+.swipe-reply.armed {
+  transform: scale(1.15);
+  color: var(--accent);
+}
+
+/* ——— Поиск по переписке ——— */
+.chat-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.chat-search-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--pill);
+}
+.chat-search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.chat-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+.chat-search-count {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chat-search .icon-btn:disabled {
+  opacity: 0.35;
+}
+.chat-search-done {
+  flex: none;
+  padding: 8px 6px;
+  font-weight: 650;
+  color: var(--word);
+}
+.live .text mark {
+  border-radius: 4px;
+  padding: 0 1px;
+  color: inherit;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.glass .live .bubble.bubble.search-hit,
+.live .bubble.bubble.search-hit {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 22px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.love-shortcut {
+  color: var(--accent);
+}

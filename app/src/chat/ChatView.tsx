@@ -88,7 +88,7 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
 
 type Sheet = { kind: 'delete' | 'details'; msg: ChatMsg } | null
 
-export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => void }) {
+export function ChatView({ onBack, onSaveToMemory, onLove }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => void; onLove?: () => void }) {
   useEffect(observeOpenChat, [])
   useEffect(() => () => signalTyping(false), [])
   const chat = useChat()
@@ -111,6 +111,18 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const quickCircle = useRef<QuickCircle | null>(null)
   const circleHold = useRef<{ x: number; y: number; timer: number; on: boolean; locked: boolean } | null>(null)
   const [profile, setProfile] = useState(false)
+  // Поиск по переписке: совпадения сверху вниз, «вверх» ведёт к более ранним.
+  const [search, setSearch] = useState<string | null>(null)
+  const [hitIndex, setHitIndex] = useState(0)
+  const query = search?.trim().toLowerCase() ?? ''
+  const hits = useMemo(
+    () => (query.length >= 2 ? visible.filter((m) => !m.deleted && m.text && (m.kind === 'text' || m.kind === 'gesture') && m.text.toLowerCase().includes(query)).map((m) => m.id) : []),
+    [visible, query],
+  )
+  const hitId = hits.length ? hits[hits.length - 1 - Math.min(hitIndex, hits.length - 1)] : undefined
+  useEffect(() => {
+    if (hitId) document.getElementById(`m-${hitId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [hitId])
   const prefs = usePrefs()
   // Свежие сообщения (появившиеся после открытия чата) появляются с анимацией и могут запустить эффект.
   const [openedAt] = useState(() => Date.now() - 1500)
@@ -242,7 +254,40 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
       <EffectLayer effect={effect} onDone={() => setEffect(null)} />
 
       <header className="chat-head">
-        {selecting ? (
+        {search !== null ? (
+          <div className="chat-search">
+            <label className="chat-search-field">
+              <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="8" cy="8" r="6"/><path d="m16.5 16.5-4.3-4.3"/></svg>
+              <span className="sr-only">Поиск по переписке</span>
+              <input
+                autoFocus
+                type="search"
+                value={search}
+                placeholder="Поиск по переписке"
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setHitIndex(0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setHitIndex((i) => (hits.length ? (i + 1) % hits.length : 0))
+                  if (e.key === 'Escape') setSearch(null)
+                }}
+              />
+            </label>
+            <span className="chat-search-count" aria-live="polite">
+              {query.length < 2 ? '' : hits.length ? `${Math.min(hitIndex, hits.length - 1) + 1} из ${hits.length}` : 'Нет'}
+            </span>
+            <button className="icon-btn" aria-label="Раньше" disabled={hits.length < 2} onClick={() => setHitIndex((i) => Math.min(hits.length - 1, i + 1))}>
+              <Icon name="back" size={20} style={{ transform: 'rotate(90deg)' }} />
+            </button>
+            <button className="icon-btn" aria-label="Позже" disabled={hitIndex === 0} onClick={() => setHitIndex((i) => Math.max(0, i - 1))}>
+              <Icon name="back" size={20} style={{ transform: 'rotate(-90deg)' }} />
+            </button>
+            <button className="chat-search-done" onClick={() => setSearch(null)}>
+              Готово
+            </button>
+          </div>
+        ) : selecting ? (
           <>
             <button className="icon-btn" aria-label="Отменить выбор" onClick={() => setSelecting(null)}>
               <Icon name="close" />
@@ -284,7 +329,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
               {statusLine}
             </div>
             </button>
-            <Calls soon={() => flash('Звонки появятся позже')} />
+            <Calls soon={() => flash('Звонки появятся позже')} onSearch={() => { setSearch(''); setHitIndex(0) }} />
           </>
         )}
       </header>
@@ -335,6 +380,17 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                   onReact={(e) => react(m, e)}
                   onRetry={() => m.opId && retrySend(m.opId)}
                   onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
+                  onReply={() => {
+                    setReplyTo(m)
+                    setEditing(null)
+                    inputRef.current?.focus()
+                  }}
+                  onDouble={() => {
+                    if (!m.reactions['❤️']?.includes(me.id)) react(m, '❤️')
+                    else setBursts((b) => [...b, { id: Date.now(), msgId: m.id, emoji: '❤️' }])
+                  }}
+                  query={search ? query : undefined}
+                  hit={m.id === hitId}
                   burst={bursts.filter((b) => b.msgId === m.id)}
                 />
               </motion.div>
@@ -426,6 +482,11 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 }}
               />
             </label>
+            {onLove && !editing && (
+              <button className="icon-btn love-shortcut" aria-label="Знаки внимания" onClick={onLove}>
+                <Icon name="love" />
+              </button>
+            )}
             <button className="icon-btn" aria-label={panel === 'emoji' ? 'Клавиатура' : 'Эмодзи'} onClick={() => {
               if (panel === 'emoji') inputRef.current?.focus()
               else setPanel('emoji')
@@ -630,34 +691,84 @@ const toggleSet = (s: Set<string>, id: string) => {
   return n
 }
 
-function useLongPress(onLong: () => void, onTap?: () => void) {
+// Жесты по пузырьку: долгое нажатие — меню, свайп вправо — ответ, двойное касание — ❤️.
+const SWIPE_REPLY = 56
+function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () => void; onTap?: () => void; onReply?: () => void; onDouble?: () => void }) {
   const timer = useRef(0)
   const start = useRef<{ x: number; y: number } | null>(null)
   const fired = useRef(false)
+  const lastTap = useRef(0)
+  const [shift, setShift] = useState(0)
+  const swiping = useRef(false)
+  const armed = useRef(false)
+  const reset = () => {
+    swiping.current = false
+    armed.current = false
+    setShift(0)
+  }
   return {
-    onPointerDown: (e: React.PointerEvent) => {
-      fired.current = false
-      start.current = { x: e.clientX, y: e.clientY }
-      timer.current = window.setTimeout(() => {
-        fired.current = true
-        navigator.vibrate?.(12)
+    shift,
+    handlers: {
+      onPointerDown: (e: React.PointerEvent) => {
+        fired.current = false
+        start.current = { x: e.clientX, y: e.clientY }
+        timer.current = window.setTimeout(() => {
+          fired.current = true
+          navigator.vibrate?.(12)
+          onLong()
+        }, 430)
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        const from = start.current
+        if (!from) return
+        const dx = e.clientX - from.x
+        const dy = e.clientY - from.y
+        if (Math.hypot(dx, dy) > 8) window.clearTimeout(timer.current)
+        if (!onReply || fired.current) return
+        if (!swiping.current && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) swiping.current = true
+        if (!swiping.current) return
+        const next = Math.max(0, Math.min(90, dx * 0.7))
+        if (next >= SWIPE_REPLY && !armed.current) {
+          armed.current = true
+          navigator.vibrate?.(10)
+        } else if (next < SWIPE_REPLY) armed.current = false
+        setShift(next)
+      },
+      onPointerUp: () => {
+        window.clearTimeout(timer.current)
+        start.current = null
+        if (swiping.current) {
+          if (armed.current) onReply?.()
+          reset()
+          return
+        }
+        if (fired.current) return
+        if (onTap) return onTap()
+        const now = performance.now()
+        if (onDouble && now - lastTap.current < 300) {
+          lastTap.current = 0
+          onDouble()
+        } else lastTap.current = now
+      },
+      onPointerCancel: () => {
+        window.clearTimeout(timer.current)
+        start.current = null
+        reset()
+      },
+      onContextMenu: (e: React.MouseEvent) => {
+        e.preventDefault()
+        window.clearTimeout(timer.current)
         onLong()
-      }, 430)
-    },
-    onPointerMove: (e: React.PointerEvent) => {
-      if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 8) window.clearTimeout(timer.current)
-    },
-    onPointerUp: () => {
-      window.clearTimeout(timer.current)
-      if (!fired.current) onTap?.()
-    },
-    onPointerCancel: () => window.clearTimeout(timer.current),
-    onContextMenu: (e: React.MouseEvent) => {
-      e.preventDefault()
-      window.clearTimeout(timer.current)
-      onLong()
+      },
     },
   }
+}
+
+function Highlight({ text, query }: { text: string; query?: string }) {
+  const q = query?.trim()
+  if (!q) return <>{text}</>
+  const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'))
+  return <>{parts.map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</>
 }
 
 function MessageRow(props: {
@@ -675,11 +786,21 @@ function MessageRow(props: {
   onReact: (e: string) => void
   onRetry: () => void
   onQuote: () => void
+  onReply: () => void
+  onDouble: () => void
+  query?: string
+  hit?: boolean
   burst: { id: number; emoji: string }[]
 }) {
   const { m, mine } = props
   const side = mine ? 'out' : 'in'
-  const press = useLongPress(props.onLong, props.onTap)
+  const tappable = !m.deleted && ['text', 'gesture', 'file'].includes(m.kind)
+  const { shift, handlers: press } = useBubbleGestures({
+    onLong: props.onLong,
+    onTap: props.onTap,
+    onReply: m.deleted ? undefined : props.onReply,
+    onDouble: tappable ? props.onDouble : undefined,
+  })
   const reactions = Object.entries(m.reactions)
 
   let body: ReactNode
@@ -698,7 +819,7 @@ function MessageRow(props: {
       </div>
     )
   else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
-  else body = <span className="text">{m.text}</span>
+  else body = <span className="text"><Highlight text={m.text} query={props.query} /></span>
 
   return (
     <motion.div
@@ -709,7 +830,16 @@ function MessageRow(props: {
       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
     >
       {props.selected !== undefined && <span className={`select-dot ${props.selected ? 'on' : ''}`} aria-hidden />}
-      <div className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''}`} {...press}>
+      {shift > 0 && (
+        <span className={`swipe-reply ${shift >= SWIPE_REPLY ? 'armed' : ''}`} style={{ opacity: Math.min(1, shift / SWIPE_REPLY) }} aria-hidden>
+          <Icon name="reply" size={18} />
+        </span>
+      )}
+      <div
+        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${props.hit ? 'search-hit' : ''}`}
+        style={shift ? { transform: `translateX(${shift}px)`, transition: 'none' } : undefined}
+        {...press}
+      >
         {props.reply && !m.deleted && (
           <button className="reply-quote" onClick={(e) => (e.stopPropagation(), props.onQuote())}>
             <b>{props.replyAuthor(props.reply.author)}</b>
