@@ -11,10 +11,10 @@ export function Calls({ soon, onSearch, onWallpaper }: { soon: () => void; onSea
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
     <button className="icon-btn" aria-label="Позвонить" onClick={soon}><Phone /></button>
     <button className="icon-btn" aria-label="Ещё" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-        <circle cx="7" cy="12" r="1.7" />
-        <circle cx="12" cy="12" r="1.7" />
-        <circle cx="17" cy="12" r="1.7" />
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <circle cx="5.5" cy="12" r="2.3" />
+        <circle cx="12" cy="12" r="2.3" />
+        <circle cx="18.5" cy="12" r="2.3" />
       </svg>
     </button>
     <AnimatePresence>{open && <motion.div className="call-list" initial={{ scale: .85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: .9, opacity: 0 }} transition={{ duration: .16 }}>

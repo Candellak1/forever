@@ -297,13 +297,12 @@ function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; 
         aria-valuemax={Math.round(total)}
         aria-valuenow={Math.round(pos)}
         tabIndex={src ? 0 : -1}
-        onPointerDown={(e) => {
+        onClick={(e) => {
+          // Нажатие перематывает; протяжка по пузырьку остаётся для ответа свайпом.
           if (!src) return
           e.stopPropagation()
-          e.currentTarget.setPointerCapture(e.pointerId)
           seekTo(e.clientX)
         }}
-        onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && seekTo(e.clientX)}
         onKeyDown={(e) => {
           const a = audio.current
           if (!a || !total) return

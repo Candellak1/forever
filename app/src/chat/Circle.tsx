@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { signalRecording, useChat, type ChatMsg } from '../data/chat'
 import { circleShapes, shapeNames, type CircleShape } from '../screens/data'
 import { Icon } from '../ui/Icons'
-import { circleFrames, frameNames, ShapeBadge, ShapeFrame, ShapeHalo, ShapeProgress, VideoFrame, type CircleFrame } from '../ui/ShapedVideo'
+import { ShapeBadge, ShapeHalo, ShapeProgress, VideoFrame } from '../ui/ShapedVideo'
 import { markSeen, useSeen } from '../data/seen'
 import { AttachmentDialog } from './Attachment'
 import { useAttachment, useObjectUrl } from './useAttachment'
@@ -19,12 +19,11 @@ export type QuickCircle = { send: () => void; cancel: () => void; lock: () => vo
 
 export function CircleComposer({ onClose, onSend, quick = false, control }: {
   onClose: () => void
-  onSend: (blob: Blob, duration: number, shape: CircleShape, frame?: CircleFrame) => void
+  onSend: (blob: Blob, duration: number, shape: CircleShape) => void
   quick?: boolean
   control?: MutableRefObject<QuickCircle | null>
 }) {
   const [shape, setShape] = useState<CircleShape>('circle')
-  const [frame, setFrame] = useState<CircleFrame | null>(null)
   const [facing, setFacing] = useState<'user' | 'environment'>('user')
   const [switching, setSwitching] = useState(false)
   const release = useRef<(() => void) | null>(null)
@@ -256,7 +255,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
         }
         const blob = new Blob(parts, { type })
         const duration = Math.min(maxSeconds, ((pauseAt.current || performance.now()) - elapsedFrom.current) / 1000)
-        if (sendNow.current) return onSend(blob, duration, shape, frame ?? undefined)
+        if (sendNow.current) return onSend(blob, duration, shape)
         setResult(blob)
         setSeconds(duration)
         setPhase('review')
@@ -296,7 +295,6 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
         {cameraActive ? (
           <VideoFrame shape={shape}><video data-mirrored={mirrored || undefined} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
         ) : <CirclePlayer shape={shape} src={review} label="Предпросмотр записи" />}
-        {frame && <ShapeFrame shape={shape} frame={frame} />}
         {phase === 'recording' &&
           <ShapeProgress shape={shape} read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
       </div>
@@ -313,17 +311,6 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
               </button>
             ))}
           </div>
-          {!quick && (
-            <div className="camera-frames" role="group" aria-label="Рамка видеокружка">
-              <button type="button" aria-pressed={frame === null} onClick={() => setFrame(null)}>Без рамки</button>
-              {circleFrames.map((item) => (
-                <button type="button" key={item} aria-pressed={frame === item} onClick={() => setFrame(item)}>
-                  <span aria-hidden>{item === 'hearts' ? '💗' : item === 'petals' ? '🌸' : '✨'}</span>
-                  {frameNames[item]}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="attachment-actions">
             {error ? <button type="button" className="attachment-secondary" onClick={restart}>Повторить</button> :
               tools}
@@ -347,7 +334,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       {phase === 'review' && (
         <div className="attachment-actions">
           <button type="button" className="attachment-secondary" onClick={restart}>Перезаписать</button>
-          <button type="button" className="pill-btn" disabled={!review} onClick={() => result && onSend(result, seconds, shape, frame ?? undefined)}>Отправить кружок</button>
+          <button type="button" className="pill-btn" disabled={!review} onClick={() => result && onSend(result, seconds, shape)}>Отправить кружок</button>
         </div>
       )}
     </AttachmentDialog>
@@ -403,6 +390,21 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     return () => clearInterval(timer)
   }, [active, paused])
 
+  // Одно нажатие запускает кружок с небольшой задержкой: двойное касание ставит ❤️ и не включает его.
+  const tapTimer = useRef(0)
+  function tap() {
+    if (tapTimer.current) {
+      window.clearTimeout(tapTimer.current)
+      tapTimer.current = 0
+      return
+    }
+    tapTimer.current = window.setTimeout(() => {
+      tapTimer.current = 0
+      toggle()
+    }, active ? 0 : 280)
+  }
+  useEffect(() => () => window.clearTimeout(tapTimer.current), [])
+
   function toggle() {
     const video = ref.current
     if (!video || selecting) return
@@ -423,13 +425,12 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
 
   return <div ref={tile} className={'circle-bubble' + (active ? ' watching' : '')}>
     {failed || broken ? <button onClick={() => { setBroken(false); retry() }}>Кружок недоступен · Повторить</button> :
-      <button type="button" disabled={!src} aria-label={active ? (paused ? 'Продолжить просмотр' : 'Приостановить просмотр') : 'Воспроизвести видеокружок'} onClick={toggle}>
+      <button type="button" disabled={!src} aria-label={active ? (paused ? 'Продолжить просмотр' : 'Приостановить просмотр') : 'Воспроизвести видеокружок'} onClick={tap}>
         <VideoFrame shape={shape}>
           {src && (visible || active) && <video ref={ref} src={src} autoPlay muted={!active} loop={!active} playsInline
             onPause={() => setPaused(true)} onPlay={() => setPaused(false)} onEnded={close}
             onError={() => { setHeader(null); setBroken(true) }} />}
         </VideoFrame>
-        {m.frame && Object.hasOwn(frameNames, m.frame) && <ShapeFrame shape={shape} frame={m.frame as CircleFrame} />}
         {active && <ShapeProgress shape={shape} read={() => duration ? (ref.current?.currentTime ?? 0) / duration : 0} />}
         {!active && unseen && <ShapeHalo shape={shape} />}
         {active && paused && <span className="circle-play"><Icon name="play" /></span>}

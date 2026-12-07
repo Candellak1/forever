@@ -147,68 +147,6 @@
   animation: nudge-up 1.4s ease-in-out infinite;
 }
 
-/* Рамки кружка */
-.shape-frame,
-.circle-bubble button > svg.shape-frame {
-  position: absolute;
-  left: -12%;
-  top: -12%;
-  width: 124%;
-  height: 124%;
-  overflow: visible;
-  pointer-events: none;
-}
-.frame-item {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: frame-twinkle 3.2s ease-in-out infinite;
-}
-.frame-stars .frame-item {
-  filter: drop-shadow(0 0 0.012px #fff);
-}
-@keyframes frame-twinkle {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(0.8);
-    opacity: 0.75;
-  }
-}
-:root[data-live='off'] .frame-item {
-  animation: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .frame-item {
-    animation: none;
-  }
-}
-.camera-frames {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.camera-frames button {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 38px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid transparent;
-}
-.camera-frames button[aria-pressed='true'] {
-  background: var(--love);
-  border-color: var(--focus);
-}
 .st.heard svg {
   animation: heard-pop 0.5s var(--spring);
 }
@@ -222,4 +160,8 @@
   100% {
     transform: scale(1);
   }
+}
+
+.circle-bubble video {
+  pointer-events: none;
 }

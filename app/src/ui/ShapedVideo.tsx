@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { shapeNames, type CircleShape } from '../screens/data'
 
 const CAT_HEAD = 'M.1 .5C.1 .34 .13 .21 .18 .11Q.21 .05 .25 .09L.36 .21Q.5 .17 .64 .21L.75 .09Q.79 .05 .82 .11C.87 .21 .9 .34 .9 .5C.9 .73 .72 .87 .5 .87C.28 .87 .1 .73 .1 .5Z'
@@ -148,57 +148,3 @@ export function ShapeHalo({ shape }: { shape: CircleShape }) {
   )
 }
 
-// Рамка вокруг кружка: маленькие сердечки, лепестки или звёздочки по контуру любой формы.
-export type CircleFrame = 'hearts' | 'petals' | 'stars'
-export const frameNames: Record<CircleFrame, string> = { hearts: 'Сердечки', petals: 'Лепестки', stars: 'Звёздочки' }
-export const circleFrames = Object.keys(frameNames) as CircleFrame[]
-
-function FrameItem({ frame, i }: { frame: CircleFrame; i: number }) {
-  if (frame === 'hearts')
-    return <path d="M0 .028C-.02 .012-.04-.002-.04-.018-.04-.038-.014-.042 0-.022.014-.042.04-.038.04-.018.04-.002.02 .012 0 .028Z" fill={i % 2 ? 'var(--heart)' : 'var(--accent)'} />
-  if (frame === 'petals')
-    return (
-      <g>
-        {[0, 1, 2, 3, 4].map((k) => {
-          const a = (k / 5) * Math.PI * 2
-          return <circle key={k} cx={Math.cos(a) * 0.017} cy={Math.sin(a) * 0.017} r=".015" fill={i % 2 ? '#f7b3cd' : '#fbd0e0'} />
-        })}
-        <circle r=".009" fill="#f6c95c" />
-      </g>
-    )
-  return <path d="M0-.034Q0 0 .034 0 0 0 0 .034 0 0-.034 0 0 0 0-.034Z" fill={i % 2 ? '#ffd36e' : '#fff6fb'} stroke="#e48db3" strokeWidth=".004" />
-}
-
-export function ShapeFrame({ shape, frame }: { shape: CircleShape; frame: CircleFrame }) {
-  const ref = useRef<SVGPathElement>(null)
-  const [points, setPoints] = useState<{ x: number; y: number }[]>([])
-  const d = shapeOutline[shape] ?? shapeOutline.circle
-  useLayoutEffect(() => {
-    const path = ref.current
-    if (!path) return
-    const total = path.getTotalLength()
-    const count = Math.round(total / 0.2)
-    const list = Array.from({ length: count }, (_, i) => {
-      const p = path.getPointAtLength((i / count) * total)
-      const dx = p.x - 0.5
-      const dy = p.y - 0.5
-      const len = Math.hypot(dx, dy) || 1
-      return { x: p.x + (dx / len) * 0.045, y: p.y + (dy / len) * 0.045 }
-    })
-    // Положение точек на контуре читается из DOM после отрисовки пути.
-    // oxlint-disable-next-line react/set-state-in-effect
-    setPoints(list)
-  }, [d])
-  return (
-    <svg className={`shape-frame frame-${frame}`} viewBox="-0.12 -0.12 1.24 1.24" aria-hidden>
-      <path ref={ref} d={d} fill="none" stroke="none" />
-      {points.map((p, i) => (
-        <g key={i} transform={`translate(${p.x} ${p.y})`}>
-          <g className="frame-item" style={{ animationDelay: `${(i % 7) * 0.35}s` }}>
-            <FrameItem frame={frame} i={i} />
-          </g>
-        </g>
-      ))}
-    </svg>
-  )
-}

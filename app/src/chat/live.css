@@ -595,7 +595,7 @@
 .voice .wave {
   flex: 1;
   height: 28px;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: pointer;
 }
 .voice .wave i {
@@ -745,4 +745,27 @@
 }
 .live .voice-side {
   flex: none;
+}
+
+/* ——— Нижняя панель как верхняя: переписка уходит под размытое стекло ——— */
+.glass .live .composer-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  background: var(--glass);
+  border-top: 1px solid var(--glass-edge);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+}
+.glass .live .chat-main {
+  grid-row: 2 / -1;
+}
+.glass .live .chat-main .history {
+  padding-bottom: calc(var(--composer-h, 72px) + 12px);
+  scroll-padding-bottom: calc(var(--composer-h, 72px) + 12px);
+}
+.glass .live .to-new {
+  bottom: calc(var(--composer-h, 72px) + 12px);
 }

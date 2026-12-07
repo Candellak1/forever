@@ -346,7 +346,6 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
     duration: Number.isFinite(body.duration) ? Math.min(Math.max(0, body.duration), 600) : undefined,
     wave: kind === 'voice' && typeof body.wave === 'string' && /^[0-9a-v]{1,64}$/.test(body.wave) ? body.wave : undefined,
     shape: typeof body.shape === 'string' ? body.shape.slice(0, 16) : undefined,
-    frame: kind === 'circle' && ['hearts', 'petals', 'stars'].includes(body.frame) ? body.frame : undefined,
     gesture: typeof body.gesture === 'string' ? body.gesture.slice(0, 32) : undefined,
     topic: kind === 'gesture' && typeof body.topic === 'string' ? body.topic.trim().slice(0, 60) || undefined : undefined,
     replyTo,

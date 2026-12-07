@@ -163,6 +163,24 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   }
 
   const historyRef = useRef<HTMLElement>(null)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLElement>(null)
+  // Высота нижней панели: переписка прокручивается под ней, последнее сообщение не прячется.
+  useEffect(() => {
+    const footer = footerRef.current
+    const shell = shellRef.current
+    if (!footer || !shell) return
+    const update = () => {
+      const el = historyRef.current
+      const atBottom = el ? el.scrollHeight - el.scrollTop - el.clientHeight < 40 : false
+      shell.style.setProperty('--composer-h', `${footer.offsetHeight}px`)
+      if (el && atBottom) el.scrollTop = el.scrollHeight
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(footer)
+    return () => observer.disconnect()
+  }, [])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const nearBottom = useRef(true)
   const [showDown, setShowDown] = useState(false)
@@ -266,7 +284,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
 
   let lastDay = ''
   return (
-    <div className="chat-shell live">
+    <div className="chat-shell live" ref={shellRef}>
       <ChatWallpaper />
       <EffectLayer effect={effect} onDone={() => setEffect(null)} />
 
@@ -432,7 +450,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
         </AnimatePresence>
       </div>
 
-      <footer className="composer-wrap">
+      <footer className="composer-wrap" ref={footerRef}>
         <AnimatePresence>
           {(replyTo || editing) && (
             <motion.div className="compose-ctx" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
@@ -621,9 +639,9 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
         )}
       </AnimatePresence>
       {circle && (
-        <CircleComposer quick={circle === 'quick'} control={quickCircle} onClose={() => setCircle(false)} onSend={(blob, duration, shape, frame) => {
+        <CircleComposer quick={circle === 'quick'} control={quickCircle} onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
           nearBottom.current = true
-          sendMessage({ kind: 'circle', blob, duration, shape, frame, replyTo: replyTo?.id })
+          sendMessage({ kind: 'circle', blob, duration, shape, replyTo: replyTo?.id })
           setReplyTo(null)
           setCircle(false)
         }} />
@@ -720,6 +738,8 @@ function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () =>
   const [shift, setShift] = useState(0)
   const swiping = useRef(false)
   const armed = useRef(false)
+  // После свайпа или долгого нажатия обычное нажатие не срабатывает (кружок не начинает играть).
+  const swallowClick = useRef(false)
   const reset = () => {
     swiping.current = false
     armed.current = false
@@ -730,6 +750,7 @@ function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () =>
     handlers: {
       onPointerDown: (e: React.PointerEvent) => {
         fired.current = false
+        swallowClick.current = false
         start.current = { x: e.clientX, y: e.clientY }
         timer.current = window.setTimeout(() => {
           fired.current = true
@@ -758,10 +779,14 @@ function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () =>
         start.current = null
         if (swiping.current) {
           if (armed.current) onReply?.()
+          swallowClick.current = true
           reset()
           return
         }
-        if (fired.current) return
+        if (fired.current) {
+          swallowClick.current = true
+          return
+        }
         if (onTap) return onTap()
         const now = performance.now()
         if (onDouble && now - lastTap.current < 300) {
@@ -778,6 +803,12 @@ function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () =>
         e.preventDefault()
         window.clearTimeout(timer.current)
         onLong()
+      },
+      onClickCapture: (e: React.MouseEvent) => {
+        if (!swallowClick.current) return
+        swallowClick.current = false
+        e.stopPropagation()
+        e.preventDefault()
       },
     },
   }
@@ -814,7 +845,7 @@ function MessageRow(props: {
 }) {
   const { m, mine } = props
   const side = mine ? 'out' : 'in'
-  const tappable = !m.deleted && ['text', 'gesture', 'file'].includes(m.kind)
+  const tappable = !m.deleted && ['text', 'gesture', 'file', 'voice', 'circle'].includes(m.kind)
   const { shift, handlers: press } = useBubbleGestures({
     onLong: props.onLong,
     onTap: props.onTap,
