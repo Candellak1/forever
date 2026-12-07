@@ -159,7 +159,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         </label>
         <label className="toggle-row">
           <span>
-            <b>Эффекты в чате</b>
+            <b>Эффекты на слова</b>
             <small>«Люблю» — сердечки, «скучаю» — летящие сердца, «с Новым годом» — салют</small>
           </span>
           <input type="checkbox" checked={prefs.effects} onChange={(e) => setPrefs({ effects: e.target.checked })} />
