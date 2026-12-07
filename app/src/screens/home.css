@@ -193,67 +193,90 @@
   font-size: 16px;
 }
 
-/* Нить бесконечности */
+/* Двое и сердце */
 .hero {
   text-align: center;
+  padding: 26px 14px 24px;
 }
-.thread {
+.pair {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  justify-items: center;
   position: relative;
-  width: min(86vw, 330px);
-  margin: 0 auto;
-  aspect-ratio: 160 / 132;
 }
-.thread-svg {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  overflow: visible;
+.home-avatar {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  transition: translate 0.6s var(--spring);
 }
-.thread-run path {
-  stroke-dasharray: 0.07 0.93;
-  animation: thread-run 9s linear infinite;
+.touching .home-avatar.a {
+  translate: 8px 0;
 }
-.thread-run path:first-child {
-  opacity: 0.7;
+.touching .home-avatar.b {
+  translate: -8px 0;
 }
-@keyframes thread-run {
-  to {
-    stroke-dashoffset: -1;
-  }
+.home-avatar figcaption {
+  font-family: var(--font-brand);
+  font-style: italic;
+  font-size: 20px;
+  color: var(--word);
+  max-width: 9.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.thread-slot {
-  position: absolute;
-  top: calc(55 / 132 * 100%);
-  width: 27%;
-  aspect-ratio: 1;
-  translate: -50% -50%;
-}
-.thread-slot.a {
-  left: calc(36 / 160 * 100%);
-}
-.thread-slot.b {
-  left: calc(124 / 160 * 100%);
-}
-.thread-avatar {
+/* Тонкое градиентное кольцо вокруг аватара медленно вращается, пока включён живой фон */
+.avatar-orbit {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 100%;
-  height: 100%;
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+}
+.avatar-orbit::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  padding: 2.5px;
+  background: conic-gradient(from 0deg, var(--thread-a), var(--thread-b), transparent 40%, var(--thread-b) 70%, var(--thread-a));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.home-avatar.b .avatar-orbit::before {
+  animation-direction: reverse;
+}
+.avatar-orbit.spin::before {
+  animation: orbit 14s linear infinite;
+}
+@keyframes orbit {
+  to {
+    rotate: 360deg;
+  }
+}
+.avatar-face {
+  display: grid;
+  place-items: center;
+  width: 86px;
+  height: 86px;
   border-radius: 50%;
   overflow: hidden;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.75), 0 10px 24px rgba(150, 70, 110, 0.25);
+  box-shadow: 0 10px 24px rgba(150, 70, 110, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
-:root[data-theme='dark'] .thread-avatar {
-  box-shadow: 0 0 0 3px rgba(255, 220, 238, 0.22), 0 10px 26px rgba(0, 0, 0, 0.4);
+:root[data-theme='dark'] .avatar-face {
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 230, 242, 0.2);
 }
-.thread-avatar.a {
+.avatar-face.a {
   background: radial-gradient(circle at 30% 25%, var(--avatar-a1), var(--avatar-a2));
 }
-.thread-avatar.b {
+.avatar-face.b {
   background: radial-gradient(circle at 30% 25%, var(--avatar-b1), var(--avatar-b2));
 }
-.thread-avatar img {
+.avatar-face img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -261,30 +284,48 @@
 .avatar-initial {
   font-family: var(--font-brand);
   font-style: italic;
-  font-size: clamp(30px, 9vw, 40px);
+  font-size: 38px;
   color: #fff;
   text-shadow: 0 1px 8px rgba(120, 40, 80, 0.25);
 }
+@media (max-width: 350px) {
+  .avatar-orbit {
+    width: 84px;
+    height: 84px;
+  }
+  .avatar-face {
+    width: 72px;
+    height: 72px;
+  }
+}
+
 .hero-heart {
-  position: absolute;
-  left: 50%;
-  top: calc(55 / 132 * 100%);
-  translate: -50% -50%;
+  position: relative;
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: 72px;
+  height: 72px;
+  margin-top: 14px;
   border-radius: 50%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .hero-heart:focus-visible {
   outline: 3px solid var(--focus);
 }
 .hero-heart-beat {
+  position: relative;
+  z-index: 1;
   display: grid;
   animation: heart-breath 5s ease-in-out infinite;
-  filter: drop-shadow(0 4px 10px rgba(201, 111, 156, 0.45));
+  filter: drop-shadow(0 4px 12px rgba(201, 111, 156, 0.5));
 }
-:root[data-live='off'] .hero-heart-beat {
+.hero-heart.active .hero-heart-beat {
+  animation: heart-beat 1.1s ease-in-out infinite;
+}
+:root[data-live='off'] .hero-heart:not(.active) .hero-heart-beat {
   animation: none;
 }
 @keyframes heart-breath {
@@ -303,6 +344,56 @@
     transform: scale(1.07);
   }
 }
+@keyframes heart-beat {
+  0%,
+  45%,
+  100% {
+    transform: scale(1.05);
+  }
+  12% {
+    transform: scale(1.38);
+  }
+  24% {
+    transform: scale(1.12);
+  }
+  34% {
+    transform: scale(1.3);
+  }
+}
+.touch-ripples i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 60px;
+  height: 60px;
+  margin: -30px 0 0 -30px;
+  border-radius: 50%;
+  border: 2px solid var(--heart);
+  background: radial-gradient(circle, color-mix(in srgb, var(--heart) 30%, transparent), transparent 70%);
+  animation: ripple 2.2s ease-out infinite;
+  pointer-events: none;
+}
+.touch-ripples i:nth-child(2) {
+  animation-delay: 0.73s;
+}
+.touch-ripples i:nth-child(3) {
+  animation-delay: 1.46s;
+}
+@keyframes ripple {
+  from {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(3.4);
+    opacity: 0;
+  }
+}
+.hero.touching,
+.glass .hero.touching {
+  box-shadow: var(--pane-shadow), 0 0 0 1px color-mix(in srgb, var(--heart) 40%, transparent), 0 0 60px color-mix(in srgb, var(--heart) 35%, transparent);
+  transition: box-shadow 0.5s;
+}
 .heart-burst {
   position: absolute;
   left: 50%;
@@ -314,31 +405,106 @@
   left: -6px;
   top: -6px;
 }
-.thread-name {
+.touch-note {
   position: absolute;
-  top: calc(100 / 132 * 100%);
-  translate: -50% 0;
-  white-space: nowrap;
-  font-family: var(--font-brand);
-  font-style: italic;
-  font-size: 21px;
+  left: 0;
+  right: 0;
+  top: calc(100% + 2px);
+  min-height: 1.4em;
   color: var(--word);
-}
-.thread-name.a {
-  left: calc(36 / 160 * 100%);
-}
-.thread-name.b {
-  left: calc(124 / 160 * 100%);
+  font-size: 14px;
+  pointer-events: none;
 }
 .motto {
-  font-size: clamp(34px, 10vw, 42px);
+  font-size: clamp(32px, 9.5vw, 40px);
   line-height: 1.15;
-  margin-top: 6px;
+  margin-top: 34px;
 }
 .hero-line {
   margin-top: 6px;
   color: var(--muted);
   font-size: 15px;
+}
+
+/* Касание, пока открыт другой раздел */
+.touch-toast {
+  position: fixed;
+  z-index: 40;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px 10px 12px;
+  border-radius: 999px;
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.touch-toast-heart {
+  display: grid;
+  animation: heart-beat 1.1s ease-in-out infinite;
+}
+
+/* Настроение */
+.pulse-emoji {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+}
+.mood-sheet {
+  max-height: 88dvh;
+  overflow-y: auto;
+}
+.mood-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mood-tile {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-height: 96px;
+  padding: 12px 6px;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.2;
+  transition: transform 0.15s var(--spring), background 0.2s;
+}
+.mood-tile:active {
+  transform: scale(0.95);
+}
+.mood-tile.on {
+  background: var(--pill);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  font-weight: 650;
+}
+.mood-note {
+  margin-top: 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+.mood-error {
+  margin-top: 12px;
+  text-align: center;
+  color: var(--error);
+  font-size: 14px;
+}
+.mood-clear {
+  display: block;
+  margin: 4px auto 0;
 }
 
 /* Стеклянная панель */
@@ -502,6 +668,7 @@ button.pulse-row:active {
 @media (prefers-reduced-motion: reduce) {
   .sky-blob,
   .hero-heart-beat,
+  .avatar-orbit.spin::before,
   .love-btn::after {
     animation: none;
   }

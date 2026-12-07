@@ -2,7 +2,7 @@ import { AnimatePresence } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ChatView } from '../chat/ChatView'
 import { useChat } from '../data/chat'
-import { HomeScreen, TabBar, type TabId } from '../screens/Home'
+import { HomeScreen, TabBar, TouchToast, type TabId } from '../screens/Home'
 import { GiftFlow } from './flow/Gift'
 import { SplashScreen } from './flow/Welcome'
 import { LoveSection, MemorySection, PlansSection, SettingsSheet } from './Sections'
@@ -108,7 +108,6 @@ export function App() {
                     onSettings={() => setSettings(true)}
                     onLove={() => setTab('love')}
                     onChat={() => setTab('chat')}
-                    onPlans={() => setTab('plans')}
                   />
                 )}
                 {tab === 'love' && <LoveSection />}
@@ -121,6 +120,7 @@ export function App() {
             </>
           )}
           <AnimatePresence>{settings && <SettingsSheet onClose={() => setSettings(false)} />}</AnimatePresence>
+          <AnimatePresence>{chat.partnerTouch && tab !== 'home' && <TouchToast name={chat.partner.name} />}</AnimatePresence>
         </div>
       )}
     </>

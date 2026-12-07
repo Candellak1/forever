@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { demoNames } from './names'
+import type { Mood, MoodId } from './moods'
 import { pendingMessages, removePending, storePending, type Outgoing, type PendingMessage } from './outbox'
 
 // Хранилище переписки. Два режима:
@@ -45,6 +46,8 @@ type State = {
   partnerOnline: boolean
   partnerLastSeen: number | null
   partnerActivity: Activity | null
+  partnerTouch: boolean
+  moods: Record<string, Mood | undefined>
   connection: 'online' | 'connecting' | 'offline'
   authError?: string
 }
@@ -100,6 +103,8 @@ let state: State = {
   partnerOnline: false,
   partnerLastSeen: null,
   partnerActivity: null,
+  partnerTouch: false,
+  moods: {},
   connection: key ? 'connecting' : 'online',
 }
 const listeners = new Set<() => void>()
@@ -217,6 +222,8 @@ function connect() {
     if (data.type === 'message' || data.type === 'update') acceptMessage(fromServer(data.message))
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
+    if (data.type === 'touch') receiveTouch(data.on === true)
+    if (data.type === 'mood' && typeof data.from === 'string') set({ moods: { ...state.moods, [data.from]: data.mood ?? undefined } })
     if (data.type === 'presence') {
       set({
         partnerOnline: data.on === true,
@@ -233,7 +240,7 @@ function connect() {
   socket.onclose = (e) => {
     if (ws !== socket) return
     window.clearTimeout(presenceHeartbeat)
-    set({ connection: 'offline', partnerTyping: false, partnerOnline: false, partnerActivity: null })
+    set({ connection: 'offline', partnerTyping: false, partnerOnline: false, partnerActivity: null, partnerTouch: false })
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
     window.setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++))
   }
@@ -264,8 +271,8 @@ async function bootServer() {
 
 async function openSession() {
   if (authReady) return
-  const session = await api<{ me: Member; partner: Member }>('/api/session', { method: 'POST', body: '{}' })
-  set(session)
+  const { moods, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood> }>('/api/session', { method: 'POST', body: '{}' })
+  set({ ...session, moods: moods ?? {} })
   for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
   const profile = await accountScope().catch(() => '')
   if (profile) safeSet('forever.profile.' + profile, JSON.stringify(session))
@@ -542,6 +549,47 @@ export async function mediaUrl(mediaId: string, signal?: AbortSignal): Promise<s
   return res.ok ? URL.createObjectURL(await res.blob()) : undefined
 }
 
+// ——— Настроение ———
+const DEMO_MOODS = 'forever.demo.moods'
+export async function setMood(id: MoodId | null) {
+  const previous = state.moods
+  const mood = id ? { id, at: Date.now() } : undefined
+  set({ moods: { ...state.moods, [state.me.id]: mood } })
+  if (state.mode === 'demo') return safeSet(DEMO_MOODS, JSON.stringify(state.moods))
+  try {
+    await api('/api/mood', { method: 'POST', body: JSON.stringify({ id }) })
+  } catch (error) {
+    set({ moods: previous })
+    throw error
+  }
+}
+
+// ——— Касание ———
+// Пока сердце зажато, сигнал повторяется раз в секунду. У получателя касание гаснет через 2,5 с без сигнала.
+let touchHeartbeat = 0
+let touchTimer = 0
+let touchStartedAt = 0
+function receiveTouch(on: boolean) {
+  window.clearTimeout(touchTimer)
+  set({ partnerTouch: on })
+  if (on) touchTimer = window.setTimeout(() => set({ partnerTouch: false }), 2500)
+}
+export function sendTouch(on: boolean) {
+  window.clearInterval(touchHeartbeat)
+  if (state.mode === 'demo') {
+    // В демо собеседник «касается в ответ», чтобы было видно, как это выглядит у получателя.
+    if (on) touchStartedAt = Date.now()
+    else if (Date.now() - touchStartedAt > 900) {
+      window.setTimeout(() => receiveTouch(true), 1400)
+      window.setTimeout(() => receiveTouch(false), 4200)
+    }
+    return
+  }
+  const signal = () => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'touch', on }))
+  signal()
+  if (on) touchHeartbeat = window.setInterval(signal, 1000)
+}
+
 // ——— Демо ———
 const H = 3600_000
 function demoSeed(): ChatMsg[] {
@@ -557,6 +605,12 @@ function demoSeed(): ChatMsg[] {
   ]
 }
 function loadDemo() {
+  try {
+    const saved = JSON.parse(safeGet(DEMO_MOODS) ?? 'null') as Record<string, Mood> | null
+    set({ moods: saved ?? { b: { id: 'hug', at: Date.now() - 2 * H } } })
+  } catch {
+    /* без сохранённых настроений */
+  }
   try {
     const saved = JSON.parse(safeGet(DEMO_STORAGE) ?? 'null') as ChatMsg[] | null
     set({ messages: saved?.length ? saved.map((m) => ({ ...m, localUrl: undefined })) : demoSeed() })

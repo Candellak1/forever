@@ -1,11 +1,15 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useState } from 'react'
-import { LOOP_PATH, SolidHeart, Wordmark } from '../brand/Brand'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { SolidHeart, Wordmark } from '../brand/Brand'
 import { Ambient } from '../app/flow/Ambient'
 import { useTheme } from '../app/prefs'
 import { dayTime, greeting } from '../app/season'
+import { AnimatedEmoji } from '../chat/Reactions'
+import { sendTouch, setMood, useChat } from '../data/chat'
+import { moodInfo, moods, type MoodId } from '../data/moods'
 import { Icon, type IconName } from '../ui/Icons'
-import { homeDemo, me as demoMe, partner as demoPartner } from './data'
+import { me as demoMe, partner as demoPartner } from './data'
 import './home.css'
 
 export type NavVariant = 'classic' | 'capsule' | 'bloom'
@@ -74,80 +78,128 @@ function HomeSky({ live }: { live: boolean }) {
 }
 
 const initial = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? '♡'
+const HEART = 'M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z'
+const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern)
 
-function Avatar({ name, photo, side }: { name: string; photo?: string; side: 'a' | 'b' }) {
+function Avatar({ name, photo, side, live }: { name: string; photo?: string; side: 'a' | 'b'; live: boolean }) {
   return (
-    <span className={`thread-avatar ${side}`}>
-      {photo ? <img src={photo} alt="" /> : <span className="avatar-initial">{initial(name)}</span>}
-    </span>
+    <figure className={`home-avatar ${side}`}>
+      <span className={`avatar-orbit ${live ? 'spin' : ''}`}>
+        <span className={`avatar-face ${side}`}>{photo ? <img src={photo} alt="" /> : <span className="avatar-initial">{initial(name)}</span>}</span>
+      </span>
+      <figcaption>{name}</figcaption>
+    </figure>
   )
 }
 
-// Однократное появление нити при первом показе дома за запуск.
-let threadDrawn = false
+const HINT_KEY = 'forever.touch.hinted'
 
-// Главный образ дома: фирменная бесконечность, в петлях — двое, на пересечении — сердце.
-// По нити бесконечно бежит огонёк. Нажатие на сердце — маленький всплеск сердечек.
-function Thread({ meName, partnerName, live }: { meName: string; partnerName: string; live: boolean }) {
+// Сердце между двумя. Короткое нажатие — всплеск сердечек. Если зажать — «Касание»:
+// у второго в этот момент сердце бьётся на экране. Ничего не сохраняется и не уведомляет.
+function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: (on: boolean) => void }) {
   const reduce = useReducedMotion()
-  const [intro] = useState(() => {
-    const first = !threadDrawn && !reduce
-    threadDrawn = true
-    return first
-  })
+  const chat = useChat()
+  const [holding, setHolding] = useState(false)
   const [beats, setBeats] = useState(0)
-  const heartBurst = Array.from({ length: 9 }, (_, i) => {
+  const [hinted, setHinted] = useState(() => localStorage.getItem(HINT_KEY) === '1')
+  const timer = useRef(0)
+  const held = useRef(false)
+  const receiving = chat.partnerTouch
+  const active = holding || receiving
+
+  useEffect(() => onActive(active), [active, onActive])
+
+  // Получатель чувствует ритм сердца (Android). На iPhone браузер вибрацию не поддерживает.
+  useEffect(() => {
+    if (!receiving) return
+    buzz([70, 120, 70])
+    const id = window.setInterval(() => buzz([70, 120, 70]), 1100)
+    return () => {
+      window.clearInterval(id)
+      buzz(0)
+    }
+  }, [receiving])
+
+  const start = () => {
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      held.current = true
+      setHolding(true)
+      sendTouch(true)
+      buzz(15)
+      if (!hinted) {
+        setHinted(true)
+        try {
+          localStorage.setItem(HINT_KEY, '1')
+        } catch {
+          /* подсказка покажется ещё раз */
+        }
+      }
+    }, 260)
+  }
+  const stop = (tap: boolean) => {
+    window.clearTimeout(timer.current)
+    if (held.current) {
+      held.current = false
+      setHolding(false)
+      sendTouch(false)
+    } else if (tap) setBeats((b) => b + 1)
+  }
+  useEffect(() => () => {
+    window.clearTimeout(timer.current)
+    if (held.current) sendTouch(false)
+  }, [])
+
+  const online = chat.mode === 'demo' || chat.partnerOnline
+  const note = receiving
+    ? `${partnerName} касается тебя ♡`
+    : holding
+      ? online
+        ? `${partnerName} чувствует твоё касание`
+        : `${partnerName} сейчас не здесь — касание не дойдёт`
+      : hinted
+        ? ''
+        : 'Зажми сердце, чтобы коснуться'
+
+  const burst = Array.from({ length: 9 }, (_, i) => {
     const a = (-90 + (i - 4) * 22) * (Math.PI / 180)
-    const d = 46 + (i % 3) * 12
+    const d = 50 + (i % 3) * 12
     return { x: Math.cos(a) * d, y: Math.sin(a) * d, s: 10 + (i % 3) * 3 }
   })
 
   return (
-    <div className="thread">
-      <svg className="thread-svg" viewBox="0 0 160 110" aria-hidden>
-        <defs>
-          <linearGradient id="thread-grad" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="var(--thread-a)" />
-            <stop offset="0.5" stopColor="var(--thread-b)" />
-            <stop offset="1" stopColor="var(--thread-a)" />
-          </linearGradient>
-          <filter id="thread-glow" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="1.6" />
-          </filter>
-        </defs>
-        <motion.path
-          d={LOOP_PATH}
-          fill="none"
-          stroke="url(#thread-grad)"
-          strokeWidth={3.2}
-          strokeLinecap="round"
-          initial={intro ? { pathLength: 0 } : false}
-          animate={{ pathLength: 1 }}
-          transition={{ duration: 1.3, ease: [0.45, 0.05, 0.35, 1] }}
-        />
-        {live && !reduce && (
-          <g className="thread-run">
-            <path d={LOOP_PATH} pathLength={1} fill="none" stroke="var(--thread-spark)" strokeWidth={5} strokeLinecap="round" filter="url(#thread-glow)" />
-            <path d={LOOP_PATH} pathLength={1} fill="none" stroke="var(--thread-spark)" strokeWidth={2} strokeLinecap="round" />
-          </g>
+    <>
+      <button
+        className={`hero-heart ${active ? 'active' : ''}`}
+        data-home-heart
+        aria-label="Сердце. Зажми, чтобы коснуться"
+        onPointerDown={start}
+        onPointerUp={() => stop(true)}
+        onPointerLeave={() => stop(false)}
+        onPointerCancel={() => stop(false)}
+        onKeyDown={(e) => {
+          if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+            e.preventDefault()
+            start()
+          }
+        }}
+        onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && stop(true)}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {active && !reduce && (
+          <span className="touch-ripples" aria-hidden>
+            <i />
+            <i />
+            <i />
+          </span>
         )}
-      </svg>
-
-      <motion.div className="thread-slot a" initial={intro ? { scale: 0.6, opacity: 0 } : false} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.35, type: 'spring', stiffness: 160, damping: 16 }}>
-        <Avatar name={meName} side="a" />
-      </motion.div>
-      <motion.div className="thread-slot b" initial={intro ? { scale: 0.6, opacity: 0 } : false} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.6, type: 'spring', stiffness: 160, damping: 16 }}>
-        <Avatar name={partnerName} side="b" />
-      </motion.div>
-
-      <button className="hero-heart" data-home-heart aria-label="Сердце" onClick={() => setBeats((b) => b + 1)}>
         <motion.span key={beats} className="hero-heart-beat" animate={beats ? { scale: [1, 1.35, 0.95, 1.12, 1] } : {}} transition={{ duration: 0.7 }}>
-          <SolidHeart size={40} />
+          <SolidHeart size={46} />
         </motion.span>
         <AnimatePresence>
           {beats > 0 && !reduce && (
             <span key={beats} className="heart-burst" aria-hidden>
-              {heartBurst.map((h, i) => (
+              {burst.map((h, i) => (
                 <motion.svg
                   key={i}
                   viewBox="0 0 60 60"
@@ -157,36 +209,96 @@ function Thread({ meName, partnerName, live }: { meName: string; partnerName: st
                   animate={{ x: h.x, y: h.y, opacity: [0, 1, 0], scale: 1 }}
                   transition={{ duration: 1, delay: i * 0.02, ease: 'easeOut' }}
                 >
-                  <path d="M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z" fill="var(--heart)" />
+                  <path d={HEART} fill="var(--heart)" />
                 </motion.svg>
               ))}
             </span>
           )}
         </AnimatePresence>
       </button>
+      <p className="touch-note" aria-live="polite">
+        <AnimatePresence mode="wait">
+          {note && (
+            <motion.span key={note} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.25 }}>
+              {note}
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </p>
+    </>
+  )
+}
 
-      <p className="thread-name a">{meName}</p>
-      <p className="thread-name b">{partnerName}</p>
-    </div>
+function ago(at: number) {
+  const min = Math.max(0, Math.round((Date.now() - at) / 60000))
+  if (min < 1) return 'только что'
+  if (min < 60) return `${min} мин`
+  return `${Math.floor(min / 60)} ч`
+}
+
+// Выбор своего настроения. Видно обоим, через сутки исчезает само.
+function MoodSheet({ current, onClose }: { current: MoodId | null; onClose: () => void }) {
+  const [picked, setPicked] = useState<MoodId | null>(current)
+  const [error, setError] = useState('')
+  const choose = async (id: MoodId | null) => {
+    setPicked(id)
+    setError('')
+    buzz(10)
+    try {
+      await setMood(id)
+      window.setTimeout(onClose, id ? 650 : 200)
+    } catch {
+      setPicked(current)
+      setError('Не получилось сохранить. Проверь связь и попробуй ещё раз.')
+    }
+  }
+  return (
+    <motion.div className="sheet-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <motion.section
+        className="sheet-panel mood-sheet"
+        role="dialog"
+        aria-label="Моё настроение"
+        onClick={(e) => e.stopPropagation()}
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', stiffness: 380, damping: 36 }}
+      >
+        <div className="sheet-grip" aria-hidden />
+        <header className="sheet-head">
+          <h2>Моё настроение</h2>
+          <button className="icon-btn" aria-label="Закрыть" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="mood-grid" role="radiogroup" aria-label="Настроение">
+          {moods.map((m) => {
+            const on = picked === m.id
+            return (
+              <button key={m.id} role="radio" aria-checked={on} className={`mood-tile ${on ? 'on' : ''}`} onClick={() => choose(m.id)}>
+                <AnimatedEmoji key={on ? 'on' : 'off'} emoji={m.emoji} size={38} play={on} />
+                <span>{m.label}</span>
+              </button>
+            )
+          })}
+        </div>
+        {error && (
+          <p className="mood-error" role="alert">
+            {error}
+          </p>
+        )}
+        <p className="mood-note">Видно вам обоим. Через сутки настроение исчезнет само.</p>
+        {current && (
+          <button className="quiet-link mood-clear" onClick={() => choose(null)}>
+            Убрать настроение
+          </button>
+        )}
+      </motion.section>
+    </motion.div>
   )
 }
 
 export type HomeLast = { text: string; time: string; mine: boolean } | null
-
-function daysUntil(iso: string) {
-  const [y, m, d] = iso.split('-').map(Number)
-  const today = new Date()
-  const target = new Date(y, m - 1, d)
-  return Math.round((target.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86400000)
-}
-
-function untilText(days: number) {
-  if (days === 0) return 'сегодня'
-  if (days === 1) return 'завтра'
-  const n = days % 100
-  const word = n % 10 === 1 && n !== 11 ? 'день' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n) ? 'дня' : 'дней'
-  return `через ${days} ${word}`
-}
 
 export function HomeScreen({
   nav = 'classic',
@@ -200,7 +312,6 @@ export function HomeScreen({
   onSettings,
   onLove,
   onChat,
-  onPlans,
 }: {
   nav?: NavVariant
   glass?: boolean
@@ -213,10 +324,15 @@ export function HomeScreen({
   onSettings?: () => void
   onLove?: () => void
   onChat?: () => void
-  onPlans?: () => void
 }) {
-  const plan = homeDemo.nextPlan
-  const days = daysUntil(plan.date)
+  const chat = useChat()
+  const [touching, setTouching] = useState(false)
+  const [moodOpen, setMoodOpen] = useState(false)
+  const theirs = chat.moods[chat.partner.id]
+  const mine = chat.moods[chat.me.id]
+  const theirMood = moodInfo(theirs)
+  const myMood = moodInfo(mine)
+
   return (
     <div className={`home-shell ${glass ? 'glass' : ''}`}>
       <HomeSky live={live} />
@@ -232,37 +348,39 @@ export function HomeScreen({
           {greeting[dayTime()]}, {meName}
         </p>
 
-        <section className="hero" aria-label={`${meName} и ${partnerName}`}>
-          <Thread meName={meName} partnerName={partnerName} live={live} />
+        <section className={`hero pane ${touching ? 'touching' : ''}`} aria-label={`${meName} и ${partnerName}`}>
+          <div className="pair">
+            <Avatar name={meName} side="a" live={live} />
+            <TouchHeart partnerName={partnerName} onActive={setTouching} />
+            <Avatar name={partnerName} side="b" live={live} />
+          </div>
           <p className="motto brand-italic">Вместе навсегда</p>
           <p className="hero-line">Неважно где. Главное — друг у друга.</p>
         </section>
 
         <section className="pulse pane" aria-label="Сейчас в доме">
-          <div className="pulse-row">
-            <span className="pulse-icon">
-              <Icon name="love" size={20} />
-            </span>
-            <span className="pulse-text">
-              <small>Настроение</small>
-              <strong>{homeDemo.mood}</strong>
-            </span>
-            <span className="pulse-who" aria-label={partnerName}>
-              {initial(partnerName)}
-            </span>
-          </div>
-          {days >= 0 && (
-            <button className="pulse-row" onClick={onPlans}>
-              <span className="pulse-icon">
-                <Icon name="plans" size={20} />
+          {theirMood && theirs && (
+            <div className="pulse-row">
+              <span className="pulse-emoji">
+                <AnimatedEmoji key={theirs.at} emoji={theirMood.emoji} size={34} />
               </span>
               <span className="pulse-text">
-                <small>Ближайшее</small>
-                <strong>{plan.title}</strong>
+                <small>{partnerName}</small>
+                <strong>{theirMood.label}</strong>
               </span>
-              <span className="pulse-chip">{untilText(days)}</span>
-            </button>
+              <span className="pulse-time">{ago(theirs.at)}</span>
+            </div>
           )}
+          <button className="pulse-row" onClick={() => setMoodOpen(true)}>
+            <span className={myMood ? 'pulse-emoji' : 'pulse-icon'}>
+              {myMood && mine ? <AnimatedEmoji key={mine.at} emoji={myMood.emoji} size={34} /> : <Icon name="love" size={20} />}
+            </span>
+            <span className="pulse-text">
+              <small>Моё настроение</small>
+              <strong>{myMood ? myMood.label : 'Поделиться настроением'}</strong>
+            </span>
+            {myMood && <span className="pulse-chip">Изменить</span>}
+          </button>
           <button className="pulse-row" onClick={onChat}>
             <span className="pulse-icon">
               <Icon name="chat" size={20} />
@@ -286,7 +404,28 @@ export function HomeScreen({
         </button>
       </main>
 
+      {createPortal(<AnimatePresence>{moodOpen && <MoodSheet current={myMood ? (mine?.id ?? null) : null} onClose={() => setMoodOpen(false)} />}</AnimatePresence>, document.body)}
       {withNav && <TabBar variant={nav} glass={glass} />}
     </div>
+  )
+}
+
+// Касание, пока открыт другой раздел: маленькая плашка сверху с бьющимся сердцем.
+export function TouchToast({ name }: { name: string }) {
+  useEffect(() => {
+    const id = window.setInterval(() => buzz([70, 120, 70]), 1100)
+    buzz([70, 120, 70])
+    return () => {
+      window.clearInterval(id)
+      buzz(0)
+    }
+  }, [])
+  return (
+    <motion.div className="touch-toast" role="status" initial={{ y: -80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -80, opacity: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 24 }}>
+      <span className="touch-toast-heart">
+        <SolidHeart size={22} />
+      </span>
+      {name} касается тебя
+    </motion.div>
   )
 }

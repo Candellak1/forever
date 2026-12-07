@@ -20,6 +20,8 @@ const DB_FILE = join(DATA, 'db.json')
 const CONFIG_FILE = join(DATA, 'config.json')
 
 const MAX_TEXT = 4000
+// Настроения из src/data/moods.ts.
+const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad'])
 const MAX_MEDIA = 25 * 1024 * 1024
 const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 
@@ -164,7 +166,22 @@ const routes = []
 const route = (method, pattern, handler) => routes.push({ method, pattern, handler })
 
 route('POST', /^\/api\/session$/, async (req, res, me) => {
-  send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)) })
+  send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)), moods: db.moods ?? {} })
+})
+
+// Настроение участника: одно на профиль, видно обоим. null убирает его.
+route('POST', /^\/api\/mood$/, async (req, res, me) => {
+  const body = await readJson(req, 1024)
+  const id = body?.id ?? null
+  if (id !== null && !MOOD_IDS.has(id)) return send(res, 400, { error: 'Такого настроения нет' })
+  const mood = id ? { id, at: Date.now() } : null
+  const moods = { ...db.moods }
+  if (mood) moods[me.id] = mood
+  else delete moods[me.id]
+  db.moods = moods
+  await save()
+  broadcast({ type: 'mood', from: me.id, mood })
+  send(res, 200, { mood })
 })
 
 route('GET', /^\/api\/push$/, async (req, res, me) => {
@@ -541,6 +558,15 @@ function setTyping(socket, typing) {
   if (isTyping !== wasTyping) sendPartnerStatus(id, { type: 'typing', on: isTyping })
 }
 
+// «Касание»: пока один держит сердце, у второго на экране оно бьётся. Ничего не сохраняется.
+// Клиент повторяет сигнал раз в секунду, без повтора касание гаснет само у получателя.
+function relayTouch(socket, on) {
+  const now = Date.now()
+  if (on && now - (socket.lastTouch ?? 0) < 300) return
+  socket.lastTouch = on ? now : 0
+  sendPartnerStatus(socket.member.id, { type: 'touch', on })
+}
+
 wss.on('connection', (ws, req) => {
   const key = new URL(req.url ?? '', 'http://local').searchParams.get('key')
   const me = memberByKey(key)
@@ -564,6 +590,7 @@ wss.on('connection', (ws, req) => {
         if (data.on !== true) setTyping(ws, false)
       }
       if (data.type === 'typing') setTyping(ws, data.on === true)
+      if (data.type === 'touch') relayTouch(ws, data.on === true)
       if (data.type === 'recording')
         for (const other of sockets) if (other.member.id !== me.id && other.readyState === 1) other.send(JSON.stringify({ type: 'recording', from: me.id, on: !!data.on,
           kind: data.kind === 'circle' ? 'circle' : 'voice',
