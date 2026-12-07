@@ -439,9 +439,9 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                   <button className="icon-btn" aria-label="Видеокружок" disabled={Boolean(editing)} onClick={() => { setPanel(null); setCircle(true) }}>
                     <Icon name="camera" />
                   </button>
-                  <VoiceButton onStart={() => setPanel(null)} onError={flash} onSend={(blob, duration) => {
+                  <VoiceButton onStart={() => setPanel(null)} onError={flash} onSend={(blob, duration, wave) => {
                     nearBottom.current = true
-                    sendMessage({ kind: 'voice', blob, duration, replyTo: replyTo?.id })
+                    sendMessage({ kind: 'voice', blob, duration, wave, replyTo: replyTo?.id })
                     setReplyTo(null)
                   }} />
                 </motion.div>

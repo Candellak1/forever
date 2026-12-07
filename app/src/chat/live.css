@@ -520,3 +520,125 @@
   border-left-color: var(--heart);
   background: color-mix(in srgb, #000 18%, transparent);
 }
+
+/* ——— Голосовые ——— */
+.glass .live .hold-voice {
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  border-color: transparent;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+.hold-voice .rec-wave {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 28px;
+  overflow: hidden;
+}
+.rec-wave i {
+  flex: none;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: height 0.1s linear;
+}
+.hold-voice > :last-child {
+  margin-left: 0;
+}
+.rec-cancel {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.rec-cancel span {
+  display: inline-block;
+  animation: nudge-left 1.2s ease-in-out infinite;
+}
+@keyframes nudge-left {
+  50% {
+    transform: translateX(-5px);
+  }
+}
+.hold-voice.held .voice-lock {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  right: -46px;
+  padding: 8px 9px;
+  color: var(--word);
+  animation: nudge-up 1.4s ease-in-out infinite;
+}
+.glass .hold-voice .voice-lock {
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  border-color: transparent;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+@keyframes nudge-up {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+.voice-gesture:not(:disabled):active,
+.live .composer:has(.hold-voice.held) .voice-gesture {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 22%, transparent);
+  transition: transform 0.2s var(--spring), box-shadow 0.2s;
+}
+
+.voice .wave {
+  flex: 1;
+  height: 28px;
+  touch-action: none;
+  cursor: pointer;
+}
+.voice .wave i {
+  flex: 1;
+  max-width: 3px;
+  min-width: 2px;
+  opacity: 0.4;
+  transition: opacity 0.15s;
+}
+.voice .wave i.on {
+  opacity: 1;
+}
+.voice-side {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 34px;
+}
+.voice-unheard {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.voice-rate {
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--word);
+  background: var(--pill);
+}
+.voice .voice-play {
+  flex: none;
+}
+.voice-rate {
+  white-space: nowrap;
+}
+.hold-voice > button {
+  flex: none;
+  padding: 6px 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--error);
+}

@@ -261,6 +261,7 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
     text,
     mediaId: media ? body.mediaId : undefined,
     duration: Number.isFinite(body.duration) ? Math.min(Math.max(0, body.duration), 600) : undefined,
+    wave: kind === 'voice' && typeof body.wave === 'string' && /^[0-9a-v]{1,64}$/.test(body.wave) ? body.wave : undefined,
     shape: typeof body.shape === 'string' ? body.shape.slice(0, 16) : undefined,
     gesture: typeof body.gesture === 'string' ? body.gesture.slice(0, 32) : undefined,
     replyTo,
