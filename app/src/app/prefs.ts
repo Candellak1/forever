@@ -5,13 +5,18 @@ export type ThemePref = 'system' | 'light' | 'dark'
 export type Prefs = { theme: ThemePref; glass: boolean }
 
 const KEY = 'forever.prefs'
-const defaults: Prefs = { theme: 'system', glass: false }
+// Жидкое стекло — основной стиль, его можно выключить в настройках.
+// v2: раньше стекло было выключено по умолчанию, поэтому старые сохранённые настройки включают его один раз.
+const VERSION = 2
+const defaults: Prefs = { theme: 'system', glass: true }
 let current: Prefs = load()
 const listeners = new Set<() => void>()
 
 function load(): Prefs {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+    if (saved.v !== VERSION) delete saved.glass
+    return { ...defaults, ...saved }
   } catch {
     return defaults
   }
@@ -20,7 +25,7 @@ function load(): Prefs {
 export function setPrefs(patch: Partial<Prefs>) {
   current = { ...current, ...patch }
   try {
-    localStorage.setItem(KEY, JSON.stringify(current))
+    localStorage.setItem(KEY, JSON.stringify({ ...current, v: VERSION }))
   } catch {
     /* настройки останутся до перезагрузки */
   }
