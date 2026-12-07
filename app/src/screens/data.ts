@@ -2,6 +2,12 @@
 export const me = { name: 'Алекс' }
 export const partner = { name: 'Мира', nickname: 'Солнышко' }
 
+// Синтетические поля дома до подключения настоящих «Планов» и настроения.
+export const homeDemo = {
+  mood: 'Хочется обнять',
+  nextPlan: { title: 'Встреча', date: '2026-12-14' },
+}
+
 export type Reaction = { emoji: string; mine?: boolean; theirs?: boolean }
 
 export type Msg =

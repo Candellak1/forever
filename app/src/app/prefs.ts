@@ -2,13 +2,14 @@ import { useEffect, useSyncExternalStore } from 'react'
 
 // Личные настройки оформления хранятся на устройстве (DESIGN.md → «Мой экран»).
 export type ThemePref = 'system' | 'light' | 'dark'
-export type Prefs = { theme: ThemePref; glass: boolean }
+// live — «Живой фон»: небо, сезонные частицы и плавное движение фона. Выключение делает фон статичным.
+export type Prefs = { theme: ThemePref; glass: boolean; live: boolean }
 
 const KEY = 'forever.prefs'
 // Жидкое стекло — основной стиль, его можно выключить в настройках.
 // v2: раньше стекло было выключено по умолчанию, поэтому старые сохранённые настройки включают его один раз.
 const VERSION = 2
-const defaults: Prefs = { theme: 'system', glass: true }
+const defaults: Prefs = { theme: 'system', glass: true, live: true }
 let current: Prefs = load()
 const listeners = new Set<() => void>()
 
@@ -46,8 +47,19 @@ export function usePrefs() {
       root.dataset.theme = prefs.theme === 'system' ? (sys.matches ? 'dark' : 'light') : prefs.theme
     }
     apply()
+    root.dataset.live = prefs.live ? 'on' : 'off'
     sys.addEventListener('change', apply)
     return () => sys.removeEventListener('change', apply)
-  }, [prefs.theme])
+  }, [prefs.theme, prefs.live])
   return prefs
+}
+
+// Текущая тема после разрешения «Авто» — чтобы canvas-фоны перерисовывались при смене темы.
+function subscribeTheme(l: () => void) {
+  const obs = new MutationObserver(l)
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  return () => obs.disconnect()
+}
+export function useTheme() {
+  return useSyncExternalStore(subscribeTheme, () => document.documentElement.dataset.theme ?? 'light')
 }

@@ -1,58 +1,291 @@
+/* ——— Главный экран «Мы» ———
+   Один главный образ — нить бесконечности с двумя аватарами. Остальное тихое:
+   приветствие, девиз и одна стеклянная панель «что сейчас в доме». */
+
+:root {
+  --pane: linear-gradient(160deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.36));
+  --pane-solid: #fff8fb;
+  --pane-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 14px 34px rgba(150, 70, 110, 0.14), 0 2px 6px rgba(150, 70, 110, 0.06);
+  --pane-sheen: linear-gradient(115deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 34%);
+  --pane-line: rgba(130, 60, 95, 0.1);
+  --pill: rgba(195, 107, 139, 0.16);
+  --thread-a: #c36b8b;
+  --thread-b: #e9a3c2;
+  --thread-spark: #fff6fa;
+  --avatar-a1: #f2b5cf;
+  --avatar-a2: #cf7aa2;
+  --avatar-b1: #f6c7c0;
+  --avatar-b2: #d9849f;
+  --love-a: #cf7aa2;
+  --love-b: #a94f7d;
+  --love-ink: #ffffff;
+}
+:root[data-theme='dark'] {
+  --pane: linear-gradient(160deg, rgba(255, 225, 240, 0.14), rgba(255, 225, 240, 0.05));
+  --pane-solid: #392732;
+  --pane-shadow: inset 0 1px 0 rgba(255, 230, 242, 0.24), inset 0 0 0 1px rgba(255, 220, 238, 0.1), 0 16px 38px rgba(0, 0, 0, 0.38);
+  --pane-sheen: linear-gradient(115deg, rgba(255, 230, 242, 0.14) 0%, rgba(255, 230, 242, 0) 34%);
+  --pane-line: rgba(255, 220, 238, 0.1);
+  --pill: rgba(234, 140, 182, 0.2);
+  --thread-a: #e8a1c5;
+  --thread-b: #ffd3e6;
+  --thread-spark: #fff0f7;
+  --avatar-a1: #9a5679;
+  --avatar-a2: #5e3150;
+  --avatar-b1: #a5607a;
+  --avatar-b2: #643450;
+  --love-a: #f2a6c8;
+  --love-b: #d9719f;
+  --love-ink: #2a1724;
+}
+
 .home-shell {
   position: relative;
+  isolation: isolate;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--coat);
+  max-width: 34rem;
+  margin: 0 auto;
 }
+.home-shell > :not(.home-sky) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Небо */
+.home-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--sky);
+  transition: background 1s;
+}
+.home-sky .ambient {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sky-blob {
+  position: absolute;
+  width: 75vmax;
+  height: 75vmax;
+  border-radius: 50%;
+  filter: blur(30px);
+  opacity: 0.85;
+  animation: sky-drift 26s ease-in-out infinite alternate;
+}
+.sky-blob.b1 {
+  left: -30vmax;
+  top: -24vmax;
+  background: radial-gradient(circle, var(--b1) 0%, transparent 62%);
+}
+.sky-blob.b2 {
+  right: -34vmax;
+  top: 14vh;
+  background: radial-gradient(circle, var(--b2) 0%, transparent 62%);
+  animation-duration: 32s;
+  animation-delay: -9s;
+}
+.sky-blob.b3 {
+  left: -12vmax;
+  bottom: -40vmax;
+  background: radial-gradient(circle, var(--b3) 0%, transparent 62%);
+  animation-duration: 38s;
+  animation-delay: -17s;
+}
+@keyframes sky-drift {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(6vmax, 4vmax) scale(1.08);
+  }
+  100% {
+    transform: translate(-4vmax, 7vmax) scale(0.96);
+  }
+}
+:root[data-live='off'] .sky-blob {
+  animation: none;
+}
+
+.home-sky[data-time='morning'] {
+  --sky: linear-gradient(180deg, #ffece6 0%, #fde4ec 55%, #f9d9e6 100%);
+  --b1: #ffc8b6;
+  --b2: #f5b0cc;
+  --b3: #ead1f5;
+}
+.home-sky[data-time='day'] {
+  --sky: linear-gradient(180deg, #fff5f8 0%, #fce4ee 55%, #f7d6e5 100%);
+  --b1: #f7b6d0;
+  --b2: #ffd3e2;
+  --b3: #ebcdf3;
+}
+.home-sky[data-time='evening'] {
+  --sky: linear-gradient(180deg, #fbe1ea 0%, #f0cadf 55%, #e2c3e4 100%);
+  --b1: #f3a4c4;
+  --b2: #d7b1ea;
+  --b3: #ffc3b2;
+}
+.home-sky[data-time='night'] {
+  --sky: linear-gradient(180deg, #ecdff1 0%, #e6d0e8 55%, #dcc4e2 100%);
+  --b1: #cbb2e8;
+  --b2: #f0b4d0;
+  --b3: #b9a6e0;
+}
+:root[data-theme='dark'] .home-sky[data-time='morning'] {
+  --sky: linear-gradient(180deg, #2a1a27 0%, #3a2130 60%, #4a2a33 100%);
+  --b1: #8c4a5c;
+  --b2: #6e3a5e;
+  --b3: #9a5a52;
+}
+:root[data-theme='dark'] .home-sky[data-time='day'] {
+  --sky: linear-gradient(180deg, #2b1c28 0%, #301f2d 60%, #36222f 100%);
+  --b1: #74405f;
+  --b2: #5b3c70;
+  --b3: #7d3d5e;
+}
+:root[data-theme='dark'] .home-sky[data-time='evening'] {
+  --sky: linear-gradient(180deg, #2a1626 0%, #32182d 60%, #3c1d33 100%);
+  --b1: #93406f;
+  --b2: #5d2f72;
+  --b3: #a24d62;
+}
+:root[data-theme='dark'] .home-sky[data-time='night'] {
+  --sky: linear-gradient(180deg, #170e17 0%, #1e1222 55%, #2a1730 100%);
+  --b1: #4f2b61;
+  --b2: #6d2f58;
+  --b3: #3a2a66;
+}
+
+/* Шапка */
 .home-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(env(safe-area-inset-top, 0px) + 14px) 12px 6px 20px;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 0 20px;
+}
+.home-gear {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--word);
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
 }
 .home-main {
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 14px;
-  padding: 8px 16px 16px;
+  gap: 18px;
+  padding: 4px 16px 18px;
+}
+.home-greet {
+  text-align: center;
+  color: var(--muted);
+  font-size: 16px;
 }
 
+/* Нить бесконечности */
 .hero {
   text-align: center;
-  padding: 26px 16px 24px;
-  border-radius: 26px;
-  background: var(--panel);
 }
-.pair {
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 10px;
+.thread {
+  position: relative;
+  width: min(86vw, 330px);
+  margin: 0 auto;
+  aspect-ratio: 160 / 132;
 }
-.home-avatar {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
+.thread-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  overflow: visible;
 }
-.home-avatar .ring {
+.thread-run path {
+  stroke-dasharray: 0.07 0.93;
+  animation: thread-run 9s linear infinite;
+}
+.thread-run path:first-child {
+  opacity: 0.7;
+}
+@keyframes thread-run {
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+.thread-slot {
+  position: absolute;
+  top: calc(55 / 132 * 100%);
+  width: 27%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+}
+.thread-slot.a {
+  left: calc(36 / 160 * 100%);
+}
+.thread-slot.b {
+  left: calc(124 / 160 * 100%);
+}
+.thread-avatar {
   display: grid;
   place-items: center;
-  width: 84px;
-  height: 84px;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
-  border: 4px solid var(--tile);
-  color: var(--ink);
+  overflow: hidden;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.75), 0 10px 24px rgba(150, 70, 110, 0.25);
 }
-.home-avatar figcaption {
-  color: var(--muted);
-  font-size: 17px;
+:root[data-theme='dark'] .thread-avatar {
+  box-shadow: 0 0 0 3px rgba(255, 220, 238, 0.22), 0 10px 26px rgba(0, 0, 0, 0.4);
+}
+.thread-avatar.a {
+  background: radial-gradient(circle at 30% 25%, var(--avatar-a1), var(--avatar-a2));
+}
+.thread-avatar.b {
+  background: radial-gradient(circle at 30% 25%, var(--avatar-b1), var(--avatar-b2));
+}
+.thread-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.avatar-initial {
+  font-family: var(--font-brand);
+  font-style: italic;
+  font-size: clamp(30px, 9vw, 40px);
+  color: #fff;
+  text-shadow: 0 1px 8px rgba(120, 40, 80, 0.25);
 }
 .hero-heart {
-  margin-top: 22px;
+  position: absolute;
+  left: 50%;
+  top: calc(55 / 132 * 100%);
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+}
+.hero-heart:focus-visible {
+  outline: 3px solid var(--focus);
+}
+.hero-heart-beat {
+  display: grid;
   animation: heart-breath 5s ease-in-out infinite;
+  filter: drop-shadow(0 4px 10px rgba(201, 111, 156, 0.45));
+}
+:root[data-live='off'] .hero-heart-beat {
+  animation: none;
 }
 @keyframes heart-breath {
   0%,
@@ -61,78 +294,217 @@
     transform: scale(1);
   }
   78% {
-    transform: scale(1.1);
+    transform: scale(1.12);
   }
   86% {
     transform: scale(1);
   }
   92% {
-    transform: scale(1.06);
+    transform: scale(1.07);
   }
 }
-.hero-kicker {
-  margin-top: 16px;
-  font-size: 17px;
+.heart-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+}
+.heart-burst svg {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+}
+.thread-name {
+  position: absolute;
+  top: calc(100 / 132 * 100%);
+  translate: -50% 0;
+  white-space: nowrap;
+  font-family: var(--font-brand);
+  font-style: italic;
+  font-size: 21px;
+  color: var(--word);
+}
+.thread-name.a {
+  left: calc(36 / 160 * 100%);
+}
+.thread-name.b {
+  left: calc(124 / 160 * 100%);
 }
 .motto {
-  font-size: 34px;
-  line-height: 1.2;
+  font-size: clamp(34px, 10vw, 42px);
+  line-height: 1.15;
   margin-top: 6px;
 }
 .hero-line {
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--muted);
   font-size: 15px;
 }
 
-.duo {
+/* Стеклянная панель */
+.pane {
+  position: relative;
+  border-radius: 28px;
+  background: var(--pane-solid);
+  box-shadow: var(--shadow);
+}
+.glass .pane {
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+}
+.glass .pane::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--pane-sheen);
+  pointer-events: none;
+}
+.pulse {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  padding: 4px 6px;
+}
+.pulse-row {
+  position: relative;
+  display: flex;
+  align-items: center;
   gap: 12px;
+  min-height: 64px;
+  padding: 10px 10px;
+  text-align: left;
+  border-radius: 22px;
+  transition: background 0.2s;
 }
-.mini-card {
+.pulse-row + .pulse-row::before {
+  content: '';
+  position: absolute;
+  left: 60px;
+  right: 12px;
+  top: 0;
+  border-top: 1px solid var(--pane-line);
+}
+button.pulse-row:active {
+  background: var(--pill);
+}
+.pulse-icon {
+  flex: none;
   display: grid;
-  gap: 2px;
-  align-content: start;
-  padding: 16px;
-  border-radius: 20px;
-  background: var(--tile);
-  color: var(--ink);
-}
-.mini-card svg {
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
   color: var(--word);
-  margin-bottom: 6px;
+  background: var(--pill);
 }
-.mini-card small {
+.pulse-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.pulse-text small {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.pulse-text strong {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.pulse-last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pulse-who {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  font-family: var(--font-brand);
+  font-style: italic;
+  color: #fff;
+  background: radial-gradient(circle at 30% 25%, var(--avatar-b1), var(--avatar-b2));
+}
+.pulse-chip {
+  flex: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--word);
+  background: var(--pill);
+}
+.pulse-time {
+  flex: none;
   color: var(--muted);
   font-size: 14px;
 }
-.mini-card strong {
-  font-weight: 650;
-  font-size: 17px;
-  line-height: 1.3;
-}
-@media (max-width: 340px) {
-  .duo {
-    grid-template-columns: 1fr;
-  }
+.pulse-badge {
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+  color: var(--love-ink);
+  background: linear-gradient(135deg, var(--love-a), var(--love-b));
 }
 
+/* Главное действие */
 .love-btn {
+  position: relative;
+  overflow: hidden;
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 8px;
-  min-height: 56px;
-  border-radius: 20px;
-  background: var(--love);
-  color: var(--ink);
+  min-height: 58px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--love-a), var(--love-b));
+  color: var(--love-ink);
   font-weight: 650;
   font-size: 17px;
+  box-shadow: 0 12px 26px color-mix(in srgb, var(--love-b) 35%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   transition: transform 0.15s var(--spring);
+}
+.love-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -40%;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: love-sheen 7s ease-in-out infinite;
+}
+:root[data-live='off'] .love-btn::after {
+  animation: none;
+  opacity: 0;
+}
+@keyframes love-sheen {
+  0%,
+  70% {
+    left: -40%;
+  }
+  100% {
+    left: 120%;
+  }
 }
 .love-btn:active {
   transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sky-blob,
+  .hero-heart-beat,
+  .love-btn::after {
+    animation: none;
+  }
 }
 
 /* ——— Нижнее меню ——— */
@@ -201,7 +573,7 @@
   position: absolute;
   inset: 0;
   border-radius: 22px;
-  background: var(--surface);
+  background: var(--pill);
 }
 .nav-capsule .tab.on {
   font-weight: 650;
@@ -245,24 +617,17 @@
   right: 2px;
 }
 
-/* «Стекло» как дополнительная опция */
+/* Жидкое стекло в нижнем меню */
 .tabbar.glass {
-  background: var(--glass);
-  backdrop-filter: blur(22px) saturate(1.6);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  box-shadow: var(--shadow), inset 0 0 0 1px var(--glass-edge);
+  background: var(--pane);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: var(--pane-shadow);
 }
-.home-shell.glass {
-  background:
-    radial-gradient(60% 40% at 20% 15%, color-mix(in srgb, var(--tint) 70%, transparent), transparent),
-    radial-gradient(50% 40% at 90% 70%, color-mix(in srgb, var(--heart) 45%, transparent), transparent),
-    var(--coat);
+.tabbar.glass .tab-pill {
+  background: var(--pill);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
-.home-shell.glass .hero,
-.home-shell.glass .mini-card,
-.home-shell.glass .love-btn {
-  background: var(--glass);
-  backdrop-filter: blur(20px) saturate(1.5);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
-  box-shadow: inset 0 0 0 1px var(--glass-edge);
+:root[data-theme='dark'] .tabbar.glass .tab-pill {
+  box-shadow: inset 0 1px 0 rgba(255, 230, 242, 0.14);
 }

@@ -1,5 +1,5 @@
 import { AnimatePresence } from 'motion/react'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ChatView } from '../chat/ChatView'
 import { useChat } from '../data/chat'
 import { HomeScreen, TabBar, type TabId } from '../screens/Home'
@@ -39,6 +39,13 @@ export function App() {
   const [landed, setLanded] = useState(false)
   const prefs = usePrefs()
   const chat = useChat()
+  const lastMessage = useMemo(() => {
+    const m = chat.messages.filter((x) => !x.hidden && !x.deleted).at(-1)
+    if (!m) return null
+    const label: Record<string, string> = { voice: 'Голосовое', photo: 'Фото', circle: 'Видеокружок', file: 'Файл', gesture: 'Знак внимания' }
+    const time = new Date(m.createdAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+    return { text: m.kind === 'text' ? m.text : (label[m.kind] ?? m.text), time, mine: m.author === chat.me.id }
+  }, [chat.messages, chat.me.id])
   const unread = chat.messages.filter((m) => m.author !== chat.me.id && !m.readBy.includes(chat.me.id) && !m.hidden).length
 
   const finishGift = useCallback(() => {
@@ -89,7 +96,21 @@ export function App() {
           ) : (
             <>
               <div className="app-page">
-                {tab === 'home' && <HomeScreen withNav={false} glass={prefs.glass} onSettings={() => setSettings(true)} onLove={() => setTab('love')} />}
+                {tab === 'home' && (
+                  <HomeScreen
+                    withNav={false}
+                    glass={prefs.glass}
+                    live={prefs.live}
+                    meName={chat.me.name}
+                    partnerName={chat.partner.name}
+                    last={lastMessage}
+                    unread={unread}
+                    onSettings={() => setSettings(true)}
+                    onLove={() => setTab('love')}
+                    onChat={() => setTab('chat')}
+                    onPlans={() => setTab('plans')}
+                  />
+                )}
                 {tab === 'love' && <LoveSection />}
                 {tab === 'memory' && <MemorySection onOpenGift={() => setStage('gift')} />}
                 {tab === 'plans' && <PlansSection />}

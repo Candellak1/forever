@@ -108,7 +108,7 @@ export function PlansSection() {
 }
 
 const themes: { id: ThemePref; label: string }[] = [
-  { id: 'system', label: 'Как в системе' },
+  { id: 'system', label: 'Авто' },
   { id: 'light', label: 'Rose Milk' },
   { id: 'dark', label: 'Midnight Rose' },
 ]
@@ -146,9 +146,16 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         <label className="toggle-row">
           <span>
             <b>Стекло</b>
-            <small>Полупрозрачные панели с размытием</small>
+            <small>Полупрозрачные панели с размытием и бликом</small>
           </span>
           <input type="checkbox" checked={prefs.glass} onChange={(e) => setPrefs({ glass: e.target.checked })} />
+        </label>
+        <label className="toggle-row">
+          <span>
+            <b>Живой фон</b>
+            <small>Небо по времени суток, снег, лепестки, светлячки или листья по сезону</small>
+          </span>
+          <input type="checkbox" checked={prefs.live} onChange={(e) => setPrefs({ live: e.target.checked })} />
         </label>
         {mode === 'server' && <PushSettings />}
       </motion.section>

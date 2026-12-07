@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { demoNames } from './names'
 import { pendingMessages, removePending, storePending, type Outgoing, type PendingMessage } from './outbox'
 
 // Хранилище переписки. Два режима:
@@ -92,8 +93,8 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toStr
 
 let state: State = {
   mode: key ? 'server' : 'demo',
-  me: { id: 'a', name: 'Алекс' },
-  partner: { id: 'b', name: 'Мира' },
+  me: { id: 'a', name: demoNames.me },
+  partner: { id: 'b', name: demoNames.partner },
   messages: [],
   partnerTyping: false,
   partnerOnline: false,
