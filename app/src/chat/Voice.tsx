@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { signalRecording, useChat, type ChatMsg } from '../data/chat'
+import { markHeard, signalRecording, useChat, type ChatMsg } from '../data/chat'
+import { currentPrefs } from '../app/prefs'
 import { markSeen, useSeen } from '../data/seen'
 import { Icon } from '../ui/Icons'
 import { useAttachment } from './useAttachment'
@@ -368,5 +369,8 @@ export function VoiceBubble({ m }: { m: ChatMsg }) {
   const meId = useChat().me.id
   const heard = useSeen(m.id)
   if (failed) return <button type="button" className="attachment-inline" onClick={retry}>Голосовое недоступно · Повторить</button>
-  return <Player src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave} unheard={!heard && m.author !== meId && Boolean(m.mediaId)} onPlay={() => markSeen(m.id)} />
+  return <Player src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave} unheard={!heard && m.author !== meId && Boolean(m.mediaId)} onPlay={() => {
+    markSeen(m.id)
+    if (currentPrefs().heard) markHeard(m.id)
+  }} />
 }

@@ -731,3 +731,18 @@
 .love-shortcut {
   color: var(--accent);
 }
+.live .voice {
+  min-width: 0;
+  width: min(250px, 62vw);
+}
+.live .voice .wave {
+  min-width: 0;
+  overflow: hidden;
+  gap: 1.5px;
+}
+.live .voice .wave i {
+  min-width: 1.5px;
+}
+.live .voice-side {
+  flex: none;
+}

@@ -71,6 +71,22 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
       </span>
     )
   if (m.status === 'error') return null
+  // Голосовое: сердечко — когда собеседник его прослушал, до этого галочки.
+  if (m.kind === 'voice') {
+    if (m.heardBy?.includes(partnerId))
+      return (
+        <span className="st read heard" aria-label="Прослушано">
+          <svg viewBox="0 0 60 60" width="14" height="14" aria-hidden>
+            <path d="M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z" fill="currentColor" />
+          </svg>
+        </span>
+      )
+    return (
+      <span className="st" aria-label={m.readBy.includes(partnerId) ? 'Прочитано, ещё не прослушано' : 'Отправлено'}>
+        <Icon name={m.readBy.includes(partnerId) ? 'checks' : 'check'} size={14} />
+      </span>
+    )
+  }
   if (m.readBy.includes(partnerId))
     return (
       <span className="st read" aria-label="Прочитано">
@@ -602,9 +618,9 @@ export function ChatView({ onBack, onSaveToMemory, onLove }: { onBack: () => voi
         )}
       </AnimatePresence>
       {circle && (
-        <CircleComposer quick={circle === 'quick'} control={quickCircle} onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
+        <CircleComposer quick={circle === 'quick'} control={quickCircle} onClose={() => setCircle(false)} onSend={(blob, duration, shape, frame) => {
           nearBottom.current = true
-          sendMessage({ kind: 'circle', blob, duration, shape, replyTo: replyTo?.id })
+          sendMessage({ kind: 'circle', blob, duration, shape, frame, replyTo: replyTo?.id })
           setReplyTo(null)
           setCircle(false)
         }} />

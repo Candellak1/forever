@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { signalRecording, useChat, type ChatMsg } from '../data/chat'
 import { circleShapes, shapeNames, type CircleShape } from '../screens/data'
 import { Icon } from '../ui/Icons'
-import { ShapeBadge, ShapeHalo, ShapeProgress, VideoFrame } from '../ui/ShapedVideo'
+import { circleFrames, frameNames, ShapeBadge, ShapeFrame, ShapeHalo, ShapeProgress, VideoFrame, type CircleFrame } from '../ui/ShapedVideo'
 import { markSeen, useSeen } from '../data/seen'
 import { AttachmentDialog } from './Attachment'
 import { useAttachment, useObjectUrl } from './useAttachment'
@@ -19,11 +19,12 @@ export type QuickCircle = { send: () => void; cancel: () => void; lock: () => vo
 
 export function CircleComposer({ onClose, onSend, quick = false, control }: {
   onClose: () => void
-  onSend: (blob: Blob, duration: number, shape: CircleShape) => void
+  onSend: (blob: Blob, duration: number, shape: CircleShape, frame?: CircleFrame) => void
   quick?: boolean
   control?: MutableRefObject<QuickCircle | null>
 }) {
   const [shape, setShape] = useState<CircleShape>('circle')
+  const [frame, setFrame] = useState<CircleFrame | null>(null)
   const [facing, setFacing] = useState<'user' | 'environment'>('user')
   const [switching, setSwitching] = useState(false)
   const release = useRef<(() => void) | null>(null)
@@ -255,7 +256,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
         }
         const blob = new Blob(parts, { type })
         const duration = Math.min(maxSeconds, ((pauseAt.current || performance.now()) - elapsedFrom.current) / 1000)
-        if (sendNow.current) return onSend(blob, duration, shape)
+        if (sendNow.current) return onSend(blob, duration, shape, frame ?? undefined)
         setResult(blob)
         setSeconds(duration)
         setPhase('review')
@@ -295,6 +296,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
         {cameraActive ? (
           <VideoFrame shape={shape}><video data-mirrored={mirrored || undefined} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
         ) : <CirclePlayer shape={shape} src={review} label="Предпросмотр записи" />}
+        {frame && <ShapeFrame shape={shape} frame={frame} />}
         {phase === 'recording' &&
           <ShapeProgress shape={shape} read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
       </div>
@@ -311,6 +313,17 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
               </button>
             ))}
           </div>
+          {!quick && (
+            <div className="camera-frames" role="group" aria-label="Рамка видеокружка">
+              <button type="button" aria-pressed={frame === null} onClick={() => setFrame(null)}>Без рамки</button>
+              {circleFrames.map((item) => (
+                <button type="button" key={item} aria-pressed={frame === item} onClick={() => setFrame(item)}>
+                  <span aria-hidden>{item === 'hearts' ? '💗' : item === 'petals' ? '🌸' : '✨'}</span>
+                  {frameNames[item]}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="attachment-actions">
             {error ? <button type="button" className="attachment-secondary" onClick={restart}>Повторить</button> :
               tools}
@@ -334,7 +347,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       {phase === 'review' && (
         <div className="attachment-actions">
           <button type="button" className="attachment-secondary" onClick={restart}>Перезаписать</button>
-          <button type="button" className="pill-btn" disabled={!review} onClick={() => result && onSend(result, seconds, shape)}>Отправить кружок</button>
+          <button type="button" className="pill-btn" disabled={!review} onClick={() => result && onSend(result, seconds, shape, frame ?? undefined)}>Отправить кружок</button>
         </div>
       )}
     </AttachmentDialog>
@@ -416,6 +429,7 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
             onPause={() => setPaused(true)} onPlay={() => setPaused(false)} onEnded={close}
             onError={() => { setHeader(null); setBroken(true) }} />}
         </VideoFrame>
+        {m.frame && Object.hasOwn(frameNames, m.frame) && <ShapeFrame shape={shape} frame={m.frame as CircleFrame} />}
         {active && <ShapeProgress shape={shape} read={() => duration ? (ref.current?.currentTime ?? 0) / duration : 0} />}
         {!active && unseen && <ShapeHalo shape={shape} />}
         {active && paused && <span className="circle-play"><Icon name="play" /></span>}

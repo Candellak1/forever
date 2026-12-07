@@ -164,6 +164,13 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </span>
           <input type="checkbox" checked={prefs.effects} onChange={(e) => setPrefs({ effects: e.target.checked })} />
         </label>
+        <label className="toggle-row">
+          <span>
+            <b>Сообщать о прослушивании</b>
+            <small>Когда ты включаешь голосовое, у отправителя появляется ♥ вместо галочек</small>
+          </span>
+          <input type="checkbox" checked={prefs.heard} onChange={(e) => setPrefs({ heard: e.target.checked })} />
+        </label>
         {mode === 'server' && <PushSettings />}
       </motion.section>
     </motion.div>

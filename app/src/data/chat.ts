@@ -24,6 +24,10 @@ export type ChatMsg = {
   // Форма волны голосового: по символу 0–9a–v на столбик, громкость 0..31.
   wave?: string
   shape?: string
+  // Рамка кружка: hearts | petals | stars.
+  frame?: string
+  // Кто прослушал голосовое (только получатель).
+  heardBy?: string[]
   gesture?: string
   replyTo?: string
   createdAt: number
@@ -309,6 +313,7 @@ function pendingMessage(item: PendingMessage, status: SendStatus, error?: string
     duration: item.duration,
     wave: item.wave,
     shape: item.shape,
+    frame: item.frame,
     gesture: item.gesture,
     localUrl: existing?.localUrl ?? (item.blob ? URL.createObjectURL(item.blob) : undefined),
     createdAt: item.createdAt,
@@ -401,7 +406,7 @@ async function deliver(item: PendingMessage) {
     })).mediaId
     const { message } = await api<{ message: ChatMsg }>('/api/messages', {
       method: 'POST',
-      body: JSON.stringify({ opId, kind, text: item.text, replyTo: item.replyTo, mediaId, duration: item.duration, wave: item.wave, shape: item.shape, gesture: item.gesture }),
+      body: JSON.stringify({ opId, kind, text: item.text, replyTo: item.replyTo, mediaId, duration: item.duration, wave: item.wave, shape: item.shape, frame: item.frame, gesture: item.gesture }),
     })
     acceptMessage(fromServer(message))
     sendBackoff = 1000
@@ -501,6 +506,14 @@ export const toggleReaction = (id: string, emoji: string) =>
       return { ...m, reactions }
     },
   )
+
+// Сообщить отправителю, что голосовое прослушано. В демо собеседник «слышит» сразу.
+export function markHeard(id: string) {
+  const m = state.messages.find((x) => x.id === id)
+  if (!m || m.kind !== 'voice' || m.author === state.me.id || m.heardBy?.includes(state.me.id)) return
+  upsert({ ...m, heardBy: [...(m.heardBy ?? []), state.me.id] })
+  if (state.mode === 'server') void api(`/api/messages/${id}/heard`, { method: 'POST', body: '{}' }).catch(() => undefined)
+}
 
 export const togglePin = (id: string) =>
   act(
@@ -627,6 +640,11 @@ function persistDemo() {
 const demoReplies = ['Улыбаюсь ♡', 'Скучаю по тебе', 'Ты моё солнышко ☀️', 'Обнимаю крепко-крепко', 'Это так мило 🥹', 'Люблю тебя']
 let demoTurn = 0
 function demoReply(after: ChatMsg) {
+  if (after.kind === 'voice')
+    window.setTimeout(() => {
+      const mine = state.messages.find((m) => m.opId === after.opId)
+      if (mine) upsert({ ...mine, heardBy: ['b'] })
+    }, 4000)
   window.setTimeout(() => {
     const mine = state.messages.find((m) => m.id === after.opId)
     if (mine) upsert({ ...mine, readBy: ['a', 'b'] })

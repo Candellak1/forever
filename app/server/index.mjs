@@ -263,6 +263,7 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
     duration: Number.isFinite(body.duration) ? Math.min(Math.max(0, body.duration), 600) : undefined,
     wave: kind === 'voice' && typeof body.wave === 'string' && /^[0-9a-v]{1,64}$/.test(body.wave) ? body.wave : undefined,
     shape: typeof body.shape === 'string' ? body.shape.slice(0, 16) : undefined,
+    frame: kind === 'circle' && ['hearts', 'petals', 'stars'].includes(body.frame) ? body.frame : undefined,
     gesture: typeof body.gesture === 'string' ? body.gesture.slice(0, 32) : undefined,
     replyTo,
     createdAt: Date.now(),
@@ -328,6 +329,20 @@ route('POST', /^\/api\/messages\/([\w-]+)\/react$/, async (req, res, me, url, [i
   touch(m)
   await save()
   broadcast('update', m)
+  send(res, 200, { message: view(m, me) })
+})
+
+// «Прослушано»: получатель включил голосовое. Отправитель видит сердечко вместо галочек.
+route('POST', /^\/api\/messages\/([\w-]+)\/heard$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m) return
+  if (m.kind !== 'voice' || m.author === me.id) return send(res, 400, { error: 'Отметить можно только чужое голосовое' })
+  if (!m.heardBy?.includes(me.id)) {
+    m.heardBy = [...(m.heardBy ?? []), me.id]
+    touch(m)
+    await save()
+    broadcast('update', m)
+  }
   send(res, 200, { message: view(m, me) })
 })
 
