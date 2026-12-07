@@ -93,7 +93,7 @@ export function HomeScreen({
         <section className="hero" aria-label="Наш маленький мир">
           <div className="pair">
             <Avatar name={me.name} tone="var(--avatar-a)" />
-            <span className="hero-heart">
+            <span className="hero-heart" data-home-heart>
               <SolidHeart size={46} />
             </span>
             <Avatar name={partner.name} tone="var(--avatar-b)" />

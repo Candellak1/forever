@@ -10,15 +10,18 @@ const shot = async (name, wait = 900) => {
   await page.screenshot({ path: `${out}/${theme}-${name}.png` })
 }
 await page.goto(`${base}/?first=1`)
-await shot('01-gift')
-await page.getByText('Открыть свой подарок').click()
-await shot('02-gift-opening', 500)
-await shot('03-letter', 1800)
-await page.getByText('Дальше').click()
-await shot('04-welcome', 1600)
-await page.getByText('Войти в наш дом').click()
-await shot('05-splash', 1500)
-await shot('06-home', 1600)
+await shot('01-gift', 1200)
+for (let i = 0; i < 3; i++) {
+  await page.locator('.box-stage').click()
+  await page.waitForTimeout(650)
+}
+await shot('02-gift-open', 200)
+await shot('03-envelope', 1800)
+await page.locator('.envelope-btn').click()
+await shot('04-letter', 6000)
+await page.getByText('В наш дом').click()
+await shot('05-splash', 2600)
+await shot('06-home', 3600)
 for (const [i, t] of [['07', 'Любовь'], ['08', 'Память'], ['09', 'Планы']]) {
   await page.getByRole('navigation').getByText(t).click()
   await shot(`${i}-${t}`, 600)
