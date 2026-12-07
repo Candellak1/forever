@@ -25,6 +25,7 @@ import '../screens/chat.css'
 import './live.css'
 import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
 import { ChatProfile } from './Profile'
+import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
 import { Sky } from '../app/Sky'
 import { usePrefs } from '../app/prefs'
@@ -106,7 +107,9 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [items, setItems] = useState<Item[]>([])
   const [busy, setBusy] = useState(false)
   const [panel, setPanel] = useState<'emoji' | 'media' | null>(null)
-  const [circle, setCircle] = useState(false)
+  const [circle, setCircle] = useState<false | 'studio' | 'quick'>(false)
+  const quickCircle = useRef<QuickCircle | null>(null)
+  const circleHold = useRef<{ x: number; y: number; timer: number; on: boolean; locked: boolean } | null>(null)
   const [profile, setProfile] = useState(false)
   const prefs = usePrefs()
   // Свежие сообщения (появившиеся после открытия чата) появляются с анимацией и могут запустить эффект.
@@ -436,7 +439,64 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                 </motion.button>
               ) : (
                 <motion.div key="media" className="media-btns" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
-                  <button className="icon-btn" aria-label="Видеокружок" disabled={Boolean(editing)} onClick={() => { setPanel(null); setCircle(true) }}>
+                  <button
+                    className="icon-btn"
+                    aria-label="Видеокружок"
+                    disabled={Boolean(editing)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return
+                      e.preventDefault()
+                      // Экран кружка открывается модальным окном, поэтому за пальцем следим на уровне окна.
+                      const hold = { x: e.clientX, y: e.clientY, on: false, locked: false, timer: 0 }
+                      const end = () => {
+                        window.removeEventListener('pointermove', move)
+                        window.removeEventListener('pointerup', up)
+                        window.removeEventListener('pointercancel', cancel)
+                        window.clearTimeout(hold.timer)
+                        circleHold.current = null
+                      }
+                      const move = (ev: PointerEvent) => {
+                        if (!hold.on || hold.locked) return
+                        if (hold.x - ev.clientX > 80) {
+                          end()
+                          quickCircle.current?.cancel()
+                        } else if (hold.y - ev.clientY > 70) {
+                          hold.locked = true
+                          quickCircle.current?.lock()
+                        }
+                      }
+                      const up = () => {
+                        end()
+                        if (!hold.on) {
+                          setPanel(null)
+                          setCircle('studio')
+                        } else if (!hold.locked) quickCircle.current?.send()
+                      }
+                      const cancel = () => {
+                        end()
+                        if (hold.on && !hold.locked) quickCircle.current?.cancel()
+                      }
+                      window.addEventListener('pointermove', move)
+                      window.addEventListener('pointerup', up)
+                      window.addEventListener('pointercancel', cancel)
+                      // Зажатие — сразу круглый кружок с фронтальной камеры.
+                      hold.timer = window.setTimeout(() => {
+                        hold.on = true
+                        navigator.vibrate?.(15)
+                        setPanel(null)
+                        setCircle('quick')
+                      }, 300)
+                      circleHold.current = hold
+                    }}
+                    onClick={(e) => {
+                      // Клавиатура: Enter/пробел открывают обычный экран кружка.
+                      if (e.detail === 0) {
+                        setPanel(null)
+                        setCircle('studio')
+                      }
+                    }}
+                  >
                     <Icon name="camera" />
                   </button>
                   <VoiceButton onStart={() => setPanel(null)} onError={flash} onSend={(blob, duration, wave) => {
@@ -481,7 +541,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
         )}
       </AnimatePresence>
       {circle && (
-        <CircleComposer onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
+        <CircleComposer quick={circle === 'quick'} control={quickCircle} onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
           nearBottom.current = true
           sendMessage({ kind: 'circle', blob, duration, shape, replyTo: replyTo?.id })
           setReplyTo(null)

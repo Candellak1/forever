@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { circleStream } from './circleStream'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { signalRecording, useChat, type ChatMsg } from '../data/chat'
 import { circleShapes, shapeNames, type CircleShape } from '../screens/data'
 import { Icon } from '../ui/Icons'
@@ -14,9 +14,14 @@ const maxBytes = 25 * 1024 * 1024
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 const stopTracks = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop())
 
-export function CircleComposer({ onClose, onSend }: {
+// Управление быстрым кружком с кнопки камеры: отпустил — отправить, влево — отмена, вверх — закрепить.
+export type QuickCircle = { send: () => void; cancel: () => void; lock: () => void }
+
+export function CircleComposer({ onClose, onSend, quick = false, control }: {
   onClose: () => void
   onSend: (blob: Blob, duration: number, shape: CircleShape) => void
+  quick?: boolean
+  control?: MutableRefObject<QuickCircle | null>
 }) {
   const [shape, setShape] = useState<CircleShape>('circle')
   const [facing, setFacing] = useState<'user' | 'environment'>('user')
@@ -89,6 +94,25 @@ export function CircleComposer({ onClose, onSend }: {
     const active = recorder.current
     if (active && active.state !== 'inactive') active.stop()
   }
+
+  // Быстрый кружок: круглая форма, фронтальная камера, запись начинается сама, как только камера готова.
+  const [quickLocked, setQuickLocked] = useState(false)
+  const quickHeld = quick && !quickLocked
+  useEffect(() => {
+    if (!control) return
+    control.current = {
+      send: () => {
+        if (!recorder.current) return onClose()
+        sendNow.current = true
+        stop()
+      },
+      cancel: onClose,
+      lock: () => setQuickLocked(true),
+    }
+    return () => {
+      control.current = null
+    }
+  })
 
   useEffect(() => {
     if (phase !== 'recording') return
@@ -185,6 +209,12 @@ export function CircleComposer({ onClose, onSend }: {
     </button>
   </div>
 
+  useEffect(() => {
+    if (quick && stream && phase === 'camera' && !error && !switching) begin()
+    // begin читает актуальные значения из замыкания этого рендера
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [quick, stream, phase, error, switching])
+
   function begin() {
     if (!stream || !previewRef.current || switching || recorder.current || error) return
     pauseAt.current = 0
@@ -253,7 +283,14 @@ export function CircleComposer({ onClose, onSend }: {
   }
 
   return (
-    <AttachmentDialog title="Видеокружок" onClose={onClose}>
+    <AttachmentDialog title={quick ? 'Кружок' : 'Видеокружок'} onClose={onClose}>
+      {quickHeld && phase === 'recording' && (
+        <div className="quick-hint" aria-hidden>
+          <span><b>‹</b> Отмена</span>
+          <span>Отпусти — отправить</span>
+          <span><b>↑</b> Закрепить</span>
+        </div>
+      )}
       <div className={torch && facing === 'user' ? 'camera-stage screen-light' : 'camera-stage'}>
         {cameraActive ? (
           <VideoFrame shape={shape}><video data-mirrored={mirrored || undefined} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
