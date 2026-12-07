@@ -341,7 +341,127 @@ function OpenWhen({ play }: SceneProps) {
   )
 }
 
+function Hands({ play }: SceneProps) {
+  const from = useFrom(play)
+  const skinA = '#F2C4A8'
+  const skinB = '#E6AE90'
+  return (
+    <Frame>
+      {/* рука слева — рукав и кисть */}
+      <motion.g initial={from({ x: -30, y: 30 })} animate={{ x: 0, y: 0 }} transition={t(0.1, 0.8)}>
+        <path d="M30 186L82 126" stroke={C.rose} strokeWidth="30" strokeLinecap="round" />
+        <path d="M74 136L94 114" stroke={skinA} strokeWidth="26" strokeLinecap="round" />
+      </motion.g>
+      {/* рука справа */}
+      <motion.g initial={from({ x: 30, y: 30 })} animate={{ x: 0, y: 0 }} transition={t(0.1, 0.8)}>
+        <path d="M170 186L118 126" stroke={C.lilac} strokeWidth="30" strokeLinecap="round" />
+        <path d="M126 136L106 114" stroke={skinB} strokeWidth="26" strokeLinecap="round" />
+      </motion.g>
+      {/* сцепленные пальцы */}
+      <motion.g initial={from({ scale: 0.6, opacity: 0 })} animate={{ scale: 1, opacity: 1 }} transition={t(0.7, 0.4)} style={{ originX: '100px', originY: '104px' }}>
+        <ellipse cx="100" cy="104" rx="24" ry="19" fill={skinA} />
+        {[0, 1, 2, 3].map((i) => (
+          <rect key={i} x={84 + i * 9} y="86" width="8" height="24" rx="4" fill={i % 2 ? skinA : skinB} />
+        ))}
+        <path d="M80 112Q100 126 120 112" stroke={skinB} strokeWidth="6" strokeLinecap="round" fill="none" />
+      </motion.g>
+      <g transform="translate(100 52)">
+        <motion.path d={HEART} fill={C.deep} initial={from({ scale: 0 })} animate={from.k({ scale: [0, 1.4, 1.15] }, { scale: 1.15 })} transition={t(1, 0.5)} style={{ transformBox: 'fill-box', originX: 0.5, originY: 0.5 }} />
+      </g>
+    </Frame>
+  )
+}
+
+function Blanket({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <circle cx="100" cy="88" r="34" fill="#F6D2BE" />
+      <path d="M78 88q5 4 10 0M112 88q5 4 10 0" stroke={C.ink} strokeWidth="2.6" strokeLinecap="round" fill="none" />
+      <circle cx="80" cy="98" r="5" fill={C.rose} opacity=".5" />
+      <circle cx="120" cy="98" r="5" fill={C.rose} opacity=".5" />
+      <path d="M95 101q5 4 10 0" stroke={C.ink} strokeWidth="2.2" strokeLinecap="round" fill="none" />
+      <motion.g initial={from({ y: -70, opacity: 0 })} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 120, damping: 14, delay: 0.25 }}>
+        <path d="M46 176C44 140 58 112 80 110Q100 120 120 110C142 112 156 140 154 176Z" fill={C.rose} />
+        <path d="M80 110Q100 124 120 110L116 122Q100 132 84 122Z" fill={C.roseLight} />
+        {[
+          [72, 150],
+          [100, 140],
+          [128, 152],
+          [86, 166],
+          [116, 168],
+        ].map(([x, y], i) => (
+          <g key={i} transform={`translate(${x} ${y}) scale(.45)`}>
+            <path d={HEART} fill={C.blush} />
+          </g>
+        ))}
+      </motion.g>
+      {[0, 1].map((i) => (
+        <motion.path key={i} d={`M${142 + i * 12} ${70 - i * 6}q-6-8 0-14q6-8 0-14`} stroke={C.pink} strokeWidth="3" strokeLinecap="round" fill="none" initial={from({ opacity: 0, y: 8 })} animate={{ opacity: 1, y: 0 }} transition={t(0.9 + i * 0.2, 0.5)} />
+      ))}
+    </Frame>
+  )
+}
+
+function Cheer({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <motion.g initial={from({ y: 0 })} animate={from.k({ y: [0, -16, 0, -8, 0] }, { y: 0 })} transition={{ duration: 1, delay: 0.2 }}>
+        <g transform="translate(100 118) scale(4.4)">
+          <path d={HEART} fill={C.deep} />
+        </g>
+        <circle cx="88" cy="100" r="3.4" fill="#fff" />
+        <circle cx="112" cy="100" r="3.4" fill="#fff" />
+        <path d="M92 112q8 7 16 0" stroke="#fff" strokeWidth="2.8" strokeLinecap="round" fill="none" />
+        <motion.g initial={from({ rotate: 40 })} animate={{ rotate: 0 }} transition={{ type: 'spring', stiffness: 200, damping: 10, delay: 0.5 }} style={{ originX: '150px', originY: '112px' }}>
+          <path d="M148 112Q164 110 166 92" stroke={C.deep} strokeWidth="9" strokeLinecap="round" fill="none" />
+          <circle cx="166" cy="84" r="10" fill={C.rose} />
+        </motion.g>
+      </motion.g>
+      {[
+        [50, 66, 0.9],
+        [150, 50, 1.05],
+      ].map(([x, y, d], i) => (
+        <g key={i} transform={`translate(${x} ${y})`}>
+          <motion.path d="M0-10L3-3 10 0 3 3 0 10-3 3-10 0-3-3Z" fill={C.gold} initial={from({ scale: 0 })} animate={{ scale: 1 }} transition={t(d, 0.35)} style={{ transformBox: 'fill-box', originX: 0.5, originY: 0.5 }} />
+        </g>
+      ))}
+    </Frame>
+  )
+}
+
+function Proud({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <motion.g initial={from({ y: -90, rotate: 0 })} animate={from.k({ y: 0, rotate: [0, -10, 7, -3, 0] }, { y: 0, rotate: 0 })} transition={{ y: { type: 'spring', stiffness: 120, damping: 12 }, rotate: { duration: 1.4, delay: 0.4 } }} style={{ originX: '100px', originY: '20px' }}>
+        <path d="M72 20L100 92 128 20H112L100 58 88 20Z" fill={C.rose} />
+        <path d="M88 20L100 58 112 20Z" fill={C.roseLight} />
+        <circle cx="100" cy="122" r="38" fill="#F6C95C" />
+        <circle cx="100" cy="122" r="29" fill="#FFDD85" />
+        <g transform="translate(100 124) scale(1.7)">
+          <path d={HEART} fill={C.deep} />
+        </g>
+      </motion.g>
+      {[
+        [50, 110, 0.8],
+        [154, 96, 0.95],
+        [146, 160, 1.1],
+      ].map(([x, y, d], i) => (
+        <g key={i} transform={`translate(${x} ${y})`}>
+          <motion.path d="M0-9L2.5-2.5 9 0 2.5 2.5 0 9-2.5 2.5-9 0-2.5-2.5Z" fill={i === 1 ? C.deep : C.gold} initial={from({ scale: 0 })} animate={{ scale: 1 }} transition={t(d, 0.35)} style={{ transformBox: 'fill-box', originX: 0.5, originY: 0.5 }} />
+        </g>
+      ))}
+    </Frame>
+  )
+}
+
 export const scenes: Record<GestureId, (props: SceneProps) => ReactNode> = {
+  hands: Hands,
+  blanket: Blanket,
+  cheer: Cheer,
+  proud: Proud,
   flame: Flame,
   openwhen: OpenWhen,
   hug: Hug,
