@@ -1,0 +1,57 @@
+import { useSyncExternalStore } from 'react'
+import { gestureById, type GestureId } from './gestures'
+
+function createStore<T>(initial: T) {
+  let value = initial
+  const listeners = new Set<() => void>()
+  return {
+    get: () => value,
+    set: (next: T) => {
+      value = next
+      listeners.forEach((l) => l())
+    },
+    use: () =>
+      useSyncExternalStore(
+        (l) => {
+          listeners.add(l)
+          return () => listeners.delete(l)
+        },
+        () => value,
+      ),
+  }
+}
+
+// ——— Сцена на весь экран ———
+// У отправителя сразу, у получателя — если сообщение пришло, пока приложение открыто.
+// Для «Открой, когда…» показываем только повод: само письмо открывается отдельно.
+export type Show = { key: number; id: GestureId; text: string; from?: string; topic?: string }
+export const showStore = createStore<Show | null>(null)
+export function playGesture(id: string | undefined, text: string, from?: string, topic?: string) {
+  showStore.set({ key: Date.now(), id: gestureById(id).id, text, from, topic })
+}
+export const closeGesture = () => showStore.set(null)
+
+// ——— Письмо «Открой, когда…» для чтения ———
+export type Reading = { id: string; topic: string; text: string; from?: string }
+export const readingStore = createStore<Reading | null>(null)
+
+// ——— Закреплённые знаки (на этом устройстве) ———
+const PINS = 'forever.love.pins'
+function loadPins(): GestureId[] {
+  try {
+    return JSON.parse(localStorage.getItem(PINS) ?? '[]')
+  } catch {
+    return []
+  }
+}
+export const pinsStore = createStore<GestureId[]>(loadPins())
+export function togglePin(id: GestureId) {
+  const pins = pinsStore.get()
+  const next = pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id]
+  pinsStore.set(next)
+  try {
+    localStorage.setItem(PINS, JSON.stringify(next))
+  } catch {
+    /* закрепление останется до перезагрузки */
+  }
+}

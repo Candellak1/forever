@@ -133,7 +133,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [hitIndex, setHitIndex] = useState(0)
   const query = search?.trim().toLowerCase() ?? ''
   const hits = useMemo(
-    () => (query.length >= 2 ? visible.filter((m) => !m.deleted && m.text && (m.kind === 'text' || m.kind === 'gesture') && m.text.toLowerCase().includes(query)).map((m) => m.id) : []),
+    () => (query.length >= 2 ? visible.filter((m) => !m.deleted && m.text && (m.kind === 'text' || (m.kind === 'gesture' && m.gesture !== 'openwhen')) && m.text.toLowerCase().includes(query)).map((m) => m.id) : []),
     [visible, query],
   )
   const hitId = hits.length ? hits[hits.length - 1 - Math.min(hitIndex, hits.length - 1)] : undefined
@@ -828,7 +828,7 @@ function MessageRow(props: {
   else if (m.kind === 'voice') body = <VoiceBubble m={m} />
   else if (m.kind === 'file') body = <FileBubble message={m} />
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} />
-  else if (m.kind === 'gesture') body = <GestureCard gesture={m.gesture} text={m.text} from={mine ? undefined : props.partnerName} />
+  else if (m.kind === 'gesture') body = <GestureCard m={m} from={mine ? undefined : props.partnerName} />
   else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
   else body = <span className="text"><Highlight text={m.text} query={props.query} /></span>
 

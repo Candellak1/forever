@@ -24,6 +24,8 @@ export type ChatMsg = {
   // Форма волны голосового: по символу 0–9a–v на столбик, громкость 0..31.
   wave?: string
   shape?: string
+  // «Открой, когда…»: повод письма, например «грустно».
+  topic?: string
   // Рамка кружка: hearts | petals | stars.
   frame?: string
   // Кто прослушал голосовое (только получатель).
@@ -314,6 +316,7 @@ function pendingMessage(item: PendingMessage, status: SendStatus, error?: string
     wave: item.wave,
     shape: item.shape,
     frame: item.frame,
+    topic: item.topic,
     gesture: item.gesture,
     localUrl: existing?.localUrl ?? (item.blob ? URL.createObjectURL(item.blob) : undefined),
     createdAt: item.createdAt,
@@ -406,7 +409,7 @@ async function deliver(item: PendingMessage) {
     })).mediaId
     const { message } = await api<{ message: ChatMsg }>('/api/messages', {
       method: 'POST',
-      body: JSON.stringify({ opId, kind, text: item.text, replyTo: item.replyTo, mediaId, duration: item.duration, wave: item.wave, shape: item.shape, frame: item.frame, gesture: item.gesture }),
+      body: JSON.stringify({ opId, kind, text: item.text, replyTo: item.replyTo, mediaId, duration: item.duration, wave: item.wave, shape: item.shape, frame: item.frame, topic: item.topic, gesture: item.gesture }),
     })
     acceptMessage(fromServer(message))
     sendBackoff = 1000

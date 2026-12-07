@@ -1,5 +1,5 @@
 // Каталог знаков внимания (DESIGN.md → «Язык любви»): 12 действий в порядке референса.
-export type GestureId = 'hug' | 'kiss' | 'heartbeat' | 'tulip' | 'teddy' | 'night' | 'sun' | 'letter' | 'butterflies' | 'surprise' | 'magic' | 'forever'
+export type GestureId = 'hug' | 'kiss' | 'heartbeat' | 'tulip' | 'teddy' | 'night' | 'sun' | 'letter' | 'butterflies' | 'surprise' | 'magic' | 'forever' | 'flame' | 'openwhen'
 
 export type Gesture = { id: GestureId; title: string; phrase: string; burst: string[] }
 
@@ -18,4 +18,12 @@ export const gestures: Gesture[] = [
   { id: 'forever', title: 'Навсегда', phrase: 'Ты и я. Навсегда', burst: ['♾️', '💗', '✨'] },
 ]
 
-export const gestureById = (id?: string) => gestures.find((g) => g.id === id) ?? gestures[0]
+// Особенное: не в общем каталоге, у каждого своё место в «Любви».
+export const specials: Gesture[] = [
+  { id: 'flame', title: 'Огонёк любви', phrase: 'Наш огонёк горит', burst: ['🔥', '💗', '✨'] },
+  { id: 'openwhen', title: 'Открой, когда…', phrase: '', burst: ['💌', '✨', '💗'] },
+]
+
+export const openWhenTopics = ['грустно', 'скучаешь', 'не спится', 'хочется обнять', 'устала', 'нужна поддержка', 'хочется улыбнуться']
+
+export const gestureById = (id?: string) => [...gestures, ...specials].find((g) => g.id === id) ?? gestures[0]

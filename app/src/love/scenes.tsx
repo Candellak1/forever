@@ -309,7 +309,41 @@ function Forever({ play }: SceneProps) {
   )
 }
 
+function Flame({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <motion.circle cx="100" cy="112" r="62" fill="#FFD36E" opacity=".25" initial={from({ scale: 0.4 })} animate={{ scale: 1 }} transition={t(0.1, 0.9)} style={{ transformBox: 'fill-box', originX: 0.5, originY: 0.5 }} />
+      <motion.g initial={from({ scaleY: 0.2, opacity: 0 })} animate={from.k({ scaleY: [0.2, 1.12, 0.96, 1], opacity: 1 }, { scaleY: 1, opacity: 1 })} transition={{ duration: 1.1, delay: 0.15, ease }} style={{ originX: '100px', originY: '170px' }}>
+        <path d="M100 172C62 172 50 142 60 116C66 100 78 92 80 72C92 84 96 96 96 106C104 92 104 70 98 46C126 62 150 94 146 128C142 156 126 172 100 172Z" fill="#F08A6C" />
+        <path d="M100 172C76 172 68 152 74 134C78 124 86 118 88 106C96 114 100 124 100 132C106 124 108 112 106 98C122 110 132 128 130 144C128 162 116 172 100 172Z" fill="#FFB36B" />
+        <path d={HEART} transform="translate(100 150) scale(1.3)" fill="#FFE7A3" />
+      </motion.g>
+      <path d="M62 178h76" stroke="#B7835F" strokeWidth="9" strokeLinecap="round" />
+    </Frame>
+  )
+}
+
+function OpenWhen({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <motion.g initial={from({ y: 24, opacity: 0 })} animate={{ y: 0, opacity: 1 }} transition={t(0.1, 0.7)}>
+        <rect x="36" y="62" width="128" height="88" rx="10" fill={C.roseLight} />
+        <path d="M36 72L100 116 164 72V140Q164 150 154 150H46Q36 150 36 140Z" fill={C.rose} />
+        <path d="M38 64Q36 62 44 62H156Q164 62 162 66L104 112Q100 115 96 112Z" fill={C.pink} />
+      </motion.g>
+      <motion.g initial={from({ scale: 0 })} animate={from.k({ scale: [0, 1.25, 1] }, { scale: 1 })} transition={t(0.7, 0.45)} style={{ originX: '100px', originY: '112px' }}>
+        <circle cx="100" cy="112" r="15" fill={C.deep} />
+        <path d={HEART} transform="translate(100 112) scale(.75)" fill={C.blush} />
+      </motion.g>
+    </Frame>
+  )
+}
+
 export const scenes: Record<GestureId, (props: SceneProps) => ReactNode> = {
+  flame: Flame,
+  openwhen: OpenWhen,
   hug: Hug,
   kiss: Kiss,
   heartbeat: Heartbeat,

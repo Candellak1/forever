@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import { GestureGrid, LoveSheet } from '../love/Love'
+import { FlameCard, GestureGrid, LoveSheet, OpenWhenCard, OpenWhenSheet } from '../love/Love'
 import type { Gesture } from '../love/gestures'
 import { Wordmark } from '../brand/Brand'
 import { Icon } from '../ui/Icons'
@@ -23,25 +23,16 @@ function PageHead({ title, sub }: { title: string; sub?: string }) {
 
 export function LoveSection({ onSent }: { onSent?: () => void }) {
   const [picked, setPicked] = useState<Gesture | null>(null)
+  const [letters, setLetters] = useState(false)
   return (
     <div className="page">
       <PageHead title="Любовь" sub="Выбери знак внимания. Сначала увидишь, как он выглядит." />
       <GestureGrid onPick={setPicked} />
       <h2 className="section-h">Особенное</h2>
-      <div className="list-cards">
-        {[
-          ['Огонёк любви', 'Зажечь маленький огонёк — он светится у вас обоих'],
-          ['Открой, когда…', 'Письма на разные случаи'],
-          ['Побудь со мной', 'Позвать провести немного времени вместе'],
-          ['Сладких снов', 'Пожелание спокойной ночи'],
-        ].map(([t, d]) => (
-          <article key={t} className="list-card">
-            <b>{t}</b>
-            <span>{d}</span>
-          </article>
-        ))}
-      </div>
+      <FlameCard />
+      <OpenWhenCard onOpen={() => setLetters(true)} />
       <AnimatePresence>{picked && <LoveSheet key="love" start={picked} onClose={() => setPicked(null)} onSent={onSent} />}</AnimatePresence>
+      <AnimatePresence>{letters && <OpenWhenSheet key="letters" onClose={() => setLetters(false)} />}</AnimatePresence>
     </div>
   )
 }

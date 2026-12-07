@@ -265,6 +265,7 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
     shape: typeof body.shape === 'string' ? body.shape.slice(0, 16) : undefined,
     frame: kind === 'circle' && ['hearts', 'petals', 'stars'].includes(body.frame) ? body.frame : undefined,
     gesture: typeof body.gesture === 'string' ? body.gesture.slice(0, 32) : undefined,
+    topic: kind === 'gesture' && typeof body.topic === 'string' ? body.topic.trim().slice(0, 60) || undefined : undefined,
     replyTo,
     createdAt: Date.now(),
     reactions: {},
