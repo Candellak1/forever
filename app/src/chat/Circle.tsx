@@ -1,10 +1,11 @@
 import { createPortal } from 'react-dom'
 import { circleStream } from './circleStream'
 import { useEffect, useRef, useState } from 'react'
-import { signalRecording, type ChatMsg } from '../data/chat'
+import { signalRecording, useChat, type ChatMsg } from '../data/chat'
 import { circleShapes, shapeNames, type CircleShape } from '../screens/data'
 import { Icon } from '../ui/Icons'
-import { ShapeBadge, VideoFrame } from '../ui/ShapedVideo'
+import { ShapeBadge, ShapeHalo, ShapeProgress, VideoFrame } from '../ui/ShapedVideo'
+import { markSeen, useSeen } from '../data/seen'
 import { AttachmentDialog } from './Attachment'
 import { useAttachment, useObjectUrl } from './useAttachment'
 
@@ -12,25 +13,6 @@ const maxSeconds = 60
 const maxBytes = 25 * 1024 * 1024
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 const stopTracks = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop())
-
-function ProgressRing({ read }: { read: () => number }) {
-  const arc = useRef<SVGCircleElement>(null)
-  const reader = useRef(read)
-  useEffect(() => { reader.current = read }, [read])
-  useEffect(() => {
-    let frame = 0
-    const draw = () => {
-      const percent = Math.max(0, Math.min(1, reader.current())) * 100
-      arc.current?.setAttribute('stroke-dasharray', `${percent} 100`)
-      frame = requestAnimationFrame(draw)
-    }
-    frame = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(frame)
-  }, [])
-  return <svg className="progress-ring" viewBox="0 0 104 104" aria-hidden>
-    <circle ref={arc} cx="52" cy="52" r="49" pathLength="100" strokeDasharray="0 100" />
-  </svg>
-}
 
 export function CircleComposer({ onClose, onSend }: {
   onClose: () => void
@@ -276,8 +258,8 @@ export function CircleComposer({ onClose, onSend }: {
         {cameraActive ? (
           <VideoFrame shape={shape}><video data-mirrored={mirrored || undefined} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
         ) : <CirclePlayer shape={shape} src={review} label="Предпросмотр записи" />}
-        {phase === 'recording' && shape === 'circle' &&
-          <ProgressRing read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
+        {phase === 'recording' &&
+          <ShapeProgress shape={shape} read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
       </div>
       {notice && <div role="status">{notice}</div>}
       {phase === 'camera' && (
@@ -337,6 +319,8 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
   const duration = m.duration ?? 0
   const remaining = Math.max(0, duration - elapsed)
   const progress = duration ? Math.min(1, elapsed / duration) : 0
+  const meId = useChat().me.id
+  const unseen = !useSeen(m.id) && m.author !== meId && Boolean(m.mediaId)
 
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: '120px' })
@@ -373,6 +357,7 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     const video = ref.current
     if (!video || selecting) return
     if (!active) {
+      markSeen(m.id)
       window.dispatchEvent(new Event('forever-circle'))
       setHeader(video.closest('.chat-shell')?.querySelector('.chat-head') ?? null)
       video.loop = false
@@ -394,11 +379,11 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
             onPause={() => setPaused(true)} onPlay={() => setPaused(false)} onEnded={close}
             onError={() => { setHeader(null); setBroken(true) }} />}
         </VideoFrame>
-        {active && shape === 'circle' &&
-          <ProgressRing read={() => duration ? (ref.current?.currentTime ?? 0) / duration : 0} />}
+        {active && <ShapeProgress shape={shape} read={() => duration ? (ref.current?.currentTime ?? 0) / duration : 0} />}
+        {!active && unseen && <ShapeHalo shape={shape} />}
         {active && paused && <span className="circle-play"><Icon name="play" /></span>}
       </button>}
-    <span className="circle-time">{active ? (shape === 'circle' ? clock(Math.ceil(remaining)) : remaining.toFixed(1).replace('.', ',') + ' с') : clock(Math.ceil(duration))}</span>
+    <span className="circle-time">{clock(Math.ceil(active ? remaining : duration))}</span>
     {header && createPortal(<div className="watch-bar" onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
       <button aria-label={paused ? 'Продолжить' : 'Пауза'} onClick={toggle}>{paused ? <Icon name="play" /> : <span className="pause-bars" />}</button>
       <span>{new Date(m.createdAt).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</span>

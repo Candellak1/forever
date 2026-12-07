@@ -53,3 +53,66 @@
   color: var(--ink);
   font-size: 13px;
 }
+
+/* Светящаяся полоса прогресса по контуру формы и ореол непросмотренного кружка */
+.shape-progress,
+.shape-halo,
+.circle-bubble button > svg.shape-progress,
+.circle-bubble button > svg.shape-halo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.shape-progress path,
+.shape-halo path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.shape-progress {
+  filter: drop-shadow(0 0 4px rgba(255, 196, 224, 0.75));
+}
+.shape-progress .glow {
+  stroke: rgba(255, 190, 222, 0.35);
+  stroke-width: 0.03;
+}
+.shape-progress .line {
+  stroke: rgba(255, 242, 248, 0.85);
+  stroke-width: 0.011;
+}
+.shape-halo {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--heart) 80%, transparent));
+}
+.shape-halo path {
+  stroke: var(--heart);
+  stroke-width: 0.014;
+  animation: halo-pulse 2.4s ease-in-out infinite;
+}
+@keyframes halo-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shape-halo path {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+/* Фигурный кружок без подложки пузырька, в том числе в стекле */
+.glass .live .bubble.bubble:is(.in, .out):has(.circle-bubble),
+.live .bubble:has(.circle-bubble) {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
