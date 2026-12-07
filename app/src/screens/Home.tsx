@@ -2,8 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SolidHeart, Wordmark } from '../brand/Brand'
-import { Ambient } from '../app/flow/Ambient'
-import { useTheme } from '../app/prefs'
+import { Sky } from '../app/Sky'
 import { dayTime, greeting } from '../app/season'
 import { AnimatedEmoji } from '../chat/Reactions'
 import { sendTouch, setMood, useChat } from '../data/chat'
@@ -60,20 +59,6 @@ export function TabBar({
         )
       })}
     </nav>
-  )
-}
-
-// Живое небо дома: цвет по времени суток, медленно плывущие пятна света (их размывает стекло)
-// и сезонные частицы. Без «Живого фона» остаётся спокойный статичный градиент.
-function HomeSky({ live }: { live: boolean }) {
-  const theme = useTheme()
-  return (
-    <div className="home-sky" data-time={dayTime()} aria-hidden>
-      <span className="sky-blob b1" />
-      <span className="sky-blob b2" />
-      <span className="sky-blob b3" />
-      {live && <Ambient key={theme} density={0.5} />}
-    </div>
   )
 }
 
@@ -335,7 +320,7 @@ export function HomeScreen({
 
   return (
     <div className={`home-shell ${glass ? 'glass' : ''}`}>
-      <HomeSky live={live} />
+      <Sky live={live} />
       <header className="home-head">
         <Wordmark size={32} />
         <button className="icon-btn home-gear" aria-label="Настройки" onClick={onSettings}>

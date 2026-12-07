@@ -25,6 +25,9 @@ import '../screens/chat.css'
 import './live.css'
 import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
 import { ChatProfile } from './Profile'
+import { EffectLayer, effectFor, type EffectKind } from './Effects'
+import { Sky } from '../app/Sky'
+import { usePrefs } from '../app/prefs'
 import { dayLabel, lastSeenLabel, time } from './time'
 import './picker.css'
 
@@ -105,6 +108,21 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   const [panel, setPanel] = useState<'emoji' | 'media' | null>(null)
   const [circle, setCircle] = useState(false)
   const [profile, setProfile] = useState(false)
+  const prefs = usePrefs()
+  // Свежие сообщения (появившиеся после открытия чата) появляются с анимацией и могут запустить эффект.
+  const [openedAt] = useState(() => Date.now() - 1500)
+  const [effect, setEffect] = useState<{ kind: EffectKind; id: number } | null>(null)
+  const played = useRef(new Set<string>())
+  useEffect(() => {
+    if (!prefs.effects) return
+    for (const m of visible) {
+      const key = m.opId ?? m.id
+      if (m.createdAt < openedAt || m.kind !== 'text' || m.deleted || played.current.has(key)) continue
+      played.current.add(key)
+      const kind = effectFor(m.text)
+      if (kind) setEffect({ kind, id: Date.now() })
+    }
+  }, [visible, openedAt, prefs.effects])
 
   const updateDraft = (value: string) => {
     if (value === draft) return
@@ -217,9 +235,8 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
   let lastDay = ''
   return (
     <div className="chat-shell live">
-      <div className="chat-bg" aria-hidden>
-        <Stars />
-      </div>
+      <Sky live={prefs.live} density={0.35} className="in-chat" />
+      <EffectLayer effect={effect} onDone={() => setEffect(null)} />
 
       <header className="chat-head">
         {selecting ? (
@@ -291,7 +308,14 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
             const next = visible[i + 1]
             const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000 && dayLabel(x.createdAt) === day
             return (
-              <div key={m.opId ?? m.id} id={`m-${m.id}`}>
+              <motion.div
+                key={m.opId ?? m.id}
+                id={`m-${m.id}`}
+                className={m.author === me.id ? 'row-wrap out' : 'row-wrap in'}
+                initial={m.createdAt >= openedAt ? (m.author === me.id ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
+                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              >
                 {showDay && <div className="day-pill">{day}</div>}
                 <MessageRow
                   m={m}
@@ -310,7 +334,7 @@ export function ChatView({ onBack, onSaveToMemory }: { onBack: () => void; onSav
                   onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
                   burst={bursts.filter((b) => b.msgId === m.id)}
                 />
-              </div>
+              </motion.div>
             )
           })}
           {activityText && (
@@ -747,15 +771,3 @@ function BottomSheet({ children, onClose }: { children: ReactNode; onClose: () =
   )
 }
 
-function Stars() {
-  const stars = Array.from({ length: 16 }, (_, i) => ({ x: (i * 37 + 7) % 96, y: (i * 53 + 13) % 96, s: 8 + (i % 4) * 3 }))
-  return (
-    <div className="stars">
-      {stars.map((s, i) => (
-        <span key={i} style={{ left: `${s.x}%`, top: `${s.y}%`, fontSize: s.s }}>
-          ✦
-        </span>
-      ))}
-    </div>
-  )
-}

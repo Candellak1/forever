@@ -137,28 +137,105 @@ export function AttachMenu({ add, busy, onBusy, error }: {
   </div>
 }
 
-const groups = [
-  ['Эмоции', '😀 😃 😄 😁 😆 🥹 😅 😂 🤣 🥲 ☺️ 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😋 😜 🤪 🤗 🤔 🫣 🫠 🥺 😭 😳 😱 😔 😡 😴'],
-  ['Любовь', '❤️ 🩷 🧡 💛 💚 🩵 💙 💜 🤍 🖤 💕 💞 💓 💗 💖 💘 💝 💌 💋 🫶 💍'],
-  ['Жесты', '👋 🤚 ✌️ 🤞 🫰 🤟 👍 👎 👏 🙌 🙏 🤝 💪 🫂 🫶 👐 🫡'],
-  ['Природа', '🐱 🐶 🐻 🦊 🐼 🐰 🦋 🌷 🌹 🌸 🌻 🌿 🍀 🌙 ✨ ☀️ 🌈 ⭐️ ❄️ 🌊 ☁️'],
-]
+type EmojiGroup = { title: string; list: [string, string][] }
+let emojiData: Promise<EmojiGroup[]> | undefined
+const loadEmoji = () => (emojiData ??= import('./emoji-data.json').then((m) => m.default as EmojiGroup[]))
+
+// Значки вкладок по порядку групп из emoji-data.json.
+const tabIcons = ['😊', '👋', '🐻', '🍓', '🏠', '⚽', '💡', '💟', '🏳️']
+const RECENT_KEY = 'forever.recent'
+const starter = '❤️ 🥰 😘 🤗 🥺 😂 🫶 💕 😍 🥹 😭 😳 🙏 🤍 ✨ 🌷'
+
+// Полный набор эмодзи по категориям, недавние и поиск по русским названиям.
+// Рисует системный шрифт телефона: на iPhone — эмодзи Apple, на Android — Google.
 export function EmojiPicker({ insert }: { insert: (value: string) => void }) {
   const [recent, setRecent] = useState(() => {
-    try { return localStorage.getItem('forever.recent') || '' } catch { return '' }
+    try { return localStorage.getItem(RECENT_KEY) || starter } catch { return starter }
   })
+  const [groups, setGroups] = useState<EmojiGroup[] | null>(null)
   const [active, setActive] = useState(0)
-  const sections = [['Недавние', recent || '❤️ 🙏 🫶 🥰 💕 😘 😍 🥹 🥺 😭 😳 😱 🤍 🤗'], ...groups]
+  const [query, setQuery] = useState('')
+  const scroller = useRef<HTMLDivElement>(null)
+  const sections = useRef<(HTMLElement | null)[]>([])
+  const jumping = useRef(0)
+
+  useEffect(() => {
+    let alive = true
+    void loadEmoji().then((g) => alive && setGroups(g)).catch(() => undefined)
+    return () => { alive = false }
+  }, [])
+
+  // Вкладка следует за прокруткой.
+  useEffect(() => {
+    const root = scroller.current
+    if (!root || !groups || query) return
+    const observer = new IntersectionObserver((entries) => {
+      if (performance.now() < jumping.current) return
+      const top = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
+      if (top) setActive(Number((top.target as HTMLElement).dataset.index))
+    }, { root, rootMargin: '0px 0px -75% 0px' })
+    sections.current.forEach((el) => el && observer.observe(el))
+    return () => observer.disconnect()
+  }, [groups, query])
+
+  const pick = (emoji: string) => {
+    insert(emoji)
+    const next = [...new Set([emoji, ...recent.split(' ').filter(Boolean)])].slice(0, 32).join(' ')
+    setRecent(next)
+    try { localStorage.setItem(RECENT_KEY, next) } catch { /* приватный режим */ }
+  }
+  const jump = (i: number) => {
+    setActive(i)
+    setQuery('')
+    jumping.current = performance.now() + 600
+    requestAnimationFrame(() => sections.current[i]?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
+  const all: [string, string][] = [['Недавние', recent], ...(groups ?? []).map((g): [string, string] => [g.title, ''])]
+  const q = query.trim().toLowerCase()
+  const found = q && groups ? groups.flatMap((g) => g.list.filter(([, names]) => names.includes(q))).slice(0, 160) : []
+  const grid = (list: string[]) => (
+    <div className="emoji-grid">
+      {list.map((emoji, i) => <button key={emoji + i} aria-label={emoji} onClick={() => pick(emoji)}>{emoji}</button>)}
+    </div>
+  )
+
   return <div className="picker emoji-picker">
-    <nav>{sections.map(([title, list], i) => <button key={title} aria-label={title} aria-pressed={i === active} onClick={() => setActive(i)}>{i ? list.split(' ')[0] : <Icon name="clock" />}</button>)}
-      <button aria-label="Стереть" onClick={() => insert('')}>⌫</button></nav>
-    <div className="emoji-scroll" key={active}>{sections.slice(active).map(([title, list]) => <section key={title}>
-      <strong>{title}</strong><div>{list.split(' ').map(emoji => <button key={emoji} onClick={() => {
-        insert(emoji)
-        const next = [...new Set([emoji, ...recent.split(' ').filter(Boolean)])].slice(0, 21).join(' ')
-        setRecent(next)
-        try { localStorage.setItem('forever.recent', next) } catch { /* private browsing */ }
-      }}>{emoji}</button>)}</div>
-    </section>)}</div>
+    <div className="emoji-top">
+      <label className="emoji-search">
+        <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="8" cy="8" r="6"/><path d="m16.5 16.5-4.3-4.3"/></svg>
+        <span className="sr-only">Найти эмодзи</span>
+        <input type="search" value={query} placeholder="Найти эмодзи" onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      <button className="emoji-erase" aria-label="Стереть" onClick={() => insert('')}>
+        <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12Z"/><path d="m11 9 6 6m0-6-6 6"/></svg>
+      </button>
+    </div>
+    <nav className="emoji-tabs" aria-label="Категории">
+      {all.map(([title], i) => (
+        <button key={title} aria-label={title} aria-pressed={!q && i === active} onClick={() => jump(i)}>
+          {!q && i === active && <motion.span layoutId="emoji-tab" className="emoji-tab-pill" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
+          <span>{i ? tabIcons[i - 1] : <Icon name="clock" size={20} />}</span>
+        </button>
+      ))}
+    </nav>
+    <div className="emoji-scroll" ref={scroller}>
+      {q ? (
+        found.length ? <section><strong>Найдено</strong>{grid(found.map(([e]) => e))}</section> : <p className="emoji-empty">Ничего не нашлось. Попробуй другое слово: «сердце», «кот», «смех».</p>
+      ) : (
+        <>
+          <section data-index={0} ref={(el) => { sections.current[0] = el }}>
+            <strong>Недавние</strong>
+            {grid(recent.split(' ').filter(Boolean))}
+          </section>
+          {groups ? groups.map((g, i) => (
+            <section key={g.title} data-index={i + 1} ref={(el) => { sections.current[i + 1] = el }} className="emoji-section">
+              <strong>{g.title}</strong>
+              {grid(g.list.map(([e]) => e))}
+            </section>
+          )) : <p className="emoji-empty">Загружаем эмодзи…</p>}
+        </>
+      )}
+    </div>
   </div>
 }

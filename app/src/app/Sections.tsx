@@ -157,6 +157,13 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </span>
           <input type="checkbox" checked={prefs.live} onChange={(e) => setPrefs({ live: e.target.checked })} />
         </label>
+        <label className="toggle-row">
+          <span>
+            <b>Эффекты в чате</b>
+            <small>«Люблю» — сердечки, «скучаю» — летящие сердца, «с Новым годом» — салют</small>
+          </span>
+          <input type="checkbox" checked={prefs.effects} onChange={(e) => setPrefs({ effects: e.target.checked })} />
+        </label>
         {mode === 'server' && <PushSettings />}
       </motion.section>
     </motion.div>
