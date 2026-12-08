@@ -846,11 +846,11 @@
 }
 .live .chat-head {
   --bar-direction: to bottom;
-  --bar-layer-area: 0 0 -52px;
+  --bar-layer-area: 0 0 -34px;
 }
 .live .composer-wrap {
   --bar-direction: to top;
-  --bar-layer-area: -42px 0 0;
+  --bar-layer-area: -18px 0 0;
 }
 .live :is(.chat-head, .composer-wrap),
 .glass .live :is(.chat-head, .composer-wrap) {
