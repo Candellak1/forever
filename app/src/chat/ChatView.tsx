@@ -242,7 +242,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   }
 
   const react = (m: ChatMsg, emoji: string) => {
-    void toggleReaction(m.id, emoji)
+    void toggleReaction(m.id, emoji).catch(() => flash('Не удалось изменить реакцию'))
   }
 
   const byId = (id?: string) => (id ? chat.messages.find((m) => m.id === id) : undefined)
@@ -731,18 +731,28 @@ const toggleSet = (s: Set<string>, id: string) => {
   return n
 }
 
-// Жесты по пузырьку: долгое нажатие — меню, свайп вправо — ответ, двойное касание — ❤️.
+// Нажатие или удержание — меню, свайп вправо — ответ, двойное касание — ❤️.
 const SWIPE_REPLY = 56
-function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () => void; onTap?: () => void; onReply?: () => void; onDouble?: () => void }) {
+function useBubbleGestures({ onMenu, onTap, onReply, onDouble }: { onMenu?: () => void; onTap?: () => void; onReply?: () => void; onDouble?: () => void }) {
   const timer = useRef(0)
+  const tapTimer = useRef(0)
   const start = useRef<{ x: number; y: number } | null>(null)
   const fired = useRef(false)
-  const lastTap = useRef(0)
+  const moved = useRef(false)
   const [shift, setShift] = useState(0)
   const swiping = useRef(false)
   const armed = useRef(false)
   // После свайпа или долгого нажатия обычное нажатие не срабатывает (кружок не начинает играть).
   const swallowClick = useRef(false)
+  useEffect(() => () => {
+    window.clearTimeout(timer.current)
+    window.clearTimeout(tapTimer.current)
+  }, [])
+  const openMenu = () => {
+    window.clearTimeout(tapTimer.current)
+    tapTimer.current = 0
+    onMenu?.()
+  }
   const reset = () => {
     swiping.current = false
     armed.current = false
@@ -752,13 +762,15 @@ function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () =>
     shift,
     handlers: {
       onPointerDown: (e: React.PointerEvent) => {
+        if (e.button !== 0 || !e.isPrimary) return
         fired.current = false
+        moved.current = false
         swallowClick.current = false
         start.current = { x: e.clientX, y: e.clientY }
-        timer.current = window.setTimeout(() => {
+        if (onMenu) timer.current = window.setTimeout(() => {
           fired.current = true
           navigator.vibrate?.(12)
-          onLong()
+          openMenu()
         }, 430)
       },
       onPointerMove: (e: React.PointerEvent) => {
@@ -766,7 +778,10 @@ function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () =>
         if (!from) return
         const dx = e.clientX - from.x
         const dy = e.clientY - from.y
-        if (Math.hypot(dx, dy) > 8) window.clearTimeout(timer.current)
+        if (Math.hypot(dx, dy) > 8) {
+          window.clearTimeout(timer.current)
+          moved.current = true
+        }
         if (!onReply || fired.current) return
         if (!swiping.current && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) swiping.current = true
         if (!swiping.current) return
@@ -790,12 +805,7 @@ function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () =>
           swallowClick.current = true
           return
         }
-        if (onTap) return onTap()
-        const now = performance.now()
-        if (onDouble && now - lastTap.current < 300) {
-          lastTap.current = 0
-          onDouble()
-        } else lastTap.current = now
+        if (!moved.current) onTap?.()
       },
       onPointerCancel: () => {
         window.clearTimeout(timer.current)
@@ -805,7 +815,18 @@ function useBubbleGestures({ onLong, onTap, onReply, onDouble }: { onLong: () =>
       onContextMenu: (e: React.MouseEvent) => {
         e.preventDefault()
         window.clearTimeout(timer.current)
-        onLong()
+        if (fired.current) return
+        fired.current = true
+        openMenu()
+      },
+      onClick: (e: React.MouseEvent) => {
+        if (!onMenu || moved.current || (e.target as Element).closest('button, a, input, video, audio')) return
+        if (!onDouble) openMenu()
+        else if (tapTimer.current) {
+          window.clearTimeout(tapTimer.current)
+          tapTimer.current = 0
+          onDouble()
+        } else tapTimer.current = window.setTimeout(openMenu, 300)
       },
       onClickCapture: (e: React.MouseEvent) => {
         if (!swallowClick.current) return
@@ -849,7 +870,7 @@ function MessageRow(props: {
   const side = mine ? 'out' : 'in'
   const tappable = !m.deleted && ['text', 'gesture', 'file', 'voice', 'circle'].includes(m.kind)
   const { shift, handlers: press } = useBubbleGestures({
-    onLong: props.onLong,
+    onMenu: props.selected === undefined && !m.deleted ? props.onLong : undefined,
     onTap: props.onTap,
     onReply: m.deleted ? undefined : props.onReply,
     onDouble: tappable ? () => {
@@ -925,8 +946,23 @@ function MessageMenu({
   onClose: () => void
 }) {
   const [all, setAll] = useState(false)
+  const pressedInMenu = useRef(false)
   return (
-    <motion.div className="menu-layer" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <motion.div
+      className="menu-layer"
+      onPointerDownCapture={() => { pressedInMenu.current = true }}
+      onPointerCancelCapture={() => { pressedInMenu.current = false }}
+      onClickCapture={event => {
+        const pressed = pressedInMenu.current
+        pressedInMenu.current = false
+        // Releasing the long press can send a click to the newly opened menu.
+        if (event.detail > 0 && !pressed) event.stopPropagation()
+      }}
+      onClick={onClose}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
       <div className={`menu-col ${mine ? 'out' : 'in'}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Действия с сообщением">
         <motion.div className="reaction-bar" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 30 }}>
           {QUICK_REACTIONS.map((r, i) => (
