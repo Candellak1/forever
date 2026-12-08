@@ -490,7 +490,7 @@ function Player({ src, duration, seed, wave, unheard, sender, createdAt, onPlay 
         />
       )}
       {header && <PlaybackBar header={header} label="Голосовое сообщение" sender={sender} createdAt={createdAt} closeLabel="Закрыть прослушивание"
-        playing={playing} rate={rate} progress={progress} onToggle={toggle} onRate={cycleRate} onClose={close} />}
+        playing={playing} rate={rate} media={audio} duration={total} onToggle={toggle} onRate={cycleRate} onClose={close} />}
     </div>
   )
 }

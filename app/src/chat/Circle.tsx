@@ -451,7 +451,7 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     {header && <PlaybackBar
       header={header}
       label="Видеосообщение" sender={mine ? me.name : partner.name} createdAt={m.createdAt}
-      closeLabel="Закрыть просмотр" playing={!paused} rate={rate} progress={progress} onToggle={toggle}
+      closeLabel="Закрыть просмотр" playing={!paused} rate={rate} media={ref} duration={duration} onToggle={toggle}
       onRate={() => {
         const next = rate === 2 ? 1 : rate + .5
         if (ref.current) ref.current.playbackRate = next

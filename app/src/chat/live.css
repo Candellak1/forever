@@ -1050,12 +1050,11 @@
   min-height: 46px;
   padding-inline: 3px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+  border: 1px solid var(--pill-edge);
   border-radius: 999px;
-  background: linear-gradient(108deg, color-mix(in srgb, var(--canvas) 87%, transparent) 40%,
-    color-mix(in srgb, var(--panel) 72%, transparent));
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
-  backdrop-filter: blur(18px) saturate(135%);
+  background: var(--pill-glass);
+  -webkit-backdrop-filter: blur(9px) saturate(125%);
+  backdrop-filter: blur(9px) saturate(125%);
   box-shadow: var(--shadow);
   color: var(--ink);
 }
@@ -1111,12 +1110,13 @@
 }
 .watch-bar i {
   position: absolute;
-  inset: auto auto 0 9px;
-  max-width: calc(100% - 18px);
+  inset: auto 9px 0;
   height: 2px;
   border-radius: 99px;
   background: var(--accent);
   pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left center;
 }
 .glass .chat-head .call-list {
   background: color-mix(in srgb, var(--pane-solid) 90%, transparent);

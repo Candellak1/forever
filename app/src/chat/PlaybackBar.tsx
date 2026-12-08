@@ -1,3 +1,4 @@
+import { useEffect, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../ui/Icons'
 import { time } from './time'
@@ -10,7 +11,7 @@ export function announcePlayback(media: HTMLMediaElement) {
 
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
 
-export function PlaybackBar({ header, label, sender, createdAt, closeLabel, playing, rate, progress, onToggle, onRate, onClose }: {
+export function PlaybackBar({ header, label, sender, createdAt, closeLabel, playing, rate, media, duration, onToggle, onRate, onClose }: {
   header: Element
   label: string
   sender: string
@@ -18,11 +19,41 @@ export function PlaybackBar({ header, label, sender, createdAt, closeLabel, play
   closeLabel: string
   playing: boolean
   rate: number
-  progress: number
+  media: RefObject<HTMLMediaElement | null>
+  duration: number
   onToggle: () => void
   onRate: () => void
   onClose: () => void
 }) {
+  const line = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const player = media.current
+    const indicator = line.current
+    if (!player || !indicator) return
+
+    const draw = () => {
+      const total = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : duration
+      const progress = total ? Math.max(0, Math.min(1, player.currentTime / total)) : 0
+      indicator.style.transform = `scaleX(${progress})`
+    }
+
+    let frame = 0
+    const tick = () => {
+      draw()
+      frame = requestAnimationFrame(tick)
+    }
+    draw()
+    if (playing) frame = requestAnimationFrame(tick)
+
+    const events = ['timeupdate', 'seeking', 'seeked', 'durationchange']
+    events.forEach(event => player.addEventListener(event, draw))
+    return () => {
+      cancelAnimationFrame(frame)
+      events.forEach(event => player.removeEventListener(event, draw))
+    }
+  }, [media, duration, playing])
+
   return createPortal(
     <div className="watch-bar" role="group" aria-label={label}
       onPointerDown={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}
@@ -45,7 +76,7 @@ export function PlaybackBar({ header, label, sender, createdAt, closeLabel, play
       <button type="button" className="watch-close" aria-label={closeLabel} onClick={onClose}>
         <Icon name="close" size={25} strokeWidth={2.2} />
       </button>
-      <i aria-hidden style={{ width: progress * 100 + '%' }} />
+      <i ref={line} aria-hidden />
     </div>,
     header,
   )
