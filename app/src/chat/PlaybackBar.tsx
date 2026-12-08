@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom'
 import { Icon } from '../ui/Icons'
+import { time } from './time'
 
 export const PLAYBACK_START = 'forever-playback-start'
 
@@ -7,9 +8,13 @@ export function announcePlayback(media: HTMLMediaElement) {
   window.dispatchEvent(new CustomEvent(PLAYBACK_START, { detail: media }))
 }
 
-export function PlaybackBar({ header, label, closeLabel, playing, rate, progress, onToggle, onRate, onClose }: {
+const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
+
+export function PlaybackBar({ header, label, sender, createdAt, closeLabel, playing, rate, progress, onToggle, onRate, onClose }: {
   header: Element
   label: string
+  sender: string
+  createdAt: number
   closeLabel: string
   playing: boolean
   rate: number
@@ -22,12 +27,24 @@ export function PlaybackBar({ header, label, closeLabel, playing, rate, progress
     <div className="watch-bar" role="group" aria-label={label}
       onPointerDown={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}
       onClick={event => event.stopPropagation()}>
-      <button type="button" aria-label={playing ? 'Пауза' : 'Продолжить'} onClick={onToggle}>
-        {playing ? <span className="pause-bars" /> : <Icon name="play" />}
+      <button type="button" className="watch-toggle" aria-label={playing ? 'Пауза' : 'Продолжить'} onClick={onToggle}>
+        {playing ? (
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+            <rect x="4" y="3" width="4.5" height="14" rx="1" />
+            <rect x="11.5" y="3" width="4.5" height="14" rx="1" />
+          </svg>
+        ) : <Icon name="play" size={20} fill="currentColor" />}
       </button>
-      <span>{label}</span>
-      <button type="button" aria-label={`Скорость ${rate}×`} onClick={onRate}>{rate}×</button>
-      <button type="button" aria-label={closeLabel} onClick={onClose}><Icon name="close" /></button>
+      <div className="watch-info">
+        <strong title={sender}>{sender}</strong>
+        <time dateTime={new Date(createdAt).toISOString()}>{shortDate.format(createdAt)} в {time(createdAt)}</time>
+      </div>
+      <button type="button" className="watch-rate" aria-label={`Скорость ${rate}×`} onClick={onRate}>
+        <span>{String(rate).replace('.', ',')}×</span>
+      </button>
+      <button type="button" className="watch-close" aria-label={closeLabel} onClick={onClose}>
+        <Icon name="close" size={25} strokeWidth={2.2} />
+      </button>
       <i aria-hidden style={{ width: progress * 100 + '%' }} />
     </div>,
     header,

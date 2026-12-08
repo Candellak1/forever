@@ -111,15 +111,6 @@
 .live .circle-bubble.watching { width:min(90vw, 56dvh, 440px); max-width:100%; }
 .live .circle-bubble button > svg.progress-ring { position:absolute; inset:0; pointer-events:none; height:100%; }
 .live .circle-bubble .circle-time { position:absolute; bottom:2%; left:3%; padding:3px 8px; border-radius:12px; color:white; background:#291629a8; pointer-events:none; }
-.watch-bar {
-  position:absolute; top:100%; left:10px; right:10px; display:flex; align-items:center;
-  background:var(--tile); border:1px solid var(--hairline); border-radius:22px; overflow:hidden;
-  box-shadow:var(--shadow); color:var(--ink); font-size:14px;
-}
-.glass .watch-bar { background:var(--glass); backdrop-filter:blur(22px); }
-.watch-bar button { min-width:44px; height:42px; display:grid; place-items:center; color:var(--word); }
-.watch-bar > span { flex:1; }
-.watch-bar i { position:absolute; bottom:0; left:0; height:3px; background:var(--accent); }
 @media (prefers-reduced-motion:no-preference) { .live .circle-bubble { transition:width .18s ease; } }
 
 

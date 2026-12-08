@@ -343,7 +343,16 @@ function playNextUnheard(from: HTMLElement | null) {
   next?.querySelector<HTMLButtonElement>('.voice-play')?.click()
 }
 
-function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; duration: number; seed: string; wave?: string; unheard: boolean; onPlay: () => void }) {
+function Player({ src, duration, seed, wave, unheard, sender, createdAt, onPlay }: {
+  src?: string
+  duration: number
+  seed: string
+  wave?: string
+  unheard: boolean
+  sender: string
+  createdAt: number
+  onPlay: () => void
+}) {
   const audio = useRef<HTMLAudioElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
@@ -480,7 +489,7 @@ function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; 
           onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
         />
       )}
-      {header && <PlaybackBar header={header} label="Голосовое сообщение" closeLabel="Закрыть прослушивание"
+      {header && <PlaybackBar header={header} label="Голосовое сообщение" sender={sender} createdAt={createdAt} closeLabel="Закрыть прослушивание"
         playing={playing} rate={rate} progress={progress} onToggle={toggle} onRate={cycleRate} onClose={close} />}
     </div>
   )
@@ -488,10 +497,12 @@ function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; 
 
 export function VoiceBubble({ m }: { m: ChatMsg }) {
   const { src, failed, retry } = useAttachment(m)
-  const meId = useChat().me.id
+  const { me, partner } = useChat()
   const heard = useSeen(m.id)
+  const mine = m.author === me.id
   if (failed) return <button type="button" className="attachment-inline" onClick={retry}>Голосовое недоступно · Повторить</button>
-  return <Player src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave} unheard={!heard && m.author !== meId && Boolean(m.mediaId)} onPlay={() => {
+  return <Player src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave}
+    sender={mine ? me.name : partner.name} createdAt={m.createdAt} unheard={!heard && !mine && Boolean(m.mediaId)} onPlay={() => {
     markSeen(m.id)
     if (currentPrefs().heard) markHeard(m.id)
   }} />

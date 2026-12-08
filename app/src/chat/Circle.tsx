@@ -356,8 +356,9 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
   const duration = m.duration ?? 0
   const remaining = Math.max(0, duration - elapsed)
   const progress = duration ? Math.min(1, elapsed / duration) : 0
-  const meId = useChat().me.id
-  const unseen = !useSeen(m.id) && m.author !== meId && Boolean(m.mediaId)
+  const { me, partner } = useChat()
+  const mine = m.author === me.id
+  const unseen = !useSeen(m.id) && !mine && Boolean(m.mediaId)
 
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: '120px' })
@@ -449,7 +450,7 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     <span className="circle-time">{clock(Math.ceil(active ? remaining : duration))}</span>
     {header && <PlaybackBar
       header={header}
-      label={new Date(m.createdAt).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}
+      label="Видеосообщение" sender={mine ? me.name : partner.name} createdAt={m.createdAt}
       closeLabel="Закрыть просмотр" playing={!paused} rate={rate} progress={progress} onToggle={toggle}
       onRate={() => {
         const next = rate === 2 ? 1 : rate + .5

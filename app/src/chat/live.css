@@ -1034,7 +1034,7 @@
   border-radius: 50%;
 }
 
-/* Меню «⋯» всегда поверх полосы прослушивания кружка */
+/* Меню «⋯» всегда поверх плеера. */
 .chat-head .calls {
   z-index: 20;
 }
@@ -1042,7 +1042,81 @@
   z-index: 21;
 }
 .watch-bar {
+  position: absolute;
+  inset: calc(100% + 2px) 7px auto;
   z-index: 2;
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  padding-inline: 3px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+  border-radius: 999px;
+  background: linear-gradient(108deg, color-mix(in srgb, var(--canvas) 87%, transparent) 40%,
+    color-mix(in srgb, var(--panel) 72%, transparent));
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.watch-bar button {
+  display: grid;
+  flex: 0 0 39px;
+  min-height: 44px;
+  padding: 0;
+  place-items: center;
+  color: var(--muted);
+}
+.watch-bar .watch-toggle {
+  flex-basis: 42px;
+  color: var(--word);
+}
+.watch-bar .watch-toggle svg {
+  color: var(--accent);
+}
+.watch-info {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1px 5px;
+  line-height: 1.15;
+}
+.watch-info strong {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 720;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watch-info time {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.watch-rate span {
+  display: grid;
+  place-items: center;
+  min-width: 25px;
+  min-height: 20px;
+  padding-inline: 2px;
+  border: 1.5px solid currentColor;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1;
+}
+.watch-bar i {
+  position: absolute;
+  inset: auto auto 0 9px;
+  max-width: calc(100% - 18px);
+  height: 2px;
+  border-radius: 99px;
+  background: var(--accent);
+  pointer-events: none;
 }
 .glass .chat-head .call-list {
   background: color-mix(in srgb, var(--pane-solid) 90%, transparent);
