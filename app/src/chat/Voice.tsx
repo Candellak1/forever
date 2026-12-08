@@ -5,6 +5,7 @@ import { currentPrefs } from '../app/prefs'
 import { markSeen, useSeen } from '../data/seen'
 import { Icon } from '../ui/Icons'
 import { useAttachment } from './useAttachment'
+import { announcePlayback, PlaybackBar, PLAYBACK_START } from './PlaybackBar'
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
@@ -347,12 +348,47 @@ function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; 
   const root = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const [playing, setPlaying] = useState(false)
+  const [header, setHeader] = useState<Element | null>(null)
   const [pos, setPos] = useState(0)
   const [rate, setRate] = useState(savedRate)
   const [loaded, setLoaded] = useState(0)
   const heights = useMemo(() => (wave ? decodeWave(wave) : bars(seed)), [wave, seed])
   const total = duration || loaded
   const progress = total ? Math.min(1, pos / total) : 0
+
+  useEffect(() => {
+    if (!header) return
+    const switchPlayer = (event: Event) => {
+      if ((event as CustomEvent<HTMLMediaElement>).detail === audio.current) return
+      audio.current?.pause()
+      setHeader(null)
+    }
+    window.addEventListener(PLAYBACK_START, switchPlayer)
+    return () => window.removeEventListener(PLAYBACK_START, switchPlayer)
+  }, [header])
+
+  const toggle = () => {
+    const player = audio.current
+    if (!player) return
+    if (!player.paused) return player.pause()
+    player.playbackRate = rate
+    void player.play().catch(() => undefined)
+  }
+  const cycleRate = () => {
+    const next = rates[(rates.indexOf(rate) + 1) % rates.length]
+    setRate(next)
+    if (audio.current) audio.current.playbackRate = next
+    try { localStorage.setItem(RATE_KEY, String(next)) } catch { /* скорость вернётся к 1× */ }
+  }
+  const close = () => {
+    const player = audio.current
+    if (player) {
+      player.pause()
+      player.currentTime = 0
+    }
+    setHeader(null)
+    setPos(0)
+  }
 
   const seekTo = (clientX: number) => {
     const a = audio.current
@@ -371,13 +407,7 @@ function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; 
         disabled={!src}
         onClick={(e) => {
           e.stopPropagation()
-          const a = audio.current
-          if (!a) return
-          if (a.paused) {
-            document.querySelectorAll<HTMLAudioElement>('.voice audio').forEach((other) => other !== a && other.pause())
-            a.playbackRate = rate
-            void a.play()
-          } else a.pause()
+          toggle()
         }}
       >
         {playing ? <span className="pause-bars" /> : <Icon name="play" size={18} fill="currentColor" />}
@@ -419,14 +449,7 @@ function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; 
               aria-label={`Скорость ${rate}×`}
               onClick={(e) => {
                 e.stopPropagation()
-                const next = rates[(rates.indexOf(rate) + 1) % rates.length]
-                setRate(next)
-                if (audio.current) audio.current.playbackRate = next
-                try {
-                  localStorage.setItem(RATE_KEY, String(next))
-                } catch {
-                  /* скорость вернётся к 1× */
-                }
+                cycleRate()
               }}
             >
               {String(rate).replace('.', ',')}×
@@ -440,7 +463,9 @@ function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; 
           src={src}
           preload="metadata"
           onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLoaded(e.currentTarget.duration)}
-          onPlay={() => {
+          onPlay={event => {
+            announcePlayback(event.currentTarget)
+            setHeader(root.current?.closest('.chat-shell')?.querySelector('.chat-head') ?? null)
             setPlaying(true)
             onPlay()
           }}
@@ -448,11 +473,15 @@ function Player({ src, duration, seed, wave, unheard, onPlay }: { src?: string; 
           onEnded={() => {
             setPlaying(false)
             setPos(0)
+            setHeader(null)
             playNextUnheard(root.current)
           }}
+          onError={() => setHeader(null)}
           onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
         />
       )}
+      {header && <PlaybackBar header={header} label="Голосовое сообщение" closeLabel="Закрыть прослушивание"
+        playing={playing} rate={rate} progress={progress} onToggle={toggle} onRate={cycleRate} onClose={close} />}
     </div>
   )
 }

@@ -1,4 +1,3 @@
-import { createPortal } from 'react-dom'
 import { circleStream } from './circleStream'
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { signalRecording, useChat, type ChatMsg } from '../data/chat'
@@ -8,6 +7,7 @@ import { ShapeBadge, ShapeHalo, ShapeProgress, ShapeScrubber, VideoFrame } from 
 import { markSeen, useSeen } from '../data/seen'
 import { AttachmentDialog } from './Attachment'
 import { useAttachment, useObjectUrl } from './useAttachment'
+import { announcePlayback, PlaybackBar, PLAYBACK_START } from './PlaybackBar'
 
 const maxSeconds = 60
 const maxBytes = 25 * 1024 * 1024
@@ -380,8 +380,8 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
 
   useEffect(() => {
     if (!active) return
-    window.addEventListener('forever-circle', close)
-    return () => window.removeEventListener('forever-circle', close)
+    window.addEventListener(PLAYBACK_START, close)
+    return () => window.removeEventListener(PLAYBACK_START, close)
   }, [active])
 
   useEffect(() => {
@@ -410,7 +410,7 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     if (!video || selecting) return
     if (!active) {
       markSeen(m.id)
-      window.dispatchEvent(new Event('forever-circle'))
+      announcePlayback(video)
       setHeader(video.closest('.chat-shell')?.querySelector('.chat-head') ?? null)
       video.loop = false
       video.muted = false
@@ -447,17 +447,17 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
         {!active && unseen && <ShapeHalo shape={shape} />}
       </button>}
     <span className="circle-time">{clock(Math.ceil(active ? remaining : duration))}</span>
-    {header && createPortal(<div className="watch-bar" onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-      <button aria-label={paused ? 'Продолжить' : 'Пауза'} onClick={toggle}>{paused ? <Icon name="play" /> : <span className="pause-bars" />}</button>
-      <span>{new Date(m.createdAt).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</span>
-      <button aria-label="Скорость" onClick={() => {
+    {header && <PlaybackBar
+      header={header}
+      label={new Date(m.createdAt).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}
+      closeLabel="Закрыть просмотр" playing={!paused} rate={rate} progress={progress} onToggle={toggle}
+      onRate={() => {
         const next = rate === 2 ? 1 : rate + .5
         if (ref.current) ref.current.playbackRate = next
         setRate(next)
-      }}>{rate}×</button>
-      <button aria-label="Закрыть просмотр" onClick={close}><Icon name="close" /></button>
-      <i style={{ width: progress * 100 + '%' }} />
-    </div>, header)}
+      }}
+      onClose={close}
+    />}
   </div>
 }
 

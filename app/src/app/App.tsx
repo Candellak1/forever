@@ -15,6 +15,7 @@ import { PlansSection } from './Plans'
 import { SettingsScreen } from './Settings'
 import { Sky } from './Sky'
 import { usePrefs } from './prefs'
+import { useAppUpdate } from './useAppUpdate'
 import './app.css'
 
 type Stage = 'gift' | 'splash' | 'main'
@@ -85,9 +86,18 @@ export function App() {
     if (forceFirst && params.has('first')) history.replaceState(null, '', location.pathname)
   }, [forceFirst])
 
+  const updateAvailable = useAppUpdate()
+  const reload = useCallback(() => {
+    if (tab === 'chat') {
+      const url = new URL(location.href)
+      url.searchParams.set('chat', '1')
+      history.replaceState(null, '', url)
+    }
+    location.reload()
+  }, [tab])
   useEffect(() => {
-    if (import.meta.env.PROD) void navigator.serviceWorker?.register('/sw.js').catch(() => undefined)
-  }, [])
+    if (updateAvailable && stage === 'splash' && !firstSplash) reload()
+  }, [updateAvailable, stage, firstSplash, reload])
 
   useEffect(() => {
     const openChat = (event: MessageEvent) => {
@@ -145,6 +155,9 @@ export function App() {
           <AnimatePresence>{settings && <SettingsScreen key="settings" focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
+          {updateAvailable && stage === 'main' && (
+            <button type="button" className="app-update pill-btn" onClick={reload}>Обновить Forever</button>
+          )}
           <AnimatePresence>{chat.partnerTouch && tab !== 'home' && <TouchToast name={chat.partner.name} />}</AnimatePresence>
         </div>
       )}

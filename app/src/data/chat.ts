@@ -85,7 +85,13 @@ function safeSet(k: string, v: string) {
 // Ключ из личной ссылки забираем из адреса и сразу убираем его из адресной строки.
 function takeKeyFromUrl() {
   const m = location.hash.match(/key=([\w-]{16,})/)
-  if (!m) return safeGet(KEY_STORAGE)
+  let tabKey: string | null = null
+  try { tabKey = sessionStorage.getItem(KEY_STORAGE) } catch { /* хранилище вкладки недоступно */ }
+  const resolved = m?.[1] ?? tabKey ?? safeGet(KEY_STORAGE)
+  if (resolved) {
+    try { sessionStorage.setItem(KEY_STORAGE, resolved) } catch { /* хранилище вкладки недоступно */ }
+  }
+  if (!m) return resolved
   safeSet(KEY_STORAGE, m[1])
   try {
     history.replaceState(null, '', location.pathname + location.search)
@@ -290,10 +296,11 @@ async function bootServer() {
 }
 
 async function openSession() {
-  if (authReady) return
   const { moods, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood> }>('/api/session', { method: 'POST', body: '{}' })
   set({ ...session, moods: moods ?? {} })
-  for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
+  if (!authReady) {
+    for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
+  }
   const profile = await accountScope().catch(() => '')
   if (profile) safeSet('forever.profile.' + profile, JSON.stringify(session))
   authReady = true

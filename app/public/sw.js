@@ -23,9 +23,9 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   if (!offlineShell) return
   event.waitUntil((async () => {
-    for (const name of await caches.keys()) {
-      if (name.startsWith('forever-shell-') && name !== offlineShell.cache) await caches.delete(name)
-    }
+    // Keep the previous bundles for tabs that are still editing or recording.
+    const older = (await caches.keys()).filter(name => name.startsWith('forever-shell-') && name !== offlineShell.cache)
+    await Promise.all(older.slice(0, -1).map(name => caches.delete(name)))
     await self.clients.claim()
   })())
 })
@@ -41,10 +41,12 @@ self.addEventListener('fetch', event => {
       // Start Forever immediately. The chat connects to the server from the app.
       return (await cache.match('/')) ?? fetch(event.request)
     })())
-  } else if (offlineShell.files.includes(url.pathname) && url.pathname.startsWith('/assets/')) {
+  } else if (url.pathname.startsWith('/assets/')) {
     event.respondWith((async () => {
-      const cache = await caches.open(offlineShell.cache)
-      return (await cache.match(url.pathname)) ?? fetch(event.request)
+      const current = await caches.match(url.pathname, { cacheName: offlineShell.cache })
+      if (current) return current
+      const older = (await caches.keys()).find(name => name.startsWith('forever-shell-') && name !== offlineShell.cache)
+      return (older && await caches.match(url.pathname, { cacheName: older })) || fetch(event.request)
     })())
   }
 })

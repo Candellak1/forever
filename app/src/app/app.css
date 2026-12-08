@@ -2,6 +2,12 @@
   min-height: 100dvh;
   background: var(--coat);
 }
+.app-update {
+  position: fixed;
+  z-index: 45;
+  inset: auto 12px calc(88px + env(safe-area-inset-bottom, 0px)) auto;
+  box-shadow: var(--shadow);
+}
 .app-page {
   min-height: 100dvh;
   padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
