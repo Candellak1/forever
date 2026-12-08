@@ -838,11 +838,10 @@
   backdrop-filter: blur(20px) saturate(170%);
   -webkit-backdrop-filter: blur(20px) saturate(170%);
 }
-.glass .live .chat-head {
-  border-bottom: 1px solid var(--bar-edge);
-}
+.glass .live .chat-head,
 .glass .live .composer-wrap {
-  border-top: 1px solid var(--bar-edge);
+  border: 0;
+  box-shadow: none;
 }
 /* Плитки внутри панели полупрозрачные: размытие уже даёт сама панель */
 .glass .live .composer-wrap :is(.message-tile, .media-btns button) {
@@ -854,13 +853,6 @@
 }
 
 /* ——— Запись голосового: большая кнопка, замочек, отмена в корзину ——— */
-.live .composer:has(.rec-trash) .message-tile,
-.live .composer:has(.rec-trash) .media-btns > button:not(.voice-gesture) {
-  visibility: hidden;
-}
-.live .composer:has(.rec-trash) {
-  position: relative;
-}
 .voice-gesture {
   position: relative;
   overflow: visible;
@@ -974,28 +966,6 @@
   border-radius: 50%;
   color: var(--word);
 }
-.rec-trash {
-  position: absolute;
-  inset: 8px 65px auto 10px;
-  height: 48px;
-  z-index: 3;
-  pointer-events: none;
-}
-.rec-bin {
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  display: grid;
-  color: var(--error);
-}
-.rec-trash i {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 4px color-mix(in srgb, var(--accent) 70%, transparent);
-}
 @media (prefers-reduced-motion: reduce) {
   .rec-slide,
   .rec-slide span,
@@ -1003,61 +973,40 @@
     animation: none;
   }
 }
-.rec-bin {
-  animation: bin-pop 1.05s ease forwards;
+/* Кнопки внутри панели записи — без рамки и фона кнопок камеры и микрофона */
+.live .media-btns .hold-voice button,
+.glass .live .composer-wrap .media-btns .hold-voice button {
+  width: auto;
+  min-height: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
-.rec-bin-lid {
-  transform-box: fill-box;
-  transform-origin: 0% 100%;
-  animation: bin-lid 0.85s ease forwards;
+.live .media-btns .hold-voice .rec-lock.locked button,
+.glass .live .composer-wrap .media-btns .hold-voice .rec-lock.locked button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
 }
-@keyframes bin-pop {
-  0% {
-    transform: scale(0.4);
-    opacity: 0;
-  }
-  18% {
-    transform: scale(1.15);
-    opacity: 1;
-  }
-  55% {
-    transform: scale(1) rotate(-8deg);
-  }
-  75% {
-    transform: scale(1) rotate(8deg);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(0.6);
-    opacity: 0;
-  }
+
+/* Меню «⋯» всегда поверх полосы прослушивания кружка */
+.chat-head .calls {
+  z-index: 20;
 }
-@keyframes bin-lid {
-  0%,
-  100% {
-    transform: rotate(0) translateY(0);
-  }
-  20%,
-  70% {
-    transform: rotate(-28deg) translateY(-2px);
-  }
+.chat-head .call-list {
+  z-index: 21;
 }
-.rec-trash i {
-  opacity: 0;
-  transform: translate(var(--x0), var(--y0));
-  animation: dust-fly 0.75s ease-in forwards;
+.watch-bar {
+  z-index: 2;
 }
-@keyframes dust-fly {
-  0% {
-    opacity: 1;
-    transform: translate(var(--x0), var(--y0)) scale(1);
-  }
-  40% {
-    opacity: 1;
-    transform: translate(var(--mx), var(--my)) scale(1.2);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(18px, -2px) scale(0.3);
-  }
+.glass .chat-head .call-list {
+  background: color-mix(in srgb, var(--pane-solid) 90%, transparent);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: var(--pane-shadow), 0 16px 36px rgba(40, 10, 30, 0.28);
 }

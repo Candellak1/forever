@@ -123,9 +123,11 @@ export function ShapeProgress({ shape, read, className = '' }: { shape: CircleSh
   })
   useEffect(() => {
     let frame = 0
+    // Длину контура считаем сами: на части телефонов pathLength даёт неточную полосу.
+    const total = lines.current[0]?.getTotalLength() ?? 1
     const draw = () => {
       const p = Math.max(0, Math.min(1, reader.current()))
-      for (const line of lines.current) line?.setAttribute('stroke-dasharray', `${p} 1`)
+      for (const line of lines.current) line?.setAttribute('stroke-dasharray', `${p * total} ${total + 1}`)
       frame = requestAnimationFrame(draw)
     }
     frame = requestAnimationFrame(draw)
@@ -134,8 +136,8 @@ export function ShapeProgress({ shape, read, className = '' }: { shape: CircleSh
   const d = shapeOutline[shape] ?? shapeOutline.circle
   return (
     <svg className={`shape-progress ${className}`} viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden>
-      <path className="glow" ref={(el) => { if (el) lines.current[0] = el }} d={d} pathLength={1} strokeDasharray="0 1" />
-      <path className="line" ref={(el) => { if (el) lines.current[1] = el }} d={d} pathLength={1} strokeDasharray="0 1" />
+      <path className="glow" ref={(el) => { if (el) lines.current[0] = el }} d={d} strokeDasharray="0 2" />
+      <path className="line" ref={(el) => { if (el) lines.current[1] = el }} d={d} strokeDasharray="0 2" />
     </svg>
   )
 }
@@ -148,6 +150,7 @@ export function ShapeScrubber({ shape, progress, onSeek }: { shape: CircleShape;
   const svg = useRef<SVGSVGElement>(null)
   const geo = useRef<SVGPathElement>(null)
   const [samples, setSamples] = useState<{ x: number; y: number }[]>([])
+  const [total, setTotal] = useState(0)
   const dragging = useRef(false)
   const d = shapeOutline[shape] ?? shapeOutline.circle
   useLayoutEffect(() => {
@@ -158,6 +161,7 @@ export function ShapeScrubber({ shape, progress, onSeek }: { shape: CircleShape;
     // Точки контура читаются из DOM после отрисовки пути.
     // oxlint-disable-next-line react/set-state-in-effect
     setSamples(list.map((pt) => ({ x: INSET + pt.x * SCALE, y: INSET + pt.y * SCALE })))
+    setTotal(total)
   }, [d])
   const knob = samples[Math.round(Math.max(0, Math.min(1, progress)) * 240)]
   const seekTo = (clientX: number, clientY: number) => {
@@ -181,8 +185,8 @@ export function ShapeScrubber({ shape, progress, onSeek }: { shape: CircleShape;
     <motion.svg ref={svg} className="shape-scrub" viewBox="0 0 1 1" aria-hidden initial={{ opacity: 0, scale: 1.06 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.3 }}>
       <path ref={geo} d={d} fill="none" stroke="none" />
       <g transform={`translate(${INSET} ${INSET}) scale(${SCALE})`}>
-        <motion.path className="scrub-track" d={d} pathLength={1} initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, ease: 'easeOut' }} />
-        <path className="scrub-done" d={d} pathLength={1} strokeDasharray={`${Math.max(0, Math.min(1, progress))} 1`} />
+        {total > 0 && <path className="scrub-track" d={d} style={{ strokeDasharray: `${total + 0.01} ${total + 0.01}`, ['--len' as string]: `${total + 0.01}` }} />}
+        {total > 0 && <path className="scrub-done" d={d} strokeDasharray={`${Math.max(0, Math.min(1, progress)) * total} ${total + 1}`} />}
       </g>
       {knob && (
         <motion.circle

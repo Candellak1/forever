@@ -50,41 +50,12 @@ const fmtTenths = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 
 const CANCEL_AT = 110
 const LOCK_AT = 70
 
-// Отмена записи: запись рассыпается розовой пылью и улетает в корзину.
-function CancelDust() {
-  const bits = Array.from({ length: 28 }, (_, i) => ({
-    x: 64 + ((i * 37) % 70),
-    y: ((i * 53) % 28) - 14,
-    mx: 50 + ((i * 29) % 40),
-    my: ((i * 17) % 30) - 22,
-    s: 3 + (i % 3),
-    d: (i % 7) * 0.03,
-  }))
-  return (
-    <div className="rec-trash" aria-label="Запись удалена">
-      <span className="rec-bin">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path className="rec-bin-lid" d="M4 6h16M9 6V4h6v2" />
-          <path d="M6 6l1 14h10l1-14M10 10v6m4-6v6" />
-        </svg>
-      </span>
-      {bits.map((b, i) => (
-        <i
-          key={i}
-          style={{ width: b.s, height: b.s, animationDelay: `${0.12 + b.d}s`, ['--x0' as string]: `${b.x}px`, ['--y0' as string]: `${b.y}px`, ['--mx' as string]: `${b.mx}px`, ['--my' as string]: `${b.my}px` }}
-        />
-      ))}
-    </div>
-  )
-}
-
 export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
   const [mode, setMode] = useState<'idle' | 'held' | 'locked' | 'finishing'>('idle')
   const [elapsed, setElapsed] = useState(0)
   const [live, setLive] = useState<number[]>([])
   const [drag, setDrag] = useState({ x: 0, y: 0 })
   const [paused, setPaused] = useState(false)
-  const [dust, setDust] = useState(0)
   const suppressClick = useRef(false)
   const gesture = useRef<{ id: number; x: number; y: number } | null>(null)
   const session = useRef<VoiceSession | null>(null)
@@ -114,11 +85,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
       if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
       current.stream?.getTracks().forEach(track => track.stop())
       setMode('idle')
-      if (animate) {
-        navigator.vibrate?.(25)
-        setDust((d) => d + 1)
-        window.setTimeout(() => setDust(0), 1100)
-      }
+      if (animate) navigator.vibrate?.(25)
     } else {
       setMode('finishing')
       if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
@@ -181,7 +148,6 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
     setElapsed(0)
     setLive([])
     setPaused(false)
-    setDust(0)
     setMode(locked ? 'locked' : 'held')
     navigator.vibrate?.(12)
     onStart()
@@ -278,7 +244,6 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
         )}
       </motion.span>
     </div>}
-    {dust > 0 && <CancelDust key={dust} />}
     <button className={`round-btn voice-gesture ${recording ? 'recording' : ''}`} type="button" disabled={mode === 'finishing'}
       aria-label={mode === 'locked' ? 'Отправить голосовое' : 'Записать голосовое'}
       onContextMenu={event => event.preventDefault()}
