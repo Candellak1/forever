@@ -35,21 +35,11 @@
 .camera-shapes + .attachment-actions .pill-btn::before { content:''; display:inline-block; width:14px; height:14px; border-radius:50%; background:currentColor; margin-right:8px; }
 @media (max-height: 520px) { .camera-stage { width:min(100%,38dvh); } }
 
-.live .chat-head {
-  position: absolute; inset: 0 0 auto; background: transparent;
-  border: none; backdrop-filter: none; -webkit-backdrop-filter: none;
-}
-.live .chat-head::before {
-  content: ''; position: absolute; inset: 0 0 -28px; z-index: -1; pointer-events: none;
-  background: color-mix(in srgb,var(--canvas) 68%,transparent);
-  backdrop-filter: blur(16px) saturate(140%);
-  mask-image: linear-gradient(black 48%, transparent);
-}
-.live .chat-main { grid-row: 1 / 3; }
+.live .chat-head { position: absolute; inset: 0 0 auto; }
+.live .chat-main { grid-row: 1 / -1; }
 .live .chat-main .history { padding-top: calc(80px + env(safe-area-inset-top)); scroll-padding-top: 86px; }
 .live .pinned-bar { margin-top: calc(66px + env(safe-area-inset-top)); }
 .live .chat-main:has(.pinned-bar) .history { padding-top: 10px; }
-.live .composer-wrap { grid-row: 3; border: none; background: transparent; }
 .live .composer-wrap .composer {
   position: static; background: transparent; border: none; box-shadow: none; backdrop-filter: none;
   gap: 7px; padding: 8px 10px max(10px,env(safe-area-inset-bottom));

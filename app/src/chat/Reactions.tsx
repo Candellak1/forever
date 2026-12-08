@@ -1,7 +1,8 @@
 import { motion, useReducedMotion } from 'motion/react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import lottie from 'lottie-web/build/player/lottie_light'
 import emojiMap from './emoji-map.json'
+import { Emoji } from './appleEmoji'
 
 // Реакции. Анимации — Noto Animated Emoji (Google, CC BY 4.0), файлы лежат в public/emoji.
 export const QUICK_REACTIONS = ['❤️', '🥰', '😘', '🤗', '😂', '🥺']
@@ -75,24 +76,75 @@ export function ReactionPicker({ onPick, selected }: { onPick: (e: string) => vo
   )
 }
 
-/** Эффект при постановке реакции: крупная анимированная реакция поднимается над сообщением, вокруг — искорки. */
-export function ReactionBurst({ emoji }: { emoji: string }) {
+export function MessageReactions({ reactions, meId, heartReplay, onReact }: {
+  reactions: Record<string, string[]>
+  meId: string
+  heartReplay: number
+  onReact: (emoji: string) => void
+}) {
+  const rail = useRef<HTMLDivElement>(null)
+  const previous = useRef({ reactions, heartReplay })
   const reduce = useReducedMotion()
-  if (reduce) return null
-  const sparks = Array.from({ length: 7 }, (_, i) => {
-    const a = (-160 + i * 23) * (Math.PI / 180)
-    return { x: Math.cos(a) * 46, y: Math.sin(a) * 46 - 10 }
-  })
+  const entries = Object.entries(reactions)
+
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = { reactions, heartReplay }
+    if (reduce || document.hidden) return
+    for (const badge of rail.current?.querySelectorAll<HTMLButtonElement>('[data-reaction]') ?? []) {
+      const emoji = badge.dataset.reaction!
+      const added = reactions[emoji].some(member => !before.reactions[emoji]?.includes(member))
+      if (added || (emoji === '❤️' && heartReplay !== before.heartReplay)) pulseBadge(badge)
+    }
+  }, [reactions, heartReplay, reduce])
+
+  if (!entries.length) return null
   return (
-    <span className="reaction-burst" aria-hidden>
-      <motion.span className="burst-main" initial={{ scale: 0.3, y: 10, opacity: 0 }} animate={{ scale: [0.3, 1.25, 1], y: -38, opacity: [0, 1, 1, 0] }} transition={{ duration: 1.5, times: [0, 0.25, 0.8, 1] }}>
-        <AnimatedEmoji emoji={emoji} size={64} />
-      </motion.span>
-      {sparks.map((s, i) => (
-        <motion.span key={i} className="burst-spark" initial={{ x: 0, y: 0, scale: 0.4, opacity: 0 }} animate={{ x: s.x, y: s.y, scale: 1, opacity: [0, 1, 0] }} transition={{ duration: 0.8, delay: 0.1 + i * 0.02 }}>
-          {emoji}
-        </motion.span>
+    <div
+      className="message-reactions"
+      ref={rail}
+      onPointerDown={event => event.stopPropagation()}
+      onPointerUp={event => event.stopPropagation()}
+      onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}
+    >
+      {entries.map(([emoji, who]) => (
+        <button
+          key={emoji}
+          type="button"
+          className="message-reaction"
+          data-reaction={emoji}
+          aria-label={`Реакция ${emoji}${who.length > 1 ? `, ${who.length}` : ''}`}
+          aria-pressed={who.includes(meId)}
+          onClick={event => {
+            event.stopPropagation()
+            onReact(emoji)
+          }}
+        >
+          <span className="message-reaction-disc" aria-hidden />
+          <span className="message-reaction-symbol" aria-hidden><Emoji ch={emoji} /></span>
+          {who.length > 1 && <small aria-hidden>{who.length}</small>}
+        </button>
       ))}
-    </span>
+    </div>
   )
+}
+
+function pulseBadge(badge: HTMLButtonElement) {
+  const symbol = badge.querySelector('.message-reaction-symbol')!
+  const disc = badge.querySelector('.message-reaction-disc')!
+  for (const element of [symbol, disc]) element.getAnimations().forEach(animation => animation.cancel())
+  symbol.animate([
+    { transform: 'scale(.45) rotate(-12deg)', offset: 0 },
+    { transform: 'scale(2.5) rotate(8deg)', offset: .19 },
+    { transform: 'scale(1.9) rotate(-7deg)', offset: .39 },
+    { transform: 'scale(2.25) rotate(5deg)', offset: .60 },
+    { transform: 'scale(1.16) rotate(-3deg)', offset: .88 },
+    { transform: 'scale(1) rotate(0deg)', offset: 1 },
+  ], { duration: 1500, easing: 'ease-in-out' })
+  disc.animate([
+    { opacity: 0, transform: 'scale(.65)', offset: 0 },
+    { opacity: 0, transform: 'scale(.65)', offset: .76 },
+    { opacity: 1, transform: 'scale(1.1)', offset: .93 },
+    { opacity: 1, transform: 'scale(1)', offset: 1 },
+  ], { duration: 1500 })
 }

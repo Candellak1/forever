@@ -81,36 +81,66 @@
   text-overflow: ellipsis;
 }
 
-.reaction {
+.live .row:has(.message-reactions) {
+  margin-bottom: 24px;
+}
+.message-reactions {
+  position: absolute;
+  top: calc(100% - 8px);
+  inset-inline-start: clamp(4px, calc(48% - 15px), calc(100% - 30px));
+  display: flex;
+  gap: 5px;
+  width: max-content;
+  z-index: 1;
+}
+.bubble.out .message-reactions {
+  inset-inline-start: auto;
+  inset-inline-end: clamp(4px, calc(48% - 15px), calc(100% - 30px));
+}
+.message-reaction {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #381b2b;
 }
-.reaction small {
-  font-size: 12px;
-  font-weight: 650;
-}
-.reaction-burst {
+.message-reaction-disc {
   position: absolute;
-  left: 50%;
-  bottom: 18px;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  z-index: 5;
+  inset: 0;
+  border-radius: inherit;
+  background: #fff;
+  box-shadow: 0 2px 6px #160c1850, inset 0 0 0 1px #ffffff90;
 }
-.burst-main {
-  position: absolute;
-  left: -32px;
-  top: -40px;
-  display: block;
+.message-reaction-symbol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font-size: 18px;
+  line-height: 1;
 }
-.burst-spark {
+.message-reaction-symbol .apple-emoji {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.message-reaction small {
   position: absolute;
-  left: -8px;
-  top: -10px;
-  font-size: 15px;
+  inset: auto -3px -2px auto;
+  min-width: 13px;
+  padding: 1px 2px;
+  border-radius: 8px;
+  background: white;
+  color: #592a44;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .anim-emoji {
@@ -747,26 +777,20 @@
   flex: none;
 }
 
-/* ——— Нижняя панель как верхняя: переписка уходит под размытое стекло ——— */
-.glass .live .composer-wrap {
+/* Переписка прокручивается под обеими панелями. */
+.live .composer-wrap {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 6;
-  background: var(--glass);
-  border-top: 1px solid var(--glass-edge);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  overflow: visible;
 }
-.glass .live .chat-main {
-  grid-row: 2 / -1;
-}
-.glass .live .chat-main .history {
+.live .chat-main .history {
   padding-bottom: calc(var(--composer-h, 72px) + 12px);
   scroll-padding-bottom: calc(var(--composer-h, 72px) + 12px);
 }
-.glass .live .to-new {
+.live .to-new {
   bottom: calc(var(--composer-h, 72px) + 12px);
 }
 
@@ -819,31 +843,57 @@
   vertical-align: bottom;
 }
 
-/* ——— Верхняя и нижняя панели чата: одинаковое лёгкое стекло ——— */
+/* Подложка панелей плавно растворяется в ленте. Плитки рисуются поверх неё. */
 :root {
   --bar: rgba(255, 240, 246, 0.28);
-  --bar-edge: rgba(255, 255, 255, 0.4);
   --pill-glass: rgba(255, 255, 255, 0.4);
   --pill-edge: rgba(255, 255, 255, 0.6);
 }
 :root[data-theme='dark'] {
   --bar: rgba(30, 18, 28, 0.3);
-  --bar-edge: rgba(255, 220, 238, 0.08);
   --pill-glass: rgba(72, 46, 64, 0.42);
   --pill-edge: rgba(255, 220, 238, 0.14);
 }
-.glass .live .chat-head,
-.glass .live .composer-wrap {
-  background: var(--bar);
-  backdrop-filter: blur(20px) saturate(170%);
-  -webkit-backdrop-filter: blur(20px) saturate(170%);
+.live .chat-head {
+  --bar-direction: to bottom;
+  --bar-layer-area: 0 0 -52px;
 }
-.glass .live .chat-head,
-.glass .live .composer-wrap {
+.live .composer-wrap {
+  --bar-direction: to top;
+  --bar-layer-area: -42px 0 0;
+}
+.live :is(.chat-head, .composer-wrap),
+.glass .live :is(.chat-head, .composer-wrap) {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border: 0;
   box-shadow: none;
 }
-/* Плитки внутри панели полупрозрачные: размытие уже даёт сама панель */
+.live :is(.chat-head, .composer-wrap)::before,
+.live :is(.chat-head, .composer-wrap)::after {
+  content: '';
+  position: absolute;
+  inset: var(--bar-layer-area);
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(var(--bar-direction), #000 calc(100% - var(--bar-feather)), #0009 calc(100% - var(--bar-feather) / 2), transparent);
+}
+.live :is(.chat-head, .composer-wrap)::before {
+  --bar-feather: 48px;
+  -webkit-backdrop-filter: blur(7px) saturate(120%);
+  backdrop-filter: blur(7px) saturate(120%);
+}
+.live :is(.chat-head, .composer-wrap)::after {
+  --bar-feather: 64px;
+  background: color-mix(in srgb, var(--canvas) 47%, transparent);
+  -webkit-backdrop-filter: blur(17px) saturate(135%);
+  backdrop-filter: blur(17px) saturate(135%);
+}
+.glass .live :is(.chat-head, .composer-wrap)::after {
+  background: var(--bar);
+}
+/* Плитки внутри панели используют размытие подложки. */
 .glass .live .composer-wrap :is(.message-tile, .media-btns button) {
   background: var(--pill-glass);
   border-color: var(--pill-edge);

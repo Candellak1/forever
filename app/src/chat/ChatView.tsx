@@ -20,7 +20,7 @@ import { TypingHearts } from '../screens/Chat'
 import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceButton } from './Voice'
 import { PhotoBubble } from './Attachment'
-import { ReactionBurst, ReactionPicker, QUICK_REACTIONS } from './Reactions'
+import { MessageReactions, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
 import './live.css'
 import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
@@ -121,7 +121,6 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   const [selecting, setSelecting] = useState<Set<string> | null>(null)
   const [sheet, setSheet] = useState<Sheet>(null)
   const [toast, setToast] = useState('')
-  const [bursts, setBursts] = useState<{ id: number; msgId: string; emoji: string }[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [busy, setBusy] = useState(false)
   const [panel, setPanel] = useState<'emoji' | 'media' | null>(null)
@@ -243,9 +242,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   }
 
   const react = (m: ChatMsg, emoji: string) => {
-    const adding = !m.reactions[emoji]?.includes(me.id)
     void toggleReaction(m.id, emoji)
-    if (adding) setBursts((b) => [...b, { id: Date.now(), msgId: m.id, emoji }])
   }
 
   const byId = (id?: string) => (id ? chat.messages.find((m) => m.id === id) : undefined)
@@ -432,13 +429,8 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
                     setEditing(null)
                     inputRef.current?.focus()
                   }}
-                  onDouble={() => {
-                    if (!m.reactions['❤️']?.includes(me.id)) react(m, '❤️')
-                    else setBursts((b) => [...b, { id: Date.now(), msgId: m.id, emoji: '❤️' }])
-                  }}
                   query={search ? query : undefined}
                   hit={m.id === hitId}
-                  burst={bursts.filter((b) => b.msgId === m.id)}
                 />
               </motion.div>
             )
@@ -849,21 +841,22 @@ function MessageRow(props: {
   onQuote: () => void
   partnerName: string
   onReply: () => void
-  onDouble: () => void
   query?: string
   hit?: boolean
-  burst: { id: number; emoji: string }[]
 }) {
   const { m, mine } = props
+  const [heartReplay, setHeartReplay] = useState(0)
   const side = mine ? 'out' : 'in'
   const tappable = !m.deleted && ['text', 'gesture', 'file', 'voice', 'circle'].includes(m.kind)
   const { shift, handlers: press } = useBubbleGestures({
     onLong: props.onLong,
     onTap: props.onTap,
     onReply: m.deleted ? undefined : props.onReply,
-    onDouble: tappable ? props.onDouble : undefined,
+    onDouble: tappable ? () => {
+      if (m.reactions['❤️']?.includes(props.meId)) setHeartReplay(count => count + 1)
+      else props.onReact('❤️')
+    } : undefined,
   })
-  const reactions = Object.entries(m.reactions)
 
   let body: ReactNode
   if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
@@ -905,27 +898,7 @@ function MessageRow(props: {
           {time(m.createdAt)}
           {mine && <ReadMark m={m} partnerId={props.partnerId} />}
         </span>
-        {reactions.length > 0 && (
-          <div className="reactions">
-            {reactions.map(([e, who]) => (
-              <motion.button
-                key={e}
-                className={`reaction ${who.includes(props.meId) ? 'mine' : ''}`}
-                aria-label={`Реакция ${e}${who.length > 1 ? `, ${who.length}` : ''}`}
-                onClick={(ev) => (ev.stopPropagation(), props.onReact(e))}
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ type: 'spring', stiffness: 600, damping: 14 }}
-              >
-                {e}
-                {who.length > 1 && <small>{who.length}</small>}
-              </motion.button>
-            ))}
-          </div>
-        )}
-        {props.burst.map((b) => (
-          <ReactionBurst key={b.id} emoji={b.emoji} />
-        ))}
+        <MessageReactions reactions={m.reactions} meId={props.meId} heartReplay={heartReplay} onReact={props.onReact} />
       </div>
       {m.status === 'error' && (
         <button className="retry" onClick={props.onRetry}>
