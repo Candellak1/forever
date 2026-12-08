@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useBack } from '../app/back'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { sendMessage, useChat, type ChatMsg } from '../data/chat'
@@ -230,6 +231,7 @@ function Preview({ g, onBack, onSent }: { g: Gesture; onBack?: () => void; onSen
 }
 
 function Sheet({ title, onClose, children, className = '' }: { title: string; onClose: () => void; children: React.ReactNode; className?: string }) {
+  useBack(true, onClose)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -469,6 +471,7 @@ export function OpenWhenSheet({ onClose, onSent }: { onClose: () => void; onSent
 // Чтение письма: печать ломается, конверт раскрывается, письмо проявляется.
 export function LetterReader() {
   const reading = readingStore.use()
+  useBack(Boolean(reading), () => readingStore.set(null))
   const reduce = useReducedMotion()
   return createPortal(
     <AnimatePresence>

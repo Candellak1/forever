@@ -769,3 +769,86 @@
 .glass .live .to-new {
   bottom: calc(var(--composer-h, 72px) + 12px);
 }
+
+/* ——— Эмодзи Apple ——— */
+.apple-emoji {
+  display: inline-block;
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0 0.03em;
+  vertical-align: -0.3em;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.emoji-grid button .apple-emoji {
+  width: 76%;
+  height: 76%;
+  margin: 0;
+  vertical-align: middle;
+}
+.emoji-tabs .apple-emoji {
+  margin: 0;
+  vertical-align: middle;
+}
+/* Сообщение из 1–3 эмодзи — крупно, без пузыря */
+.glass .live .bubble.jumbo,
+.live .bubble.jumbo {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 2px 0;
+}
+.live .bubble.jumbo::after {
+  display: none;
+}
+.live .bubble.jumbo .text .apple-emoji {
+  width: 64px;
+  height: 64px;
+  vertical-align: middle;
+}
+.live .bubble.jumbo .meta {
+  float: none;
+  display: inline-flex;
+  margin: 4px 0 0 6px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  vertical-align: bottom;
+}
+
+/* ——— Верхняя и нижняя панели чата: одинаковое лёгкое стекло ——— */
+:root {
+  --bar: rgba(255, 240, 246, 0.28);
+  --bar-edge: rgba(255, 255, 255, 0.4);
+  --pill-glass: rgba(255, 255, 255, 0.4);
+  --pill-edge: rgba(255, 255, 255, 0.6);
+}
+:root[data-theme='dark'] {
+  --bar: rgba(30, 18, 28, 0.3);
+  --bar-edge: rgba(255, 220, 238, 0.08);
+  --pill-glass: rgba(72, 46, 64, 0.42);
+  --pill-edge: rgba(255, 220, 238, 0.14);
+}
+.glass .live .chat-head,
+.glass .live .composer-wrap {
+  background: var(--bar);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+}
+.glass .live .chat-head {
+  border-bottom: 1px solid var(--bar-edge);
+}
+.glass .live .composer-wrap {
+  border-top: 1px solid var(--bar-edge);
+}
+/* Плитки внутри панели полупрозрачные: размытие уже даёт сама панель */
+.glass .live .composer-wrap :is(.message-tile, .media-btns button) {
+  background: var(--pill-glass);
+  border-color: var(--pill-edge);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}

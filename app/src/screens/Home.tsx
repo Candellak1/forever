@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useBack } from '../app/back'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SolidHeart, Wordmark } from '../brand/Brand'
@@ -223,6 +224,7 @@ function ago(at: number) {
 
 // Выбор своего настроения. Видно обоим, через сутки исчезает само.
 function MoodSheet({ current, onClose }: { current: MoodId | null; onClose: () => void }) {
+  useBack(true, onClose)
   const [picked, setPicked] = useState<MoodId | null>(current)
   const [error, setError] = useState('')
   const choose = async (id: MoodId | null) => {

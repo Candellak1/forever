@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
+import { useBack } from './back'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { preparePhoto } from '../chat/preparePhoto'
@@ -116,6 +117,7 @@ function AddMemory({ onClose }: { onClose: () => void }) {
 }
 
 function Viewer({ m, onClose }: { m: Memory; onClose: () => void }) {
+  useBack(true, onClose)
   const chat = useChat()
   const [confirm, setConfirm] = useState(false)
   const [error, setError] = useState('')
@@ -177,6 +179,7 @@ function Viewer({ m, onClose }: { m: Memory; onClose: () => void }) {
 }
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useBack(true, onClose)
   return createPortal(
     <motion.div className="sheet-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.section className="sheet-panel glass-sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 380, damping: 36 }}>

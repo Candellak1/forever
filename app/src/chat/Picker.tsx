@@ -5,6 +5,7 @@ import { Icon } from '../ui/Icons'
 import { useObjectUrl, useAttachment } from './useAttachment'
 import type { ChatMsg } from '../data/chat'
 import { preparePhoto } from './preparePhoto'
+import { Emoji } from './appleEmoji'
 
 export type Item = { blob: Blob; name: string; previewVideo?: Blob; kind: 'file' | 'photo' }
 
@@ -196,7 +197,7 @@ export function EmojiPicker({ insert }: { insert: (value: string) => void }) {
   const found = q && groups ? groups.flatMap((g) => g.list.filter(([, names]) => names.includes(q))).slice(0, 160) : []
   const grid = (list: string[]) => (
     <div className="emoji-grid">
-      {list.map((emoji, i) => <button key={emoji + i} aria-label={emoji} onClick={() => pick(emoji)}>{emoji}</button>)}
+      {list.map((emoji, i) => <button key={emoji + i} aria-label={emoji} onClick={() => pick(emoji)}><Emoji ch={emoji} /></button>)}
     </div>
   )
 
@@ -215,7 +216,7 @@ export function EmojiPicker({ insert }: { insert: (value: string) => void }) {
       {all.map(([title], i) => (
         <button key={title} aria-label={title} aria-pressed={!q && i === active} onClick={() => jump(i)}>
           {!q && i === active && <motion.span layoutId="emoji-tab" className="emoji-tab-pill" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
-          <span>{i ? tabIcons[i - 1] : <Icon name="clock" size={20} />}</span>
+          <span>{i ? <Emoji ch={tabIcons[i - 1]} size={24} /> : <Icon name="clock" size={20} />}</span>
         </button>
       ))}
     </nav>

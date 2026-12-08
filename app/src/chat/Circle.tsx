@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { signalRecording, useChat, type ChatMsg } from '../data/chat'
 import { circleShapes, shapeNames, type CircleShape } from '../screens/data'
 import { Icon } from '../ui/Icons'
-import { ShapeBadge, ShapeHalo, ShapeProgress, VideoFrame } from '../ui/ShapedVideo'
+import { ShapeBadge, ShapeHalo, ShapeProgress, ShapeScrubber, VideoFrame } from '../ui/ShapedVideo'
 import { markSeen, useSeen } from '../data/seen'
 import { AttachmentDialog } from './Attachment'
 import { useAttachment, useObjectUrl } from './useAttachment'
@@ -431,9 +431,20 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
             onPause={() => setPaused(true)} onPlay={() => setPaused(false)} onEnded={close}
             onError={() => { setHeader(null); setBroken(true) }} />}
         </VideoFrame>
-        {active && <ShapeProgress shape={shape} read={() => duration ? (ref.current?.currentTime ?? 0) / duration : 0} />}
+        {active && !paused && <ShapeProgress shape={shape} read={() => duration ? (ref.current?.currentTime ?? 0) / duration : 0} />}
+        {active && paused && duration > 0 && (
+          <ShapeScrubber
+            shape={shape}
+            progress={progress}
+            onSeek={(p) => {
+              const video = ref.current
+              if (!video) return
+              video.currentTime = p * duration
+              setElapsed(p * duration)
+            }}
+          />
+        )}
         {!active && unseen && <ShapeHalo shape={shape} />}
-        {active && paused && <span className="circle-play"><Icon name="play" /></span>}
       </button>}
     <span className="circle-time">{clock(Math.ceil(active ? remaining : duration))}</span>
     {header && createPortal(<div className="watch-bar" onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>

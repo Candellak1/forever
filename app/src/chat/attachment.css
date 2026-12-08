@@ -165,3 +165,40 @@
 .circle-bubble video {
   pointer-events: none;
 }
+
+/* Перемотка кружка на паузе */
+.shape-scrub,
+.circle-bubble button > svg.shape-scrub {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.scrub-track,
+.scrub-done {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 0.014;
+}
+.scrub-track {
+  stroke: rgba(255, 255, 255, 0.4);
+}
+.scrub-done {
+  stroke: rgba(255, 255, 255, 0.95);
+}
+.scrub-knob {
+  fill: #fff;
+  pointer-events: all;
+  cursor: grab;
+  touch-action: none;
+  filter: drop-shadow(0 0 0.01px rgba(0, 0, 0, 0.4));
+}
+.shape-scrub {
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.35));
+}
+.scrub-knob {
+  stroke: transparent;
+  stroke-width: 0.07;
+}

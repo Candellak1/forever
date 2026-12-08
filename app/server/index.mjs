@@ -533,7 +533,7 @@ function serveStatic(req, res, pathname) {
   let file = join(DIST, safe)
   if (!file.startsWith(DIST) || !existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html')
   if (!existsSync(file)) return send(res, 503, { error: 'Клиент не собран: npm run build' })
-  const immutable = file.includes(`${join(DIST, 'assets')}`)
+  const immutable = file.includes(`${join(DIST, 'assets')}`) || file.includes(`${join(DIST, 'emoji')}`)
   res.writeHead(200, {
     'content-type': STATIC_TYPES[extname(file)] ?? 'application/octet-stream',
     'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',

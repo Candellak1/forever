@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { motion } from 'motion/react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { shapeNames, type CircleShape } from '../screens/data'
 
 const CAT_HEAD = 'M.1 .5C.1 .34 .13 .21 .18 .11Q.21 .05 .25 .09L.36 .21Q.5 .17 .64 .21L.75 .09Q.79 .05 .82 .11C.87 .21 .9 .34 .9 .5C.9 .73 .72 .87 .5 .87C.28 .87 .1 .73 .1 .5Z'
@@ -136,6 +137,76 @@ export function ShapeProgress({ shape, read, className = '' }: { shape: CircleSh
       <path className="glow" ref={(el) => { if (el) lines.current[0] = el }} d={d} pathLength={1} strokeDasharray="0 1" />
       <path className="line" ref={(el) => { if (el) lines.current[1] = el }} d={d} pathLength={1} strokeDasharray="0 1" />
     </svg>
+  )
+}
+
+// Перемотка на паузе: по контуру формы выезжает полоска, на месте остановки — кружок-ползунок.
+// Ползунок тянется пальцем вдоль контура, кружок перематывается туда, где его отпустили.
+const INSET = 0.07
+const SCALE = 1 - INSET * 2
+export function ShapeScrubber({ shape, progress, onSeek }: { shape: CircleShape; progress: number; onSeek: (p: number) => void }) {
+  const svg = useRef<SVGSVGElement>(null)
+  const geo = useRef<SVGPathElement>(null)
+  const [samples, setSamples] = useState<{ x: number; y: number }[]>([])
+  const dragging = useRef(false)
+  const d = shapeOutline[shape] ?? shapeOutline.circle
+  useLayoutEffect(() => {
+    const path = geo.current
+    if (!path) return
+    const total = path.getTotalLength()
+    const list = Array.from({ length: 241 }, (_, i) => path.getPointAtLength((i / 240) * total))
+    // Точки контура читаются из DOM после отрисовки пути.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setSamples(list.map((pt) => ({ x: INSET + pt.x * SCALE, y: INSET + pt.y * SCALE })))
+  }, [d])
+  const knob = samples[Math.round(Math.max(0, Math.min(1, progress)) * 240)]
+  const seekTo = (clientX: number, clientY: number) => {
+    const el = svg.current
+    const ctm = el?.getScreenCTM()
+    if (!el || !ctm || !samples.length) return
+    const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse())
+    let best = 0
+    let bestDist = Infinity
+    samples.forEach((s, i) => {
+      const dist = (s.x - pt.x) ** 2 + (s.y - pt.y) ** 2
+      if (dist < bestDist) {
+        bestDist = dist
+        best = i
+      }
+    })
+    onSeek(best / 240)
+  }
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation()
+  return (
+    <motion.svg ref={svg} className="shape-scrub" viewBox="0 0 1 1" aria-hidden initial={{ opacity: 0, scale: 1.06 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.3 }}>
+      <path ref={geo} d={d} fill="none" stroke="none" />
+      <g transform={`translate(${INSET} ${INSET}) scale(${SCALE})`}>
+        <motion.path className="scrub-track" d={d} pathLength={1} initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, ease: 'easeOut' }} />
+        <path className="scrub-done" d={d} pathLength={1} strokeDasharray={`${Math.max(0, Math.min(1, progress))} 1`} />
+      </g>
+      {knob && (
+        <motion.circle
+          className="scrub-knob"
+          cx={knob.x}
+          cy={knob.y}
+          r={0.034}
+          initial={{ r: 0 }}
+          animate={{ r: 0.034 }}
+          transition={{ delay: 0.25, type: 'spring', stiffness: 500, damping: 22 }}
+          onPointerDown={(e) => {
+            stop(e)
+            dragging.current = true
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => dragging.current && seekTo(e.clientX, e.clientY)}
+          onPointerUp={(e) => {
+            stop(e)
+            dragging.current = false
+          }}
+          onClick={stop}
+        />
+      )}
+    </motion.svg>
   )
 }
 

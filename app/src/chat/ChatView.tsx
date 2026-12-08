@@ -1,4 +1,5 @@
 import { Calls } from './Calls'
+import { useBack } from '../app/back'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -24,6 +25,7 @@ import '../screens/chat.css'
 import './live.css'
 import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
 import { ChatProfile } from './Profile'
+import { EmojiText, isJumbo } from './appleEmoji'
 import { GestureCard, LoveSheet } from '../love/Love'
 import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
@@ -155,6 +157,15 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
       if (kind) setEffect({ kind, id: Date.now() })
     }
   }, [visible, openedAt, prefs.effects])
+
+  // Кнопка «Назад» закрывает верхний уровень чата: меню, шторки, панели, поиск, выбор, профиль.
+  useBack(Boolean(menuFor), () => setMenuFor(null))
+  useBack(Boolean(sheet), () => setSheet(null))
+  useBack(Boolean(panel), () => setPanel(null))
+  useBack(search !== null, () => setSearch(null))
+  useBack(Boolean(selecting), () => setSelecting(null))
+  useBack(profile, () => setProfile(false))
+  useBack(loveOpen, () => setLoveOpen(false))
 
   const updateDraft = (value: string) => {
     if (value === draft) return
@@ -861,7 +872,7 @@ function MessageRow(props: {
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} />
   else if (m.kind === 'gesture') body = <GestureCard m={m} from={mine ? undefined : props.partnerName} />
   else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
-  else body = <span className="text"><Highlight text={m.text} query={props.query} /></span>
+  else body = <span className="text">{props.query ? <Highlight text={m.text} query={props.query} /> : <EmojiText text={m.text} />}</span>
 
   return (
     <motion.div
@@ -878,7 +889,7 @@ function MessageRow(props: {
         </span>
       )}
       <div
-        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${props.hit ? 'search-hit' : ''}`}
+        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${props.hit ? 'search-hit' : ''} ${m.kind === 'text' && !m.deleted && !props.reply && isJumbo(m.text) ? 'jumbo' : ''}`}
         style={shift ? { transform: `translateX(${shift}px)`, transition: 'none' } : undefined}
         {...press}
       >

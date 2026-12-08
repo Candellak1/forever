@@ -1,4 +1,5 @@
 import { AnimatePresence } from 'motion/react'
+import { useBack } from './back'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { GestureOverlay, LetterReader } from '../love/Love'
 import { playGesture } from '../love/store'
@@ -42,6 +43,9 @@ export function App() {
   const [stage, setStage] = useState<Stage>(() => (forceFirst || !readGiftDone() ? 'gift' : 'splash'))
   const [tab, setTab] = useState<TabId>(() => params.get('chat') === '1' ? 'chat' : 'home')
   const [settings, setSettings] = useState<false | 'all' | 'wallpaper'>(false)
+  // Кнопка «Назад»: из раздела — в дом, из настроек — туда, откуда открыли.
+  useBack(tab !== 'home', () => setTab('home'))
+  useBack(Boolean(settings), () => setSettings(false))
   const [firstSplash, setFirstSplash] = useState(false)
   const [landed, setLanded] = useState(false)
   const prefs = usePrefs()

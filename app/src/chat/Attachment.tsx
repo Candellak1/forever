@@ -3,11 +3,13 @@ import type { ChatMsg } from '../data/chat'
 import { useAttachment } from './useAttachment'
 import { Icon } from '../ui/Icons'
 import './attachment.css'
+import { useBack } from '../app/back'
 
 export function AttachmentDialog({ title, children, onClose }: {
   title: string; children: ReactNode; onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  useBack(true, onClose)
   useEffect(() => {
     const dialog = ref.current
     dialog?.showModal()
