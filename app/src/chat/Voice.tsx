@@ -1,3 +1,4 @@
+import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { markHeard, signalRecording, useChat, type ChatMsg } from '../data/chat'
 import { currentPrefs } from '../app/prefs'
@@ -39,46 +40,99 @@ type VoiceSession = {
   started?: number
   outcome?: 'send' | 'cancel'
   locked?: boolean
+  duration?: number
   audio?: AudioContext
   analyser?: AnalyserNode
   levels: number[]
+}
+
+const fmtTenths = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')},${Math.floor((s * 10) % 10)}`
+const CANCEL_AT = 110
+const LOCK_AT = 70
+
+// Отмена записи: запись рассыпается розовой пылью и улетает в корзину.
+function CancelDust() {
+  const bits = Array.from({ length: 28 }, (_, i) => ({
+    x: 64 + ((i * 37) % 70),
+    y: ((i * 53) % 28) - 14,
+    mx: 50 + ((i * 29) % 40),
+    my: ((i * 17) % 30) - 22,
+    s: 3 + (i % 3),
+    d: (i % 7) * 0.03,
+  }))
+  return (
+    <div className="rec-trash" aria-label="Запись удалена">
+      <span className="rec-bin">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path className="rec-bin-lid" d="M4 6h16M9 6V4h6v2" />
+          <path d="M6 6l1 14h10l1-14M10 10v6m4-6v6" />
+        </svg>
+      </span>
+      {bits.map((b, i) => (
+        <i
+          key={i}
+          style={{ width: b.s, height: b.s, animationDelay: `${0.12 + b.d}s`, ['--x0' as string]: `${b.x}px`, ['--y0' as string]: `${b.y}px`, ['--mx' as string]: `${b.mx}px`, ['--my' as string]: `${b.my}px` }}
+        />
+      ))}
+    </div>
+  )
 }
 
 export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
   const [mode, setMode] = useState<'idle' | 'held' | 'locked' | 'finishing'>('idle')
   const [elapsed, setElapsed] = useState(0)
   const [live, setLive] = useState<number[]>([])
+  const [drag, setDrag] = useState({ x: 0, y: 0 })
+  const [paused, setPaused] = useState(false)
+  const [dust, setDust] = useState(0)
   const suppressClick = useRef(false)
   const gesture = useRef<{ id: number; x: number; y: number } | null>(null)
   const session = useRef<VoiceSession | null>(null)
+  const pausedFor = useRef(0)
+  const pausedAt = useRef(0)
 
-  function finish(outcome: 'send' | 'cancel') {
+  const recorded = () => {
+    const started = session.current?.started
+    if (started === undefined) return 0
+    const now = pausedAt.current || performance.now()
+    return (now - started - pausedFor.current) / 1000
+  }
+
+  function finish(outcome: 'send' | 'cancel', animate = outcome === 'cancel') {
     const current = session.current
     if (!current || current.outcome) return
     if (!current.recorder) outcome = 'cancel'
     current.outcome = outcome
+    current.duration = recorded()
     gesture.current = null
+    setDrag({ x: 0, y: 0 })
+    setPaused(false)
     void current.audio?.close().catch(() => undefined)
     signalRecording('voice', false)
     if (outcome === 'cancel') {
       session.current = null
-      if (current.recorder?.state === 'recording') current.recorder.stop()
+      if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
       current.stream?.getTracks().forEach(track => track.stop())
       setMode('idle')
+      if (animate) {
+        navigator.vibrate?.(25)
+        setDust((d) => d + 1)
+        window.setTimeout(() => setDust(0), 1100)
+      }
     } else {
       setMode('finishing')
-      if (current.recorder?.state === 'recording') current.recorder.stop()
+      if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
     }
   }
 
   useEffect(() => {
-    const hide = () => { if (document.hidden) finish('cancel') }
+    const hide = () => { if (document.hidden) finish('cancel', false) }
     document.addEventListener('visibilitychange', hide)
     return () => {
       document.removeEventListener('visibilitychange', hide)
       const current = session.current
       session.current = null
-      if (current?.recorder?.state === 'recording') current.recorder.stop()
+      if (current?.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
       current?.stream?.getTracks().forEach(track => track.stop())
       if (current) signalRecording('voice', false)
     }
@@ -87,10 +141,8 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
   useEffect(() => {
     if (mode !== 'held' && mode !== 'locked') return
     const timer = window.setInterval(() => {
-      const started = session.current?.started
-      if (started === undefined) return
-      const seconds = (performance.now() - started) / 1000
-      setElapsed(seconds)
+      if (session.current?.started === undefined || pausedAt.current) return
+      setElapsed(recorded())
       const analyser = session.current?.analyser
       if (analyser) {
         const data = new Uint8Array(analyser.fftSize)
@@ -105,17 +157,37 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
     return () => window.clearInterval(timer)
   }, [mode])
 
+  function togglePause() {
+    const recorder = session.current?.recorder
+    if (!recorder) return
+    if (recorder.state === 'recording') {
+      recorder.pause()
+      pausedAt.current = performance.now()
+      setPaused(true)
+    } else if (recorder.state === 'paused') {
+      pausedFor.current += performance.now() - pausedAt.current
+      pausedAt.current = 0
+      recorder.resume()
+      setPaused(false)
+    }
+  }
+
   async function begin(locked: boolean) {
     if (session.current) return
     const current: VoiceSession = { locked, levels: [] }
     session.current = current
+    pausedFor.current = 0
+    pausedAt.current = 0
     setElapsed(0)
     setLive([])
+    setPaused(false)
+    setDust(0)
     setMode(locked ? 'locked' : 'held')
+    navigator.vibrate?.(12)
     onStart()
     const fail = () => {
       if (session.current !== current) return
-      finish('cancel')
+      finish('cancel', false)
       onError('Не удалось записать голосовое. Проверь доступ к микрофону.')
     }
     try {
@@ -152,7 +224,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
           return
         }
         const blob = new Blob(chunks, { type: (recorder.mimeType || chunks[0]?.type || 'audio/webm').split(';')[0] })
-        if (blob.size) onSend(blob, (performance.now() - (current.started ?? performance.now())) / 1000, encodeWave(current.levels))
+        if (blob.size) onSend(blob, current.duration ?? 0, encodeWave(current.levels))
       }
       recorder.start(250)
       current.started = performance.now()
@@ -160,20 +232,54 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
     } catch { fail() }
   }
 
+  const level = live.length ? Math.min(1, live[live.length - 1] * 5) : 0
+  const recording = mode === 'held' || mode === 'locked'
+  const cancelProgress = Math.min(1, -drag.x / CANCEL_AT)
+  const lockProgress = Math.min(1, -drag.y / LOCK_AT)
+
   return <>
-    {mode !== 'idle' && <div className={`hold-voice ${mode}`} aria-label="Запись голосового">
-      <span className="rec-dot" aria-hidden />
-      <span className="rec-time">{fmt(elapsed)}</span>
-      <span className="rec-wave" aria-hidden>
-        {Array.from({ length: 28 }, (_, i) => {
-          const v = live[live.length - 28 + i]
-          return <i key={i} style={{ height: v === undefined ? 3 : 3 + Math.min(1, v * 5) * 22 }} />
-        })}
-      </span>
-      {mode === 'held' ? <span className="rec-cancel"><span aria-hidden>‹</span> Отмена</span> : <button onClick={() => finish('cancel')}>Удалить</button>}
-      {mode === 'held' && <span className="voice-lock" aria-hidden><svg width="14" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="2" y="7" width="10" height="8" rx="2"/><path d="M4.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>↑</span>}
+    {recording && <div className={`hold-voice ${mode}`} aria-label="Запись голосового">
+      <span className={`rec-dot ${paused ? 'paused' : ''}`} aria-hidden />
+      <span className="rec-time">{fmtTenths(elapsed)}</span>
+      {mode === 'held' ? (
+        <span className="rec-slide" style={{ transform: `translateX(${drag.x * 0.6}px)`, opacity: 1 - cancelProgress * 0.9 }}>
+          ‹ Влево — отмена
+        </span>
+      ) : (
+        <>
+          <span className="rec-wave" aria-hidden>
+            {Array.from({ length: 22 }, (_, i) => {
+              const v = live[live.length - 22 + i]
+              return <i key={i} style={{ height: v === undefined ? 3 : 3 + Math.min(1, v * 5) * 20 }} />
+            })}
+          </span>
+          <button className="rec-cancel-btn" onClick={() => finish('cancel')}>Отмена</button>
+        </>
+      )}
+      <motion.span
+        className={`rec-lock ${mode}`}
+        aria-hidden={mode === 'held'}
+        initial={{ opacity: 0, y: 12, scale: 0.8 }}
+        animate={{ opacity: 1, y: mode === 'held' ? drag.y * 0.5 : 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+      >
+        {mode === 'held' ? (
+          <>
+            <svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+              <rect x="3" y="9" width="12" height="9" rx="2.5" fill="currentColor" stroke="none" />
+              <path d={`M5.5 9V6.5a3.5 3.5 0 0 1 7 0V${9 - lockProgress * 3}`} />
+            </svg>
+            <span className="rec-lock-arrow">⌃</span>
+          </>
+        ) : (
+          <button aria-label={paused ? 'Продолжить запись' : 'Пауза'} onClick={togglePause}>
+            {paused ? <Icon name="mic" size={20} /> : <span className="pause-bars" />}
+          </button>
+        )}
+      </motion.span>
     </div>}
-    <button className="round-btn voice-gesture" type="button" disabled={mode === 'finishing'}
+    {dust > 0 && <CancelDust key={dust} />}
+    <button className={`round-btn voice-gesture ${recording ? 'recording' : ''}`} type="button" disabled={mode === 'finishing'}
       aria-label={mode === 'locked' ? 'Отправить голосовое' : 'Записать голосовое'}
       onContextMenu={event => event.preventDefault()}
       onPointerDown={event => {
@@ -181,7 +287,6 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
         suppressClick.current = false
         if (mode !== 'idle') return
         event.currentTarget.setPointerCapture(event.pointerId)
-        suppressClick.current = false
         gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
         void begin(false)
       }}
@@ -189,23 +294,29 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
         const start = gesture.current
         const current = session.current
         if (!start || start.id !== event.pointerId || !current || current.locked) return
-        const left = start.x - event.clientX
-        const up = start.y - event.clientY
-        if (left > 65 && left > up) finish('cancel')
-        else if (up > 60) {
+        const left = Math.max(0, start.x - event.clientX)
+        const up = Math.max(0, start.y - event.clientY)
+        // Тянем в одну сторону: влево — отмена, вверх — закрепить.
+        const next = left > up ? { x: -Math.min(left, CANCEL_AT + 30), y: 0 } : { x: 0, y: -Math.min(up, LOCK_AT + 20) }
+        setDrag(next)
+        if (left >= CANCEL_AT && left > up) finish('cancel')
+        else if (up >= LOCK_AT) {
           suppressClick.current = true
           current.locked = true
+          navigator.vibrate?.(15)
+          setDrag({ x: 0, y: 0 })
           setMode('locked')
         }
       }}
       onPointerUp={event => {
         if (gesture.current?.id !== event.pointerId) return
         gesture.current = null
+        setDrag({ x: 0, y: 0 })
         const current = session.current
-        if (!current?.locked) finish(current?.recorder ? 'send' : 'cancel')
+        if (!current?.locked) finish(current?.recorder ? 'send' : 'cancel', false)
       }}
-      onLostPointerCapture={() => { if (gesture.current && !session.current?.locked) finish('cancel') }}
-      onPointerCancel={() => { if (!session.current?.locked) finish('cancel') }}
+      onLostPointerCapture={() => { if (gesture.current && !session.current?.locked) finish('cancel', false) }}
+      onPointerCancel={() => { if (!session.current?.locked) finish('cancel', false) }}
       onClick={event => {
         if (event.detail !== 0 && suppressClick.current) {
           suppressClick.current = false
@@ -216,6 +327,24 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
         } else if (event.detail === 0 && mode === 'idle') void begin(true)
       }}>
       <Icon name={mode === 'locked' ? 'send' : 'mic'} />
+      {recording && (
+        <motion.span
+          className="rec-orb"
+          aria-hidden
+          initial={{ scale: 0.5, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1, x: drag.x, y: drag.y }}
+          transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+        >
+          <span className="rec-orb-glow" style={{ transform: `scale(${1 + level * 0.45})` }} />
+          <span className="rec-orb-core">
+            {mode === 'locked' ? (
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12 2-12 2Z" /></svg>
+            ) : (
+              <Icon name="mic" size={26} />
+            )}
+          </span>
+        </motion.span>
+      )}
     </button>
   </>
 }
