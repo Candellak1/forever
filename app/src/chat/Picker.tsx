@@ -145,13 +145,20 @@ const loadEmoji = () => (emojiData ??= import('./emoji-data.json').then((m) => m
 // Значки вкладок по порядку групп из emoji-data.json.
 const tabIcons = ['😊', '👋', '🐻', '🍓', '🏠', '⚽', '💡', '💟', '🏳️']
 const RECENT_KEY = 'forever.recent'
+const RECENT_REACTIONS_KEY = 'forever.recentReactions'
 const starter = '❤️ 🥰 😘 🤗 🥺 😂 🫶 💕 😍 🥹 😭 😳 🙏 🤍 ✨ 🌷'
 
-// Полный набор эмодзи по категориям, недавние и поиск по русским названиям.
-// Рисует системный шрифт телефона: на iPhone — эмодзи Apple, на Android — Google.
-export function EmojiPicker({ insert }: { insert: (value: string) => void }) {
+type EmojiPickerProps =
+  | { insert: (value: string) => void }
+  | { react: (value: string) => void; selected?: string }
+
+// Общий каталог Apple для клавиатуры и реакций.
+export function EmojiPicker(props: EmojiPickerProps) {
+  const isReaction = 'react' in props
+  const recentKey = isReaction ? RECENT_REACTIONS_KEY : RECENT_KEY
+  const searchLabel = isReaction ? 'Найти реакцию' : 'Найти эмодзи'
   const [recent, setRecent] = useState(() => {
-    try { return localStorage.getItem(RECENT_KEY) || starter } catch { return starter }
+    try { return localStorage.getItem(recentKey) || starter } catch { return starter }
   })
   const [groups, setGroups] = useState<EmojiGroup[] | null>(null)
   const [active, setActive] = useState(0)
@@ -180,10 +187,11 @@ export function EmojiPicker({ insert }: { insert: (value: string) => void }) {
   }, [groups, query])
 
   const pick = (emoji: string) => {
-    insert(emoji)
+    if (isReaction) props.react(emoji)
+    else props.insert(emoji)
     const next = [...new Set([emoji, ...recent.split(' ').filter(Boolean)])].slice(0, 32).join(' ')
     setRecent(next)
-    try { localStorage.setItem(RECENT_KEY, next) } catch { /* приватный режим */ }
+    try { localStorage.setItem(recentKey, next) } catch { /* приватный режим */ }
   }
   const jump = (i: number) => {
     setActive(i)
@@ -194,10 +202,15 @@ export function EmojiPicker({ insert }: { insert: (value: string) => void }) {
 
   const all: [string, string][] = [['Недавние', recent], ...(groups ?? []).map((g): [string, string] => [g.title, ''])]
   const q = query.trim().toLowerCase()
-  const found = q && groups ? groups.flatMap((g) => g.list.filter(([, names]) => names.includes(q))).slice(0, 160) : []
+  const found = q && groups ? groups.flatMap((g) => g.list.filter(([emoji, names]) => emoji.includes(q) || names.includes(q))).slice(0, 160) : []
   const grid = (list: string[]) => (
     <div className="emoji-grid">
-      {list.map((emoji, i) => <button key={emoji + i} aria-label={emoji} onClick={() => pick(emoji)}><Emoji ch={emoji} /></button>)}
+      {list.map((emoji, i) => (
+        <button key={emoji + i} type="button" aria-label={isReaction ? `Поставить ${emoji}` : emoji}
+          aria-pressed={isReaction ? props.selected === emoji : undefined} onClick={() => pick(emoji)}>
+          <Emoji ch={emoji} />
+        </button>
+      ))}
     </div>
   )
 
@@ -205,12 +218,12 @@ export function EmojiPicker({ insert }: { insert: (value: string) => void }) {
     <div className="emoji-top">
       <label className="emoji-search">
         <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="8" cy="8" r="6"/><path d="m16.5 16.5-4.3-4.3"/></svg>
-        <span className="sr-only">Найти эмодзи</span>
-        <input type="search" value={query} placeholder="Найти эмодзи" onChange={(e) => setQuery(e.target.value)} />
+        <span className="sr-only">{searchLabel}</span>
+        <input type="search" value={query} placeholder={searchLabel} onChange={(e) => setQuery(e.target.value)} />
       </label>
-      <button className="emoji-erase" aria-label="Стереть" onClick={() => insert('')}>
+      {!isReaction && <button className="emoji-erase" aria-label="Стереть" onClick={() => props.insert('')}>
         <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12Z"/><path d="m11 9 6 6m0-6-6 6"/></svg>
-      </button>
+      </button>}
     </div>
     <nav className="emoji-tabs" aria-label="Категории">
       {all.map(([title], i) => (

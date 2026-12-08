@@ -25,7 +25,7 @@ import '../screens/chat.css'
 import './live.css'
 import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
 import { ChatProfile } from './Profile'
-import { EmojiText, isJumbo } from './appleEmoji'
+import { Emoji, EmojiText, isJumbo } from './appleEmoji'
 import { GestureCard, LoveSheet } from '../love/Love'
 import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
@@ -934,13 +934,14 @@ function MessageMenu({
               key={r}
               className={`r ${myReaction === r ? 'on' : ''}`}
               aria-label={`Поставить ${r}`}
+              aria-pressed={myReaction === r}
               onClick={() => onReact(r)}
               initial={{ scale: 0.2, y: 10 }}
               animate={{ scale: 1, y: 0 }}
               transition={{ delay: 0.03 * i, type: 'spring', stiffness: 600, damping: 20 }}
               whileTap={{ scale: 1.35 }}
             >
-              {r}
+              <Emoji ch={r} size={26} />
             </motion.button>
           ))}
           <button className={`r more ${all ? 'open' : ''}`} aria-label="Все реакции" aria-expanded={all} onClick={() => setAll((v) => !v)}>

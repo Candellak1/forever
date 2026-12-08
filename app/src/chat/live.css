@@ -376,26 +376,16 @@
 .reaction-picker {
   width: 100%;
   overflow: hidden;
-  border-radius: 22px;
-  background: var(--tile);
-  box-shadow: var(--shadow);
 }
-.reaction-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
-  gap: 2px;
-  padding: 10px;
-  max-height: 46dvh;
-  overflow-y: auto;
+.live .reaction-picker .emoji-picker {
+  margin: 0;
 }
-.reaction-grid button {
-  display: grid;
-  place-items: center;
-  height: 48px;
-  border-radius: 14px;
-}
-.reaction-grid button.on {
+.reaction-picker .emoji-grid button[aria-pressed='true'] {
   background: var(--tint);
+}
+.reaction-bar .r .apple-emoji {
+  margin: 0;
+  vertical-align: middle;
 }
 .action-list button.danger {
   color: var(--error);

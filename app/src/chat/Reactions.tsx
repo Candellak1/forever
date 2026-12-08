@@ -3,10 +3,10 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import lottie from 'lottie-web/build/player/lottie_light'
 import emojiMap from './emoji-map.json'
 import { Emoji } from './appleEmoji'
+import { EmojiPicker } from './Picker'
 
 // Реакции. Анимации — Noto Animated Emoji (Google, CC BY 4.0), файлы лежат в public/emoji.
 export const QUICK_REACTIONS = ['❤️', '🥰', '😘', '🤗', '😂', '🥺']
-export const ALL_REACTIONS = Object.keys(emojiMap).filter((e) => !QUICK_REACTIONS.includes(e))
 
 const codes = emojiMap as Record<string, string>
 const cache = new Map<string, Promise<unknown>>()
@@ -56,22 +56,7 @@ export function ReactionPicker({ onPick, selected }: { onPick: (e: string) => vo
       exit={{ height: 0, opacity: 0 }}
       transition={{ type: 'spring', stiffness: 420, damping: 36 }}
     >
-      <div className="reaction-grid">
-        {ALL_REACTIONS.map((e, i) => (
-          <motion.button
-            key={e}
-            className={selected === e ? 'on' : ''}
-            aria-label={`Поставить ${e}`}
-            onClick={() => onPick(e)}
-            initial={{ scale: 0.4, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ delay: 0.012 * i }}
-            whileTap={{ scale: 1.3 }}
-          >
-            <AnimatedEmoji emoji={e} size={32} loop />
-          </motion.button>
-        ))}
-      </div>
+      <EmojiPicker react={onPick} selected={selected} />
     </motion.div>
   )
 }
