@@ -91,3 +91,29 @@ test('push excludes the device that displayed the ring, and early cancellation c
   calls.receive(callee, { id: second, action: 'decline' })
   assert.equal(caller.events.at(-1).reason, 'declined')
 })
+
+test('a completed call has one history record timed from the first connected event', t => {
+  const started = Date.now()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: started })
+  const caller = socket('a')
+  const callee = socket('b')
+  const records = []
+  const calls = createCalls(new Set([caller, callee]), undefined, record => records.push(record))
+  const id = randomUUID()
+  const send = (device, action, fields) => calls.receive(device, { action, id, ...fields })
+  send(caller, 'invite', { kind: 'audio' })
+  t.mock.timers.tick(1000)
+  send(callee, 'accept')
+  send(caller, 'offer', { sdp: 'v=0' })
+  send(callee, 'answer', { sdp: 'v=0' })
+  t.mock.timers.tick(2000)
+  send(caller, 'connected')
+  t.mock.timers.tick(1000)
+  send(callee, 'connected')
+  t.mock.timers.tick(5000)
+  send(callee, 'end')
+  calls.remove(caller)
+  assert.deepEqual(records, [{
+    id, kind: 'audio', caller: 'a', reason: 'ended', startedAt: started + 3000, endedAt: started + 9000,
+  }])
+})

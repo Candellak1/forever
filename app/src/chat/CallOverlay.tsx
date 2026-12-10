@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { acceptCall, acknowledgeIncomingCall, endCall, switchCallCamera, toggleCallTrack, useCall } from '../data/calls'
+import type { Member } from '../data/chat'
 import { Icon } from '../ui/Icons'
+import { ProfileAvatar } from '../ui/ProfileAvatar'
+import { callDuration } from './time'
 import { Phone } from './Calls'
 import './call.css'
 
@@ -72,18 +75,19 @@ function useRingtone(ringing: 'incoming' | 'outgoing' | false) {
   }, [ringing])
 }
 
-export function CallOverlay({ partner }: { partner: string }) {
+export function CallOverlay({ partner }: { partner: Member }) {
   const call = useCall()
   const waiting = call?.phase === 'outgoing' || call?.phase === 'alerting'
   useRingtone(waiting ? 'outgoing' : call?.phase === 'incoming' && 'incoming')
   return call && <CallDialog call={call} partner={partner} />
 }
 
-function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof useCall>>; partner: string }) {
+function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof useCall>>; partner: Member }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const remoteVideo = useRef<HTMLVideoElement>(null)
   const localVideo = useRef<HTMLVideoElement>(null)
+  const [speakerMuted, setSpeakerMuted] = useState(false)
   const [soundBlocked, setSoundBlocked] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const video = call.kind === 'video'
@@ -134,10 +138,9 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
   }, [call.local, hasPreview])
 
   const waiting = call.phase === 'outgoing' || call.phase === 'alerting'
-  const ringing = call.phase === 'incoming' || waiting
   const active = ['connecting', 'connected', 'reconnecting'].includes(call.phase)
   const summary = call.phase === 'incoming' ? `${status[call.phase]} · ${video ? 'видео' : 'аудио'}` : status[call.phase]
-  const clock = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+  const clock = callDuration(seconds)
 
   return (
     <dialog ref={dialog} className={`forever-call ${hasVideo ? 'with-video' : ''}`} aria-labelledby="call-partner"
@@ -147,31 +150,41 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
         {hasPreview && <video ref={localVideo} className={`forever-call-self ${call.front ? 'mirror' : ''}`}
           autoPlay playsInline muted hidden={!call.camera || call.switching} />}
         <div className="forever-call-profile">
-          {!hasVideo && <div className={`forever-call-avatar ${ringing ? 'ringing' : ''}`} aria-hidden>
-            {[...partner.trim()][0]?.toLocaleUpperCase('ru-RU') || <Icon name="user" size={40} />}
-          </div>}
-          <h2 id="call-partner">{partner}</h2>
-          <p role="status">{call.reason ?? summary}</p>
+          <h2 id="call-partner">{partner.name}</h2>
+          {(call.phase !== 'connected' || call.reason) && <p role="status">{call.reason ?? summary}</p>}
+          {call.phase === 'connected' && !call.reason && <span className="sr-only" role="status">На связи</span>}
           {call.startedAt && call.phase !== 'ended' && <time className="forever-call-clock">{clock}</time>}
         </div>
+        {!hasVideo && <div className={`forever-call-halo ${call.phase !== 'ended' ? 'animated' : ''}`}>
+          <ProfileAvatar member={partner} className="forever-call-avatar" />
+        </div>}
       </div>
-      <audio ref={audio} autoPlay />
+      <audio ref={audio} autoPlay muted={speakerMuted} />
       {soundBlocked && call.remote && <button className="forever-call-audio" onClick={() => {
         void audio.current?.play().then(() => setSoundBlocked(false), () => undefined)
       }}>Включить звук звонка</button>}
       <div className="forever-call-controls">
         {call.phase === 'incoming' &&
-          <button type="button" className="forever-call-control answer" onClick={acceptCall}><Phone />Принять</button>}
-        {active && <button type="button" className="forever-call-control" aria-pressed={!call.mic} disabled={!call.local}
-          onClick={() => toggleCallTrack('mic')}><Icon name="mic" />{call.mic ? 'Выкл. микрофон' : 'Вкл. микрофон'}</button>}
+          <button type="button" className="forever-call-control answer" aria-label="Принять" onClick={acceptCall}><Phone /></button>}
+        {active && <>
+          <button type="button" className="forever-call-control" aria-pressed={speakerMuted}
+            aria-label={speakerMuted ? 'Включить звук' : 'Выключить звук'}
+            onClick={() => setSpeakerMuted(value => !value)}><Icon name="speaker" />{speakerMuted && <Icon name="slash" className="control-slash" />}</button>
+          <button type="button" className="forever-call-control" aria-pressed={!call.mic} disabled={!call.local}
+            aria-label={call.mic ? 'Выкл. микрофон' : 'Вкл. микрофон'}
+            onClick={() => toggleCallTrack('mic')}><Icon name="mic" />{!call.mic && <Icon name="slash" className="control-slash" />}</button>
+        </>}
         {active && video && <>
           <button type="button" className="forever-call-control" aria-pressed={!call.camera} disabled={!call.local || call.switching}
-            onClick={() => toggleCallTrack('camera')}><Icon name="video" />{call.camera ? 'Выкл. камеру' : 'Вкл. камеру'}</button>
+            aria-label={call.camera ? 'Выкл. камеру' : 'Вкл. камеру'}
+            onClick={() => toggleCallTrack('camera')}><Icon name="video" />{!call.camera && <Icon name="slash" className="control-slash" />}</button>
           <button type="button" className="forever-call-control" disabled={!call.camera || !call.local || call.switching}
-            onClick={() => void switchCallCamera()}><Icon name="flipCamera" />Сменить камеру</button>
+            aria-label="Сменить камеру" onClick={() => void switchCallCamera()}><Icon name="flipCamera" /></button>
         </>}
-        <button type="button" className={`forever-call-control ${call.phase === 'ended' ? '' : 'hangup'}`} onClick={endCall}>
-          <Icon name="close" />{call.phase === 'incoming' ? 'Отклонить' : call.phase === 'ended' ? 'Закрыть' : waiting ? 'Отменить' : 'Завершить'}
+        <button type="button" className={`forever-call-control ${call.phase === 'ended' ? '' : 'hangup'}`}
+          aria-label={call.phase === 'incoming' ? 'Отклонить' : call.phase === 'ended' ? 'Закрыть' : waiting ? 'Отменить' : 'Завершить'}
+          onClick={endCall}>
+          {call.phase === 'ended' ? <Icon name="close" /> : <span className="hangup-icon"><Phone /></span>}
         </button>
       </div>
     </dialog>

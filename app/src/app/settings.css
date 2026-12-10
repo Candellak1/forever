@@ -410,3 +410,11 @@
 .set-card .push-settings {
   margin: 10px 0;
 }
+
+.profile-photo-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: .5rem 1rem 1rem;
+}

@@ -70,7 +70,11 @@ function memberByKey(key) {
   return config.members.find((m) => timingSafeEqual(Buffer.from(m.keyHash, 'hex'), h)) ?? null
 }
 // Имя можно поменять в настройках: замена хранится в базе, исходное — в закрытой конфигурации.
-const publicMember = (m) => ({ id: m.id, name: db.profiles?.[m.id]?.name ?? m.name })
+const publicMember = (m) => ({
+  id: m.id,
+  name: db.profiles?.[m.id]?.name ?? m.name,
+  avatarMediaId: db.profiles?.[m.id]?.avatarMediaId ?? null,
+})
 const partnerOf = (m) => config.members.find((x) => x.id !== m.id)
 
 function subscriptions() {
@@ -175,10 +179,23 @@ route('POST', /^\/api\/profile$/, async (req, res, me) => {
   const body = await readJson(req, 1024)
   const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 32) : ''
   if (!name) return send(res, 400, { error: 'Имя не может быть пустым' })
-  db.profiles = { ...db.profiles, [me.id]: { name } }
+  db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], name } }
   await save()
   broadcast({ type: 'profile', member: publicMember(me) })
   send(res, 200, { member: publicMember(me) })
+})
+
+route('PUT', /^\/api\/profile\/photo$/, async (req, res, me) => {
+  const { mediaId } = await readJson(req, 1024)
+  const media = typeof mediaId === 'string' && db.media[mediaId]
+  if (mediaId !== null && (!media || media.owner !== me.id || !media.type.startsWith('image/'))) {
+    return send(res, 400, { error: 'Фото профиля не найдено' })
+  }
+  db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], avatarMediaId: mediaId } }
+  await save()
+  const member = publicMember(me)
+  broadcast({ type: 'profile', member })
+  send(res, 200, { member })
 })
 
 // ——— Общие «Память» и «Планы» ———
@@ -514,7 +531,8 @@ route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   const m = db.media[id]
   const inChat = db.messages.some((msg) => msg.mediaId === id && !msg.deleted && !msg.hiddenFor?.includes(me.id))
   const inMemory = (db.memories ?? []).some((memory) => memory.mediaId === id)
-  if (!m || !(inChat || inMemory)) {
+  const inProfile = Object.values(db.profiles ?? {}).some(profile => profile.avatarMediaId === id)
+  if (!m || !(inChat || inMemory || inProfile)) {
     return send(res, 404, { error: 'Файл не найден' })
   }
   const path = join(MEDIA, m.file)
@@ -579,6 +597,37 @@ const server = createServer(async (req, res) => {
   send(res, 404, { error: 'Не найдено' })
 })
 
+function recordCall(call, attempts = 3) {
+  queue = queue.then(async () => {
+    if (refreshNeeded) {
+      db = await hosted.load()
+      refreshNeeded = false
+    }
+    const opId = 'call-' + call.id
+    if (db.messages.some(message => message.kind === 'call' && message.author === call.caller && message.opId === opId)) return
+    const duration = call.startedAt === undefined ? undefined : Math.max(0, Math.floor((call.endedAt - call.startedAt) / 1000))
+    const outcome = duration !== undefined ? 'answered' : call.reason === 'declined' ? 'declined'
+      : call.reason === 'ended' ? 'cancelled' : 'missed'
+    const text = call.kind === 'video' ? 'Видеозвонок' : 'Аудиозвонок'
+    const message = {
+      id: randomUUID(), opId, seq: db.seq + 1, kind: 'call', author: call.caller, text,
+      callKind: call.kind, outcome, duration, createdAt: call.endedAt, reactions: {}, readBy: [call.caller],
+    }
+    const previous = db
+    db = { ...db, seq: message.seq, messages: [...db.messages, message] }
+    try {
+      await save()
+    } catch (error) {
+      db = previous
+      throw error
+    }
+    broadcast('message', message)
+  }).catch(() => {
+    if (attempts > 1) setTimeout(() => recordCall(call, attempts - 1), 1500)
+    else console.error('Не удалось сохранить вызов')
+  })
+}
+
 // ——— WebSocket: обновления чата и кратковременные статусы ———
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 })
 const calls = createCalls(sockets, (callerId, call, visibleDevices) => {
@@ -586,7 +635,7 @@ const calls = createCalls(sockets, (callerId, call, visibleDevices) => {
   for (const entry of subscriptions()) {
     if (entry.owner !== callerId && !visibleDevices.has(entry.id)) void sendPush(entry, { call })
   }
-})
+}, recordCall)
 const onlineMembers = new Map()
 const lastPresenceSignal = new Map()
 const recentLastSeen = new Map()

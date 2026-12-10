@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatMsg } from '../data/chat'
@@ -87,8 +88,9 @@ function byMonth(list: ChatMsg[]) {
   return groups
 }
 
-export function ChatProfile({ name, status, messages, meId, onClose, onShow }: {
+export function ChatProfile({ name, avatarMediaId, status, messages, meId, onClose, onShow }: {
   name: string
+  avatarMediaId?: string | null
   status: ReactNode
   messages: ChatMsg[]
   meId: string
@@ -128,9 +130,7 @@ export function ChatProfile({ name, status, messages, meId, onClose, onShow }: {
 
       <div className="profile-scroll">
         <div className="profile-hero">
-          <motion.span className="profile-avatar" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.12, type: 'spring', stiffness: 260, damping: 18 }}>
-            {Array.from(name.trim())[0]?.toUpperCase()}
-          </motion.span>
+          <ProfileAvatar className="profile-avatar" member={{ name, avatarMediaId }} />
           <h2 className="profile-name brand-italic">{name}</h2>
           <div className="profile-status">{status}</div>
         </div>

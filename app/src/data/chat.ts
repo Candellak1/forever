@@ -8,8 +8,8 @@ import { pendingMessages, removePending, storePending, type Outgoing, type Pendi
 //  • server — личная ссылка (#key=…): REST + WebSocket к нашему серверу;
 //  • demo — без ссылки: всё на этом устройстве, собеседник отвечает понарошку (для просмотра интерфейса).
 
-export type Member = { id: string; name: string }
-export type MsgKind = 'text' | 'voice' | 'file' | 'photo' | 'circle' | 'gesture'
+export type Member = { id: string; name: string; avatarMediaId?: string | null }
+export type MsgKind = 'text' | 'voice' | 'file' | 'photo' | 'circle' | 'gesture' | 'call'
 export type SendStatus = 'queued' | 'sending' | 'sent' | 'error'
 
 export type ChatMsg = {
@@ -22,6 +22,8 @@ export type ChatMsg = {
   mediaId?: string
   localUrl?: string
   duration?: number
+  callKind?: CallKind
+  outcome?: 'answered' | 'declined' | 'cancelled' | 'missed'
   // Форма волны голосового: по символу 0–9a–v на столбик, громкость 0..31.
   wave?: string
   shape?: string
@@ -259,8 +261,8 @@ function connect() {
     if (data.type === 'touch') receiveTouch(data.on === true)
     if (data.type === 'shared') set({ memories: data.memories ?? [], plans: data.plans ?? [] })
     if (data.type === 'profile' && data.member?.id) {
-      if (data.member.id === state.me.id) set({ me: { ...state.me, name: data.member.name } })
-      else if (data.member.id === state.partner.id) set({ partner: { ...state.partner, name: data.member.name } })
+      if (data.member.id === state.me.id) set({ me: data.member })
+      else if (data.member.id === state.partner.id) set({ partner: data.member })
     }
     if (data.type === 'mood' && typeof data.from === 'string') set({ moods: { ...state.moods, [data.from]: data.mood ?? undefined } })
     if (data.type === 'presence') {
@@ -617,6 +619,14 @@ export async function renameMe(name: string) {
     set({ me: previous })
     throw error
   }
+}
+
+export async function setProfilePhoto(photo: Blob | null) {
+  const mediaId = photo ? (await api<{ mediaId: string }>('/api/media', {
+    method: 'POST', body: photo, headers: { 'content-type': photo.type },
+  })).mediaId : null
+  const { member } = await api<{ member: Member }>('/api/profile/photo', { method: 'PUT', body: JSON.stringify({ mediaId }) })
+  set({ me: member })
 }
 
 // ——— Память и Планы ———

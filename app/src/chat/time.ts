@@ -26,3 +26,10 @@ export function lastSeenLabel(at: number, now = Date.now()) {
   if (hours < 6) return 'был в сети ' + relativeTime.format(-hours, 'hour')
   return `был в сети ${dayLabel(at, now).toLocaleLowerCase('ru-RU')} в ${time(at)}`
 }
+
+export function callDuration(seconds: number) {
+  const part = (value: number) => String(value).padStart(2, '0')
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds / 60) % 60
+  return (hours ? part(hours) + ':' : '') + part(minutes) + ':' + part(seconds % 60)
+}

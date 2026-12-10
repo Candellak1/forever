@@ -42,6 +42,8 @@ const paths = {
     </>
   ),
   video: <path d="M3 8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v1.5l4-3v11l-4-3V16a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z" />,
+  speaker: <path d="M3 9h4l5-4v14l-5-4H3Zm13 0a4 4 0 0 1 0 6m2-9a7.5 7.5 0 0 1 0 12" />,
+  slash: <path d="m4 4 16 16" />,
   flipCamera: <path d="M5 8a8 8 0 0 1 13-2l2 3M20 4v5h-5m4 7a8 8 0 0 1-13 2l-2-3m0 5v-5h5" />,
   back: <path d="M15 5 8 12l7 7" />,
   play: <path d="M8 5.5v13l10.5-6.5Z" />,

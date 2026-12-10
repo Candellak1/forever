@@ -89,12 +89,10 @@ export function App() {
 
   const updateAvailable = useAppUpdate()
   const reload = useCallback(() => {
-    if (tab === 'chat') {
-      const url = new URL(location.href)
-      url.searchParams.set('chat', '1')
-      history.replaceState(null, '', url)
-    }
-    location.reload()
+    const url = new URL(location.href)
+    url.pathname = '/open'
+    if (tab === 'chat') url.searchParams.set('chat', '1')
+    location.replace(url)
   }, [tab])
   useEffect(() => {
     if (updateAvailable && stage === 'splash' && !firstSplash) reload()
@@ -156,7 +154,7 @@ export function App() {
           <AnimatePresence>{settings && <SettingsScreen key="settings" focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
-          <CallOverlay partner={chat.partner.name} />
+          <CallOverlay partner={chat.partner} />
           {updateAvailable && stage === 'main' && (
             <button type="button" className="app-update pill-btn" onClick={reload}>Обновить Forever</button>
           )}

@@ -9,8 +9,8 @@
   overflow: auto;
   border: 0;
   border-radius: 2rem;
-  color: var(--ink);
-  background: radial-gradient(ellipse at 50% 33%, var(--panel), var(--canvas) 66%);
+  color: #fff3f9;
+  background: #160f1d;
   box-shadow: var(--shadow);
 }
 
@@ -20,7 +20,7 @@
 }
 
 .forever-call::backdrop {
-  background: color-mix(in srgb, var(--canvas) 60%, #160b16 40%);
+  background: #160f1dba;
   backdrop-filter: blur(12px);
 }
 
@@ -34,45 +34,72 @@
 }
 
 .forever-call-profile {
+  position: absolute;
+  z-index: 1;
+  inset: max(11%, env(safe-area-inset-top)) 1rem auto;
   display: grid;
   justify-items: center;
-  gap: .45rem;
-  max-width: 100%;
+  gap: .55rem;
   text-align: center;
+}
+
+.forever-call-halo {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: min(46vmin, 15rem);
+  aspect-ratio: 1;
+  transform: translateY(3vh);
+}
+
+.forever-call-halo::before,
+.forever-call-halo::after {
+  content: '';
+  position: absolute;
+  inset: -42%;
+  z-index: -1;
+  border-radius: 50%;
+  background: conic-gradient(from 25deg, #ba5f99, #6c53a9, #328e8e, #9653a4, #ba5f99);
+  filter: blur(clamp(1.8rem, 10vmin, 4rem));
+  opacity: .53;
+}
+
+.forever-call-halo::after {
+  inset: -20%;
+  background: conic-gradient(from 144deg, #6054a1, #be648d, #4a9d97, #6054a1);
+  opacity: .38;
+}
+
+.forever-call-halo.animated::before { animation: forever-call-glow 14s ease-in-out infinite; }
+.forever-call-halo.animated::after { animation: forever-call-glow 17s ease-in-out infinite reverse; }
+
+@keyframes forever-call-glow {
+  0% { transform: rotate(0) scale(.93); }
+  50% { transform: rotate(180deg) scale(1.16); }
+  100% { transform: rotate(360deg) scale(.93); }
 }
 
 .forever-call-avatar {
   display: grid;
   place-items: center;
-  margin-bottom: .85rem;
-  width: clamp(5.5rem, 27vmin, 8rem);
+  width: 100%;
   aspect-ratio: 1;
-  border: 1px solid var(--glass-edge);
   border-radius: 50%;
-  color: var(--ink);
-  background: linear-gradient(145deg, var(--tile), var(--love));
-  box-shadow: 0 0 0 9px color-mix(in srgb, var(--tint) 25%, transparent);
-  font: 400 clamp(2.75rem, 9vmin, 3.75rem)/1 var(--font-brand);
-}
-
-.forever-call-avatar.ringing {
-  animation: forever-call-ring 2.4s ease-in-out infinite;
-}
-
-@keyframes forever-call-ring {
-  50% { box-shadow: 0 0 0 19px color-mix(in srgb, var(--tint) 10%, transparent); }
+  background: linear-gradient(145deg, #40314d, #26172e);
+  font: 400 clamp(2.75rem, 12vmin, 4.5rem)/1 var(--font-brand);
 }
 
 .forever-call-profile h2 {
   margin: 0;
   overflow-wrap: anywhere;
-  font: 400 clamp(1.6rem, 7vmin, 2.65rem)/1.15 var(--font-brand);
+  font: 650 clamp(1.7rem, 7vmin, 2.7rem)/1.15 var(--font-ui);
 }
 
 .forever-call-profile p,
 .forever-call-clock {
   margin: 0;
-  color: var(--muted);
+  color: #e3cadd;
 }
 
 .forever-call-clock {
@@ -86,27 +113,17 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: #21161f;
-}
-
-.forever-call.with-video .forever-call-stage {
-  align-items: start;
-  justify-items: start;
+  background: #160f1d;
 }
 
 .forever-call.with-video .forever-call-profile {
+  inset: max(.75rem, env(safe-area-inset-top)) auto auto 1rem;
   justify-items: start;
-  max-width: 68%;
+  max-width: 78%;
   padding: .6rem .9rem;
   border-radius: 1.15rem;
-  background: #21161fba;
-  color: #fff4f7;
+  background: #21161fab;
   text-align: left;
-}
-
-.forever-call.with-video .forever-call-profile p,
-.forever-call.with-video .forever-call-clock {
-  color: #ffe4ef;
 }
 
 .forever-call.with-video .forever-call-profile h2 {
@@ -130,52 +147,79 @@
 }
 
 .forever-call-controls {
+  z-index: 2;
+  justify-self: center;
   display: flex;
   justify-content: center;
-  align-items: stretch;
-  flex-wrap: wrap;
-  gap: .42rem;
-  padding: .75rem .45rem max(1rem, env(safe-area-inset-bottom));
-}
-
-.glass .forever-call-controls {
-  background: var(--glass);
-  backdrop-filter: blur(18px);
+  align-items: center;
+  gap: clamp(.25rem, 2.2vw, .65rem);
+  max-width: calc(100% - 1rem);
+  margin: .65rem 0 max(1.15rem, env(safe-area-inset-bottom));
+  padding: .55rem;
+  border: 1px solid #ffebff24;
+  border-radius: 5rem;
+  background: linear-gradient(145deg, #392941b8, #2c203ac2);
+  backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow: inset 0 1px 3px #fff3ff27, 0 8px 26px #07040e58;
 }
 
 .forever-call-control,
 .forever-call-audio {
   display: grid;
   place-items: center;
-  gap: .3rem;
-  min-height: 3rem;
-  padding: .55rem;
-  border: 1px solid var(--hairline);
-  border-radius: .95rem;
-  background: var(--tile);
-  color: var(--ink);
-  font-size: .75rem;
-  line-height: 1.15;
-  text-align: center;
+  border: 0;
+  border-radius: 50%;
+  color: #fff3f9;
+  background: #fff4fb12;
+}
+
+.forever-call-control {
+  position: relative;
+  flex: 0 0 auto;
+  width: clamp(2.75rem, 14vmin, 3.65rem);
+  height: clamp(2.75rem, 14vmin, 3.65rem);
+  padding: 0;
 }
 
 .forever-call-control[aria-pressed='true'] {
-  background: var(--panel);
-  border-color: var(--accent);
+  background: #fae7f2;
+  color: #392338;
 }
 
-.forever-call-control:disabled {
-  opacity: .5;
+.forever-call-control .control-slash { position: absolute; }
+.forever-call-control:disabled { opacity: .45; }
+.forever-call-control.answer { background: #91c9ac; color: #1d2828; }
+.forever-call-control.hangup { background: #b94164; color: #fff; }
+.hangup-icon { display: grid; transform: rotate(135deg); }
+.forever-call-audio { justify-self: center; padding: .6rem 1rem; border-radius: 2rem; }
+
+.chat-call-entry {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 2.8rem;
 }
 
-.forever-call-control.answer { background: var(--button); color: var(--button-ink); }
-.forever-call-control.hangup { background: #963550; color: #fff4f7; }
-.forever-call-audio { justify-self: center; }
+.chat-call-entry small {
+  display: block;
+  line-height: 1.2;
+  color: var(--muted);
+}
+
+.chat-call-icon {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
 
 @media (max-width: 600px) {
   .forever-call { height: 100%; border-radius: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .forever-call-avatar.ringing { animation: none; }
+  .forever-call-halo.animated::before,
+  .forever-call-halo.animated::after { animation: none; }
 }

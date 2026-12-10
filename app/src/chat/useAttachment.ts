@@ -14,7 +14,7 @@ export function useObjectUrl(blob: Blob | null) {
   return preview?.blob === blob ? preview.src : undefined
 }
 
-export function useAttachment(m: ChatMsg, enabled = true) {
+export function useAttachment(m: Pick<ChatMsg, 'mediaId' | 'localUrl'>, enabled = true) {
   const [result, setResult] = useState<{ id: string; src?: string }>()
   const [attempt, setAttempt] = useState(0)
   const { localUrl, mediaId } = m

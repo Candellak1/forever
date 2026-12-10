@@ -1,6 +1,6 @@
 import type { MsgKind } from './chat'
 
-export type Outgoing = { kind: MsgKind; text?: string; replyTo?: string; blob?: Blob; duration?: number; shape?: string; gesture?: string; wave?: string; topic?: string }
+export type Outgoing = { kind: Exclude<MsgKind, 'call'>; text?: string; replyTo?: string; blob?: Blob; duration?: number; shape?: string; gesture?: string; wave?: string; topic?: string }
 
 export type PendingMessage = Outgoing & {
   profile: string

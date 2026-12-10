@@ -1,4 +1,4 @@
-import { Calls } from './Calls'
+import { Calls, Phone } from './Calls'
 import { useBack } from '../app/back'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -17,6 +17,7 @@ import {
   type ChatMsg,
 } from '../data/chat'
 import { Icon } from '../ui/Icons'
+import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { TypingHearts } from '../screens/Chat'
 import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceButton } from './Voice'
@@ -32,7 +33,7 @@ import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
 import { ChatWallpaper } from '../app/Wallpaper'
 import { usePrefs } from '../app/prefs'
-import { dayLabel, lastSeenLabel, time } from './time'
+import { callDuration, dayLabel, lastSeenLabel, time } from './time'
 import './picker.css'
 
 function messageLabel(message: ChatMsg) {
@@ -367,7 +368,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
               <Icon name="back" />
             </button>
             <button className="who-btn" aria-label={`Профиль: ${partner.name}`} onClick={() => setProfile(true)}>
-            <span className="head-avatar">{Array.from(partner.name.trim())[0]?.toUpperCase()}</span>
+            <ProfileAvatar member={partner} className="head-avatar" />
             <div className="who">
               <b>{partner.name}</b>
               {statusLine}
@@ -631,6 +632,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
           <ChatProfile
             key="profile"
             name={partner.name}
+            avatarMediaId={partner.avatarMediaId}
             status={statusLine}
             messages={visible.filter((m) => !m.deleted)}
             meId={me.id}
@@ -846,6 +848,18 @@ function Highlight({ text, query }: { text: string; query?: string }) {
   return <>{parts.map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</>
 }
 
+const callOutcomes = { declined: 'Отклонён', cancelled: 'Отменён', missed: 'Без ответа' }
+
+function CallHistory({ message, mine }: { message: ChatMsg; mine: boolean }) {
+  const direction = mine ? 'Исходящий' : 'Входящий'
+  const result = message.outcome === 'answered' ? callDuration(message.duration ?? 0)
+    : callOutcomes[message.outcome ?? 'missed']
+  return <div className="chat-call-entry">
+    <span className="chat-call-icon" aria-hidden>{message.callKind === 'video' ? <Icon name="video" size={20} /> : <Phone />}</span>
+    <div><b>{message.text}</b><small>{direction} · {result}</small></div>
+  </div>
+}
+
 function MessageRow(props: {
   m: ChatMsg
   mine: boolean
@@ -886,6 +900,7 @@ function MessageRow(props: {
   else if (m.kind === 'file') body = <FileBubble message={m} />
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} />
   else if (m.kind === 'gesture') body = <GestureCard m={m} from={mine ? undefined : props.partnerName} />
+  else if (m.kind === 'call') body = <CallHistory message={m} mine={mine} />
   else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
   else body = <span className="text">{props.query ? <Highlight text={m.text} query={props.query} /> : <EmojiText text={m.text} />}</span>
 

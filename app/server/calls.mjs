@@ -3,7 +3,7 @@ const PUSH_GRACE = 1200
 const SETUP_TIMEOUT = 45_000
 
 // One call for the pair. Signaling is scoped to the authenticated sockets and kept in memory.
-export function createCalls(sockets, notify = () => {}) {
+export function createCalls(sockets, notify = () => {}, record = () => {}) {
   let active
 
   function emit(socket, id, action, fields = {}) {
@@ -16,6 +16,9 @@ export function createCalls(sockets, notify = () => {}) {
     active = undefined
     emit(call.caller, call.id, 'end', { reason })
     for (const socket of call.targets) emit(socket, call.id, 'end', { reason })
+    record({ id: call.id, kind: call.kind, caller: call.caller.member.id, reason,
+      startedAt: call.startedAt, endedAt: Date.now() })
+
   }
 
   function receive(socket, data) {
@@ -83,7 +86,10 @@ export function createCalls(sockets, notify = () => {}) {
       call[action] = true
       emit(other, id, action, { sdp: data.sdp })
     }
-    if (action === 'connected' && call.answer) clearTimeout(call.timer)
+    if (action === 'connected' && call.answer && call.startedAt === undefined) {
+      call.startedAt = Date.now()
+      clearTimeout(call.timer)
+    }
     if (action === 'ice') {
       const ice = data.candidate
       const count = call.candidates.get(socket) ?? 0

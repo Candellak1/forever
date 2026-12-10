@@ -2,8 +2,9 @@ import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Wordmark } from '../brand/Brand'
 import { preparePhoto } from '../chat/preparePhoto'
-import { renameMe, useChat } from '../data/chat'
+import { renameMe, setProfilePhoto, useChat } from '../data/chat'
 import { Icon } from '../ui/Icons'
+import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { PushSettings } from './PushSettings'
 import { setPrefs, setWallPhoto, usePrefs, useWallPhoto, type ThemePref } from './prefs'
 import { ChatWallpaper, wallpapers } from './Wallpaper'
@@ -56,9 +57,7 @@ function NameEditor() {
   }
   return (
     <div className="profile-block">
-      <span className="set-avatar" aria-hidden>
-        {Array.from(chat.me.name.trim())[0]?.toUpperCase()}
-      </span>
+      <ProfileAvatar member={chat.me} className="set-avatar" />
       {editing ? (
         <form
           className="name-form"
@@ -96,6 +95,36 @@ function NameEditor() {
       )}
     </div>
   )
+}
+
+function ProfilePhotoPicker() {
+  const { me } = useChat()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const change = async (file: File | null) => {
+    setBusy(true)
+    setError('')
+    try {
+      await setProfilePhoto(file ? await preparePhoto(file, 512) : null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось сохранить фото')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <div className="profile-photo-picker">
+    <input ref={input} type="file" accept="image/*" hidden onChange={event => {
+      const file = event.currentTarget.files?.[0]
+      event.currentTarget.value = ''
+      if (file) void change(file)
+    }} />
+    <button className="pill-btn small ghost" type="button" disabled={busy} onClick={() => input.current?.click()}>
+      {busy ? 'Сохраняем…' : me.avatarMediaId ? 'Сменить фото' : 'Добавить фото профиля'}
+    </button>
+    {me.avatarMediaId && <button className="quiet-link" type="button" disabled={busy} onClick={() => void change(null)}>Убрать фото</button>}
+    {error && <p className="set-error" role="alert">{error}</p>}
+  </div>
 }
 
 function WallpaperPicker() {
@@ -200,7 +229,7 @@ export function SettingsScreen({ onClose, focus }: { onClose: () => void; focus?
       <div className="settings-scroll">
         <Section title="Профиль">
           <NameEditor />
-          <p className="set-soon">Фото профиля можно будет добавить позже.</p>
+          {mode === 'server' && <ProfilePhotoPicker />}
         </Section>
 
         <Section title="Оформление" note="Твоё оформление не меняет экран второго.">
