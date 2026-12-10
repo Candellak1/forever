@@ -1,166 +1,486 @@
+/* Экран звонка. Всегда тёмный, как привычные звонилки: так свечение и видео смотрятся глубже.
+   Панели — жидкое стекло; при выключенном стекле в настройках — плотные тёмные плашки. */
 .forever-call {
+  --call-ink: #fff6fb;
+  --call-muted: rgb(255 240 248 / .68);
+  --call-talk: #3ee08a;
+  --call-red: #e5485f;
+  --pip-w: clamp(6.75rem, 31vw, 10.5rem);
+  --pip-h: calc(var(--pip-w) * 4 / 3);
+  --pip-gap: .85rem;
+  --pip-top: calc(max(.75rem, env(safe-area-inset-top)) + 4.25rem);
+  --pip-bottom: calc(max(1.1rem, env(safe-area-inset-bottom)) + 6.6rem);
   box-sizing: border-box;
+  position: fixed;
   width: min(100%, 38rem);
   height: min(100%, 52rem);
   max-width: 100%;
   max-height: 100%;
   margin: auto;
   padding: 0;
-  overflow: auto;
+  overflow: hidden;
   border: 0;
   border-radius: 2rem;
-  --call-back: #fbf1f6;
-  --call-text: #382437;
-  --call-secondary: #76566c;
-  --call-glass: #fff9fbb8;
-  --call-glass-edge: #fffdf9eb;
-  --call-button: #fff8fbbb;
-  --call-button-selected: #e8cadd;
-  --call-camera-off: #fff;
-  --call-avatar-inner: #f9e3ed;
-  --call-avatar-outer: #e6bed5;
-  --halo-pink: #e991bc;
-  --halo-violet: #b7a0e9;
-  --halo-blue: #83bfc3;
-  color: var(--call-text);
-  background: var(--call-back);
-  box-shadow: var(--shadow);
+  color: var(--call-ink);
+  background:
+    radial-gradient(120% 70% at 50% 0%, #2a1630 0%, transparent 60%),
+    radial-gradient(90% 60% at 50% 100%, #1d1024 0%, transparent 70%),
+    #0b070d;
+  box-shadow: 0 30px 80px rgb(0 0 0 / .45);
+  -webkit-tap-highlight-color: transparent;
+}
+.forever-call[open] { display: block; animation: call-in 320ms var(--spring) both; }
+.forever-call::backdrop { background: rgb(12 7 14 / .72); backdrop-filter: blur(14px); }
+.forever-call.with-video { background: #000; }
+@keyframes call-in { from { opacity: 0; transform: translateY(1.5rem) scale(.98); } }
+
+@media (max-width: 600px) {
+  .forever-call { width: 100%; height: 100%; border-radius: 0; }
 }
 
-.forever-call[open] {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-
-.forever-call::backdrop {
-  background: #160f1dba;
-  backdrop-filter: blur(12px);
-}
-
-.forever-call-stage {
+/* ——— Стекло ——— */
+.forever-call :is(.call-round, .call-controls, .call-note) {
   position: relative;
   isolation: isolate;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem 1rem;
+  color: var(--call-ink);
 }
-
-.forever-call-profile {
-  position: absolute;
-  z-index: 1;
-  inset: max(11%, env(safe-area-inset-top)) 1rem auto;
-  display: grid;
-  justify-items: center;
-  gap: .55rem;
-  text-align: center;
+.forever-call .call-menu { isolation: isolate; color: var(--call-ink); }
+.forever-call :is(.call-tile-name, .call-flip) { color: var(--call-ink); }
+.forever-call.glass :is(.call-round, .call-controls, .call-note, .call-menu) {
+  background: linear-gradient(180deg, rgb(255 255 255 / .17), rgb(255 255 255 / .06) 55%, rgb(255 255 255 / .09));
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid rgb(255 255 255 / .2);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / .38),
+    inset 0 -1px 1px rgb(255 255 255 / .08),
+    inset 0 0 18px rgb(255 255 255 / .05),
+    0 10px 30px rgb(0 0 0 / .28);
 }
-
-.forever-call-halo {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  place-items: center;
-  width: min(46vmin, 15rem);
-  aspect-ratio: 1;
-  transform: translateY(3vh);
-}
-
-.forever-call-avatar {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: linear-gradient(145deg, var(--call-avatar-inner), var(--call-avatar-outer));
-  font: 400 clamp(2.75rem, 12vmin, 4.5rem)/1 var(--font-brand);
-}
-
-.forever-call-profile h2 {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font: 650 clamp(1.7rem, 7vmin, 2.7rem)/1.15 var(--font-ui);
-}
-
-.forever-call-profile p,
-.forever-call-clock {
-  margin: 0;
-  color: var(--call-secondary);
-}
-
-.forever-call-clock {
-  font-variant-numeric: tabular-nums;
-}
-
-.forever-call-remote {
+/* Блик по верхней кромке — как у жидкого стекла в остальном Forever. */
+.forever-call.glass .call-controls::before {
+  content: '';
   position: absolute;
   z-index: -1;
   inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgb(255 255 255 / .12), transparent 55%);
+  pointer-events: none;
+}
+.forever-call.solid :is(.call-round, .call-controls, .call-note, .call-menu) {
+  background: #241a27;
+  border: 1px solid rgb(255 255 255 / .08);
+  box-shadow: 0 10px 28px rgb(0 0 0 / .35);
+}
+.forever-call.with-video.solid :is(.call-round, .call-controls) { background: rgb(28 19 31 / .9); }
+
+/* ——— Сцена ——— */
+.call-stage { position: absolute; inset: 0; overflow: hidden; }
+
+.call-hero {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  justify-items: center;
+  padding: calc(max(.75rem, env(safe-area-inset-top)) + 5rem) 1.5rem 8rem;
+  text-align: center;
+}
+.call-hero h2 {
+  margin: 0 0 .45rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font: 600 clamp(1.6rem, 7vw, 2.15rem)/1.15 var(--font-ui);
+  letter-spacing: -.01em;
+}
+.call-clock {
+  color: var(--call-muted);
+  font: 500 .98rem/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+}
+
+/* ——— Фото со свечением ——— */
+.call-halo {
+  --voice: 0;
+  position: relative;
+  isolation: isolate;
+  align-self: center;
+  width: min(58vw, 15.5rem, 34vh);
+  aspect-ratio: 1;
+  margin-top: -1.5rem;
+}
+.call-avatar {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(145deg, #5b3a5e, #2a1a2e);
+  font: 400 clamp(3.25rem, 16vw, 5rem)/1 var(--font-brand);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .08), 0 18px 40px rgb(0 0 0 / .45);
+}
+.call-avatar .profile-avatar-photo { width: 100%; height: 100%; object-fit: cover; }
+
+.call-glow {
+  position: absolute;
+  z-index: 0;
+  inset: -62%;
+  scale: calc(.95 + var(--voice) * .24);
+  transition: scale 140ms linear;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(circle, #000 33%, rgb(0 0 0 / .6) 45%, rgb(0 0 0 / .18) 56%, transparent 66%);
+  mask-image: radial-gradient(circle, #000 33%, rgb(0 0 0 / .6) 45%, rgb(0 0 0 / .18) 56%, transparent 66%);
+}
+.call-glow i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  filter: blur(clamp(20px, 6vw, 34px));
+}
+/* Три слоя крутятся с разной скоростью — цвета перетекают вокруг фото, как в референсе. */
+.call-glow i:nth-child(1) {
+  background: conic-gradient(from 0deg, #ff4f9a, #a356ff, #3f7dff, #22c7b8, #ff8a68, #ff4f9a);
+  opacity: .85;
+  animation: call-spin 16s linear infinite, call-breathe 7s ease-in-out infinite;
+}
+.call-glow i:nth-child(2) {
+  inset: 6%;
+  background: conic-gradient(from 140deg, transparent 0 10%, #ff3f8e 20%, transparent 38%, #6a5cff 56%, transparent 72%, #19d3a6 86%, transparent 97%);
+  mix-blend-mode: screen;
+  opacity: .6;
+  animation: call-spin 10s linear infinite reverse, call-drift 12s ease-in-out infinite;
+}
+.call-glow i:nth-child(3) {
+  inset: 12%;
+  background:
+    radial-gradient(circle at 26% 30%, #ff5aa8 0, transparent 40%),
+    radial-gradient(circle at 76% 66%, #2fb6ff 0, transparent 38%),
+    radial-gradient(circle at 38% 82%, #8c55ff 0, transparent 36%);
+  mix-blend-mode: screen;
+  opacity: .5;
+  animation: call-spin 23s linear infinite, call-breathe 9s ease-in-out infinite reverse;
+}
+@keyframes call-spin { to { rotate: 360deg; } }
+@keyframes call-breathe {
+  0%, 100% { transform: scale(.94); opacity: .62; }
+  50% { transform: scale(1.06); opacity: .9; }
+}
+@keyframes call-drift {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(4%, -3%) scale(1.05); }
+  66% { transform: translate(-3%, 4%) scale(.97); }
+}
+/* Пока идёт вызов, свечение дышит чаще. */
+.call-halo.waiting .call-glow { animation: call-ring 2.2s ease-in-out infinite; }
+@keyframes call-ring { 50% { scale: 1.08; opacity: .7; } }
+
+/* ——— Видео ——— */
+.call-tile {
+  position: absolute;
+  overflow: hidden;
+  background: #120c14;
+  transition:
+    top 420ms var(--spring), left 420ms var(--spring),
+    width 420ms var(--spring), height 420ms var(--spring),
+    border-radius 420ms var(--spring), box-shadow 200ms ease, border-color 200ms ease;
+}
+.call-tile video {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: #160f1d;
+  background: #120c14;
+}
+.call-tile video.mirror { transform: scaleX(-1); }
+.call-tile.main { z-index: 0; top: 0; left: 0; width: 100%; height: 100%; border-radius: 0; }
+
+.call-tile.pip {
+  z-index: 3;
+  width: var(--pip-w);
+  height: var(--pip-h);
+  border-radius: 1.35rem;
+  border: 2.5px solid rgb(255 255 255 / .16);
+  box-shadow: 0 14px 34px rgb(0 0 0 / .42);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.call-tile.pip.dragging { transition: none; cursor: grabbing; box-shadow: 0 22px 46px rgb(0 0 0 / .5); }
+.call-tile.pip.corner-tl, .call-tile.pip.corner-bl { left: max(var(--pip-gap), env(safe-area-inset-left)); }
+.call-tile.pip.corner-tr, .call-tile.pip.corner-br { left: calc(100% - var(--pip-w) - max(var(--pip-gap), env(safe-area-inset-right))); }
+.call-tile.pip.corner-tl, .call-tile.pip.corner-tr { top: var(--pip-top); }
+.call-tile.pip.corner-bl, .call-tile.pip.corner-br { top: calc(100% - var(--pip-h) - var(--pip-bottom)); }
+
+/* Говорит тот, кто в маленьком окне, — зелёная обводка. */
+.call-tile.pip.talking {
+  border-color: var(--call-talk);
+  box-shadow: 0 0 0 1px rgb(62 224 138 / .35), 0 0 22px rgb(62 224 138 / .35), 0 14px 34px rgb(0 0 0 / .42);
 }
 
-.forever-call.with-video .forever-call-profile {
-  inset: max(.75rem, env(safe-area-inset-top)) auto auto 1rem;
-  justify-items: start;
-  max-width: 78%;
-  padding: .6rem .9rem;
-  border-radius: 1.15rem;
-  background: #21161fab;
-  text-align: left;
-}
-
-.forever-call.with-video .forever-call-profile h2 {
-  font-size: 1.35rem;
-}
-
-.forever-call-self.mirror {
-  transform: scaleX(-1);
-}
-
-.forever-call-controls {
-  z-index: 2;
-  box-sizing: border-box;
-  width: min(calc(100% - 2rem), 32rem);
-  justify-self: center;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  justify-items: center;
+.call-tile-name {
+  position: absolute;
+  left: .45rem;
+  bottom: .45rem;
+  display: inline-flex;
   align-items: center;
-  gap: clamp(.25rem, 2.2vw, .65rem);
-  margin: .65rem 0 max(1.15rem, env(safe-area-inset-bottom));
-  padding: .6rem;
-  border: 1px solid var(--call-glass-edge);
-  border-radius: 5rem;
-  background: linear-gradient(153deg, var(--call-glass-edge), transparent 28%), var(--call-glass);
-  backdrop-filter: blur(22px) saturate(1.35);
-  box-shadow: inset 0 1px 3px #fff3ff27, 0 9px 28px #39294626;
+  gap: .4rem;
+  max-width: calc(100% - .9rem);
+  padding: .28rem .6rem;
+  border-radius: 1rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 .85rem/1.2 var(--font-ui);
+  background: rgb(20 12 22 / .55);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
-
-.forever-call-control,
-.forever-call-audio {
+.call-flip {
+  position: absolute;
+  top: .4rem;
+  right: .4rem;
   display: grid;
   place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
   border: 0;
   border-radius: 50%;
-  color: var(--call-text);
-  background: var(--call-button);
+  background: rgb(20 12 22 / .55);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
+.call-flip:disabled { opacity: .5; }
 
-.forever-call-control {
-  position: relative;
+/* Голосовой столбик «говорит». */
+.call-talk { display: none; align-items: center; gap: 2px; height: .85em; }
+.call-talk.on { display: inline-flex; }
+.call-talk i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--call-talk);
+  transform-origin: center;
+  animation: call-bars 900ms ease-in-out infinite;
+}
+.call-talk i:nth-child(2) { animation-delay: -300ms; }
+.call-talk i:nth-child(3) { animation-delay: -600ms; }
+@keyframes call-bars { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
+
+/* ——— Верх ——— */
+.call-top {
+  position: absolute;
+  z-index: 5;
+  inset: max(.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) auto max(1rem, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  transition: opacity 260ms ease, translate 320ms var(--spring);
+}
+.call-round {
   flex: 0 0 auto;
-  width: clamp(2.75rem, 15vmin, 4.25rem);
-  height: clamp(2.75rem, 15vmin, 4.25rem);
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
   padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
 }
+.call-top .call-round:last-child { margin-left: auto; }
+.call-title { min-width: 0; display: grid; gap: .1rem; text-shadow: 0 1px 10px rgb(0 0 0 / .55); }
+.call-title h2 {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 600 1.3rem/1.2 var(--font-ui);
+}
+.call-title .call-clock { color: rgb(255 244 250 / .85); }
 
-.forever-call-control .control-slash { position: absolute; }
-.forever-call-control:disabled { opacity: .45; }
+/* ——— Меню «⋯» ——— */
+.call-menu-scrim { position: absolute; z-index: 6; inset: 0; border: 0; padding: 0; background: transparent; }
+.call-menu {
+  position: absolute;
+  z-index: 7;
+  top: calc(max(.75rem, env(safe-area-inset-top)) + 3.6rem);
+  right: max(1rem, env(safe-area-inset-right));
+  display: grid;
+  min-width: 14.5rem;
+  padding: .4rem;
+  border-radius: 1.35rem;
+  transform-origin: top right;
+  animation: call-menu-in 200ms var(--spring) both;
+}
+.forever-call.glass .call-menu { background: linear-gradient(180deg, rgb(52 36 56 / .72), rgb(30 20 33 / .78)); }
+@keyframes call-menu-in { from { opacity: 0; transform: scale(.92) translateY(-.35rem); } }
+.call-menu button {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  min-height: 2.9rem;
+  padding: 0 .85rem;
+  border: 0;
+  border-radius: .95rem;
+  color: inherit;
+  background: transparent;
+  font: 500 .98rem/1.2 var(--font-ui);
+  text-align: left;
+}
+.call-menu button:is(:hover, :focus-visible) { background: rgb(255 255 255 / .1); }
+.call-menu button:disabled { opacity: .5; }
+
+/* ——— Низ: панель кнопок ——— */
+.call-bottom {
+  position: absolute;
+  z-index: 5;
+  inset: auto 0 max(1.1rem, env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: center;
+  gap: .65rem;
+  padding: 0 1rem;
+  transition: opacity 260ms ease, translate 320ms var(--spring);
+  pointer-events: none;
+}
+.call-bottom > * { pointer-events: auto; }
+.call-note {
+  max-width: 90%;
+  margin: 0;
+  padding: .5rem 1rem;
+  border-radius: 1.2rem;
+  font: 500 .88rem/1.3 var(--font-ui);
+  text-align: center;
+}
+.call-note.action { cursor: pointer; }
+.call-controls {
+  display: flex;
+  align-items: center;
+  gap: clamp(.35rem, 3.2vw, 1rem);
+  padding: .5rem;
+  border-radius: 999px;
+}
+.call-control {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(3.35rem, 16vw, 4.1rem);
+  height: clamp(3.35rem, 16vw, 4.1rem);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--call-ink);
+  background: transparent;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease, transform 160ms var(--spring);
+}
+.forever-call.solid .call-control { background: rgb(255 255 255 / .07); }
+.call-control:active { transform: scale(.92); }
+.forever-call .call-control.lit { color: #1d1320; background: #fff; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+.call-control .control-slash { position: absolute; }
+.call-control:disabled { opacity: .42; cursor: default; }
+.call-control.lit:disabled { opacity: .6; }
+.forever-call .call-control.hangup { color: #fff; background: var(--call-red); box-shadow: 0 6px 18px rgb(229 72 95 / .4); }
 .hangup-icon { display: grid; transform: rotate(135deg); }
-.forever-call-audio { justify-self: center; padding: .6rem 1rem; border-radius: 2rem; }
+
+/* ——— Только видео: панели уходят, окошко прижимается к краю ——— */
+.forever-call.immersive { --pip-top: max(.85rem, env(safe-area-inset-top)); --pip-bottom: max(.85rem, env(safe-area-inset-bottom)); }
+.forever-call.immersive .call-top { opacity: 0; translate: 0 -1.25rem; pointer-events: none; }
+.forever-call.immersive .call-bottom { opacity: 0; translate: 0 1.5rem; pointer-events: none; }
+.forever-call.immersive .call-bottom > * { pointer-events: none; }
+
+/* ——— Свёрнутый звонок ——— */
+.forever-call-mini {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 1000;
+  top: max(.55rem, calc(env(safe-area-inset-top) + .4rem));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  width: min(calc(100% - 1rem), 24rem);
+  padding: .4rem .4rem .4rem .45rem;
+  border-radius: 1.6rem;
+  color: #fff6fb;
+  background: #1f1522;
+  border: 1px solid rgb(255 255 255 / .1);
+  box-shadow: 0 12px 30px rgb(0 0 0 / .3);
+  animation: forever-incoming-enter-mini 260ms var(--spring) both;
+}
+.forever-call-mini.glass {
+  background: linear-gradient(180deg, rgb(60 38 62 / .78), rgb(32 20 35 / .82));
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border-color: rgb(255 255 255 / .18);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 12px 30px rgb(0 0 0 / .3);
+}
+@keyframes forever-incoming-enter-mini { from { opacity: 0; translate: -50% -.75rem; } }
+.call-mini-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.call-mini-avatar {
+  flex: 0 0 auto;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / .12);
+  transition: box-shadow 200ms ease;
+}
+.call-mini-avatar.talking { box-shadow: 0 0 0 2px #3ee08a, 0 0 12px rgb(62 224 138 / .5); }
+.call-mini-photo {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #5b3a5e, #2a1a2e);
+  font: 400 1.25rem/1 var(--font-brand);
+}
+.call-mini-photo .profile-avatar-photo { width: 100%; height: 100%; object-fit: cover; }
+.call-mini-text { min-width: 0; display: grid; gap: .1rem; }
+.call-mini-text b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.call-mini-text > span {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  color: rgb(255 240 248 / .7);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+.call-mini-text .call-talk { --call-talk: #3ee08a; }
+.call-mini-text .call-talk i { background: #3ee08a; }
+.call-mini-end {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: #e5485f;
+}
 
 .chat-call-entry {
   display: flex;
@@ -182,113 +502,6 @@
   height: 2.2rem;
   border-radius: 50%;
   background: color-mix(in srgb, currentColor 12%, transparent);
-}
-
-@media (max-width: 600px) {
-  .forever-call { height: 100%; border-radius: 0; }
-}
-
-:root[data-theme='dark'] .forever-call {
-  --call-back: #160f1d;
-  --call-text: #fff3f9;
-  --call-secondary: #e3cadd;
-  --call-glass: #372642ad;
-  --call-glass-edge: #ffeafb3b;
-  --call-button: #fff3f912;
-  --call-button-selected: #fae7f2;
-  --call-avatar-inner: #40314d;
-  --call-avatar-outer: #26172e;
-  --halo-pink: #a8538a;
-  --halo-violet: #674d98;
-  --halo-blue: #378182;
-}
-
-.forever-call.with-video .forever-call-profile { color: #fff3f9; }
-.forever-call.with-video .forever-call-profile p,
-.forever-call.with-video .forever-call-clock { color: #eed8e8; }
-
-.forever-call-halo::before,
-.forever-call-halo::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: -76%;
-  border-radius: 50%;
-  filter: blur(clamp(1.25rem, 5vmin, 2rem));
-  background:
-    radial-gradient(ellipse at 38% 43%, var(--halo-pink) 0%, transparent 52%),
-    radial-gradient(ellipse at 61% 45%, var(--halo-violet) 0%, transparent 49%),
-    radial-gradient(ellipse at 51% 66%, var(--halo-blue) 0%, transparent 48%);
-  opacity: .48;
-}
-
-.forever-call-halo::after {
-  inset: -57%;
-  background:
-    radial-gradient(ellipse at 59% 43%, var(--halo-blue) 0%, transparent 49%),
-    radial-gradient(ellipse at 42% 60%, var(--halo-violet) 0%, transparent 48%);
-  opacity: .3;
-}
-.forever-call-halo.animated::before { animation: forever-call-glow 19s ease-in-out infinite; }
-.forever-call-halo.animated::after { animation: forever-call-glow 23s ease-in-out infinite reverse; }
-
-@keyframes forever-call-glow {
-  0% { transform: rotate(0) scale(.94, 1.01); }
-  33% { transform: rotate(120deg) scale(1.08, .96); }
-  67% { transform: rotate(240deg) scale(.97, 1.1); }
-  100% { transform: rotate(360deg) scale(.94, 1.01); }
-}
-
-.forever-call-preview {
-  position: absolute;
-  z-index: 1;
-  right: max(.85rem, env(safe-area-inset-right));
-  bottom: .85rem;
-  width: clamp(4.5rem, 25%, 9rem);
-  aspect-ratio: 3 / 4;
-  overflow: hidden;
-  border: 1px solid #fff4f766;
-  border-radius: 1rem;
-  background: #21161f;
-}
-
-.forever-call-self {
-  position: static;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  border-radius: 0;
-}
-
-.forever-call-flip {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  inset: auto .2rem .2rem auto;
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 0;
-  border-radius: 50%;
-  color: #fff3f9;
-  background: #21161fad;
-}
-
-.forever-call-control[aria-pressed='true'] { background: var(--call-button-selected); }
-:root[data-theme='dark'] .forever-call-control[aria-pressed='true'] { color: #392338; }
-.forever-call-control.camera[aria-pressed='false'] {
-  background: var(--call-camera-off);
-  color: #392338;
-  box-shadow: 0 2px 6px #24172924;
-}
-.forever-call-control.hangup { background: #bc4062; color: #fff; }
-
-.forever-call-output-note {
-  justify-self: center;
-  max-width: 90%;
-  margin: 0;
-  text-align: center;
-  color: var(--call-secondary);
-  font-size: .86rem;
 }
 
 .forever-incoming {
@@ -343,8 +556,14 @@
 .forever-incoming-action.decline { background: #bc4062; color: #fff; }
 .forever-incoming-action.answer { background: #91c9ac; color: #172a26; }
 
+
 @media (prefers-reduced-motion: reduce) {
   .forever-incoming,
-  .forever-call-halo.animated::before,
-  .forever-call-halo.animated::after { animation: none; }
+  .forever-call[open],
+  .forever-call-mini,
+  .call-menu,
+  .call-glow,
+  .call-glow i,
+  .call-talk i { animation: none !important; }
+  .call-tile, .call-top, .call-bottom { transition: none; }
 }

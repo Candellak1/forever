@@ -154,7 +154,7 @@ export function App() {
           <AnimatePresence>{settings && <SettingsScreen key="settings" focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
-          <CallOverlay partner={chat.partner} />
+          <CallOverlay partner={chat.partner} onChat={() => { setSettings(false); setTab('chat') }} />
           {updateAvailable && stage === 'main' && (
             <button type="button" className="app-update pill-btn" onClick={reload}>Обновить Forever</button>
           )}

@@ -68,6 +68,15 @@ const paths = {
   ),
   close: <path d="M6 6l12 12M18 6 6 18" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  chevronDown: <path d="m6 9.5 6 6 6-6" />,
+  more: (
+    <>
+      <circle cx="12" cy="5.5" r="1.15" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.15" fill="currentColor" />
+      <circle cx="12" cy="18.5" r="1.15" fill="currentColor" />
+    </>
+  ),
+  expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="8.5" />

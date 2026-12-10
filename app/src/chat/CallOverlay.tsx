@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { CALL_NOTICE, acceptCall, acknowledgeIncomingCall, endCall, switchCallCamera, toggleCallCamera, toggleCallMic, useCall } from '../data/calls'
 import type { Member } from '../data/chat'
@@ -7,6 +7,8 @@ import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { callDuration } from './time'
 import { switchAudioOutput } from './callAudioOutput'
 import { Phone } from './Calls'
+import { useVoiceLevel } from './useVoiceLevel'
+import { usePrefs } from '../app/prefs'
 import './call.css'
 
 const status = {
@@ -76,7 +78,7 @@ function useRingtone(ringing: 'incoming' | 'outgoing' | false) {
   }, [ringing])
 }
 
-export function CallOverlay({ partner }: { partner: Member }) {
+export function CallOverlay({ partner, onChat }: { partner: Member; onChat: () => void }) {
   const call = useCall()
   const waiting = call?.phase === 'outgoing' || call?.phase === 'alerting'
   useRingtone(waiting ? 'outgoing' : call?.phase === 'incoming' && 'incoming')
@@ -98,7 +100,7 @@ export function CallOverlay({ partner }: { partner: Member }) {
   if (!call) return notice ? <div className="toast" role="status">{notice}</div> : null
   return call.phase === 'incoming'
     ? createPortal(<IncomingCall partner={partner} video={call.kind === 'video'} />, document.body)
-    : <CallDialog call={call} partner={partner} />
+    : <CallDialog call={call} partner={partner} onChat={onChat} />
 }
 
 function IncomingCall({ partner, video }: { partner: Member; video: boolean }) {
@@ -118,24 +120,64 @@ function IncomingCall({ partner, video }: { partner: Member; video: boolean }) {
   )
 }
 
-function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof useCall>>; partner: Member }) {
+type Corner = 'tl' | 'tr' | 'bl' | 'br'
+type CallView = NonNullable<ReturnType<typeof useCall>>
+
+/** Три столбика «говорит» — как индикатор в привычных звонилках. */
+function Talking({ on }: { on: boolean }) {
+  return <span className={`call-talk ${on ? 'on' : ''}`} aria-hidden><i /><i /><i /></span>
+}
+
+function bindStream(stream: MediaStream | undefined) {
+  return (element: HTMLVideoElement | null) => {
+    if (element && element.srcObject !== (stream ?? null)) element.srcObject = stream ?? null
+  }
+}
+
+function CallDialog({ call, partner, onChat }: { call: CallView; partner: Member; onChat: () => void }) {
+  const { glass } = usePrefs()
   const dialog = useRef<HTMLDialogElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
-  const remoteVideo = useRef<HTMLVideoElement>(null)
-  const localVideo = useRef<HTMLVideoElement>(null)
+  const halo = useRef<HTMLDivElement>(null)
   const [output, setOutput] = useState<'default' | 'speaker' | 'selected'>('default')
   const [outputError, setOutputError] = useState('')
   const [switchingOutput, setSwitchingOutput] = useState(false)
   const [soundBlocked, setSoundBlocked] = useState(false)
   const [seconds, setSeconds] = useState(0)
-  const hasPreview = Boolean(call.camera && call.local)
-  const hasVideo = Boolean(call.remoteCamera && call.startedAt)
+  const [minimized, setMinimized] = useState(false)
+  const [immersive, setImmersive] = useState(false)
+  const [swapped, setSwapped] = useState(false)
+  const [corner, setCorner] = useState<Corner>('br')
+  const [menu, setMenu] = useState(false)
+  const [dragging, setDragging] = useState(false)
+
+  const selfOn = Boolean(call.camera && call.local)
+  const remoteOn = Boolean(call.remoteCamera && call.startedAt)
+  const video = remoteOn
+  const bothOn = selfOn && remoteOn
+  const selfMain = bothOn && swapped
+  const live = Boolean(call.startedAt)
+
+  const partnerTalking = useVoiceLevel(call.remote, live, level => {
+    halo.current?.style.setProperty('--voice', level.toFixed(3))
+  })
+  const meTalking = useVoiceLevel(call.local, live && call.mic)
+
+  // Без видео собеседника режим «только видео» не нужен.
+  const immersiveOn = immersive && video
 
   useEffect(() => {
     const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
+    if (!element) return
+    if (minimized) {
+      if (element.open) element.close()
+      return
+    }
+    if (!element.open) element.showModal()
+    // После сворачивания браузер мог приостановить видео — запускаем снова.
+    element.querySelectorAll('video').forEach(item => void item.play().catch(() => undefined))
+  }, [minimized])
+  useEffect(() => () => dialog.current?.close(), [])
 
   useEffect(() => {
     if (!call.startedAt) return
@@ -164,15 +206,7 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
     }
   }, [call.remote])
 
-  useEffect(() => {
-    if (remoteVideo.current) remoteVideo.current.srcObject = call.remote ?? null
-  }, [call.remote, hasVideo])
-  useEffect(() => {
-    if (localVideo.current) localVideo.current.srcObject = call.local ?? null
-  }, [call.local, hasPreview])
-
   const waiting = call.phase === 'outgoing' || call.phase === 'alerting'
-  const summary = status[call.phase]
   const changeOutput = async () => {
     const element = audio.current
     if (!element || switchingOutput) return
@@ -186,47 +220,198 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
       setSwitchingOutput(false)
     }
   }
-  const clock = callDuration(seconds)
+  const label = call.phase === 'reconnecting' || !call.startedAt ? status[call.phase] : callDuration(seconds)
+  const timeLabel = call.startedAt && call.phase !== 'reconnecting'
+    ? <time className="call-clock">{label}</time>
+    : <span className="call-clock" role="status">{label}</span>
+
+  // Своё окошко можно перетащить в любой угол. Короткое касание меняет окна местами.
+  const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
+  const dragged = useRef(false)
+  const onPipDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('button')) return
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+    dragged.current = false
+  }
+  const onPipMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = drag.current
+    if (!state || state.id !== event.pointerId) return
+    const dx = event.clientX - state.x
+    const dy = event.clientY - state.y
+    if (!state.moved && Math.hypot(dx, dy) < 8) return
+    if (!state.moved) setDragging(true)
+    state.moved = true
+    dragged.current = true
+    event.currentTarget.style.translate = `${dx}px ${dy}px`
+  }
+  const dropped = useRef<{ element: HTMLElement; rect: DOMRect } | null>(null)
+  const settle = (element: HTMLElement, from: DOMRect) => {
+    const to = element.getBoundingClientRect()
+    const dx = from.left - to.left
+    const dy = from.top - to.top
+    setDragging(false)
+    if (!dx && !dy) return
+    element.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }], { duration: 380, easing: 'cubic-bezier(.22,.62,.3,1)' })
+  }
+  const onPipUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = drag.current
+    if (!state || state.id !== event.pointerId) return
+    drag.current = null
+    const element = event.currentTarget
+    if (!state.moved) return
+    const box = element.getBoundingClientRect()
+    const stage = dialog.current?.getBoundingClientRect()
+    element.style.translate = ''
+    if (!stage) return settle(element, box)
+    const right = box.left + box.width / 2 > stage.left + stage.width / 2
+    const bottom = box.top + box.height / 2 > stage.top + stage.height / 2
+    const next = `${bottom ? 'b' : 't'}${right ? 'r' : 'l'}` as Corner
+    if (next === corner) return settle(element, box)
+    // Окошко остаётся под пальцем и плавно доезжает до нового угла.
+    dropped.current = { element, rect: box }
+    setCorner(next)
+  }
+  useLayoutEffect(() => {
+    const drop = dropped.current
+    dropped.current = null
+    if (drop) settle(drop.element, drop.rect)
+  }, [corner])
+  const pipHandlers = {
+    onPointerDown: onPipDown, onPointerMove: onPipMove, onPointerUp: onPipUp, onPointerCancel: onPipUp,
+    // Касание окошка не должно включать режим «только видео» на сцене под ним.
+    // Короткое касание меняет окна местами; после перетаскивания браузер тоже шлёт click — его пропускаем.
+    onClick: (event: ReactMouseEvent) => {
+      event.stopPropagation()
+      if (dragged.current) {
+        dragged.current = false
+        return
+      }
+      if (bothOn) setSwapped(value => !value)
+    },
+  }
+
+  const pipTalking = selfMain ? partnerTalking : meTalking
+  const pipName = selfMain ? partner.name : 'Вы'
+  const pipClass = `call-tile pip corner-${corner} ${pipTalking ? 'talking' : ''} ${dragging ? 'dragging' : ''}`
+  const pipBadge = (
+    <span className="call-tile-name">{pipName}<Talking on={pipTalking} /></span>
+  )
+  const flip = (
+    <button type="button" className="call-flip" disabled={call.switching}
+      aria-label="Сменить камеру" onClick={event => { event.stopPropagation(); void switchCallCamera() }}>
+      <Icon name="flipCamera" size={18} />
+    </button>
+  )
+
+  const choose = (action: () => void) => () => { setMenu(false); action() }
+  const classes = ['forever-call', glass ? 'glass' : 'solid', video ? 'with-video' : 'voice', immersiveOn ? 'immersive' : '', selfOn ? 'with-self' : '']
 
   return (
-    <dialog ref={dialog} className={`forever-call ${hasVideo ? 'with-video' : ''}`} aria-labelledby="call-partner"
-      onCancel={event => { event.preventDefault(); endCall() }}>
-      <div className="forever-call-stage">
-        {hasVideo && <video ref={remoteVideo} className="forever-call-remote" autoPlay playsInline muted />}
-        {hasPreview && <div className="forever-call-preview">
-          <video ref={localVideo} className={`forever-call-self ${call.front ? 'mirror' : ''}`} autoPlay playsInline muted />
-          <button type="button" className="forever-call-flip" disabled={call.switching}
-            aria-label="Сменить камеру" onClick={() => void switchCallCamera()}><Icon name="flipCamera" size={18} /></button>
-        </div>}
-        <div className="forever-call-profile">
-          <h2 id="call-partner">{partner.name}</h2>
-          {(call.phase !== 'connected' || call.reason) && <p role="status">{call.reason ?? summary}</p>}
-          {call.phase === 'connected' && !call.reason && <span className="sr-only" role="status">На связи</span>}
-          {call.startedAt && <time className="forever-call-clock">{clock}</time>}
-        </div>
-        {!hasVideo && <div className="forever-call-halo animated">
-          <ProfileAvatar member={partner} className="forever-call-avatar" />
-        </div>}
-      </div>
+    <>
       <audio ref={audio} autoPlay />
-      {soundBlocked && call.remote && <button className="forever-call-audio" onClick={() => {
-        void audio.current?.play().then(() => setSoundBlocked(false), () => undefined)
-      }}>Включить звук звонка</button>}
-      {outputError && <p className="forever-call-output-note" role="status">{outputError}</p>}
-      <div className="forever-call-controls">
-        <button type="button" className="forever-call-control" aria-pressed={output === 'speaker'}
-          aria-label={output === 'default' ? 'Громкая связь' : 'Вернуть системный звук'}
-          disabled={!call.startedAt || switchingOutput} onClick={() => void changeOutput()}><Icon name="speaker" /></button>
-        <button type="button" className="forever-call-control" aria-pressed={!call.mic} disabled={!call.local}
-          aria-label={call.mic ? 'Выкл. микрофон' : 'Вкл. микрофон'}
-          onClick={toggleCallMic}><Icon name="mic" />{!call.mic && <Icon name="slash" className="control-slash" />}</button>
-        <button type="button" className="forever-call-control camera" aria-pressed={call.camera} disabled={!call.startedAt || call.switching}
-          aria-label={call.camera ? 'Выкл. камеру' : 'Вкл. камеру'}
-          onClick={() => void toggleCallCamera()}><Icon name="video" />{!call.camera && <Icon name="slash" className="control-slash" />}</button>
-        <button type="button" className="forever-call-control hangup" aria-label={waiting ? 'Отменить' : 'Завершить'} onClick={endCall}>
-          <span className="hangup-icon"><Phone /></span>
-        </button>
-      </div>
-    </dialog>
+      <dialog ref={dialog} className={classes.filter(Boolean).join(' ')} aria-labelledby="call-partner"
+        onCancel={event => { event.preventDefault(); setMenu(false); setMinimized(true) }}>
+        <div className="call-stage" onClick={() => { if (video && !menu) setImmersive(value => !value) }}>
+          {!video && (
+            <div className="call-hero">
+              <h2 id="call-partner">{partner.name}</h2>
+              {timeLabel}
+              <div ref={halo} className={`call-halo ${partnerTalking ? 'talking' : ''} ${waiting ? 'waiting' : ''}`}>
+                <div className="call-glow" aria-hidden><i /><i /><i /></div>
+                <ProfileAvatar member={partner} className="call-avatar" />
+              </div>
+            </div>
+          )}
+          {remoteOn && (
+            <div className={selfMain ? pipClass : 'call-tile main'} {...(selfMain ? pipHandlers : {})}>
+              <video ref={bindStream(call.remote)} autoPlay playsInline muted />
+              {selfMain && pipBadge}
+            </div>
+          )}
+          {selfOn && (
+            <div className={selfMain ? 'call-tile main' : pipClass} {...(selfMain ? {} : pipHandlers)}>
+              <video ref={bindStream(call.local)} className={call.front ? 'mirror' : ''} autoPlay playsInline muted />
+              {!selfMain && pipBadge}
+              {!selfMain && flip}
+            </div>
+          )}
+        </div>
+
+        <header className="call-top">
+          <button type="button" className="call-round" aria-label="Свернуть звонок"
+            onClick={() => { setMenu(false); setMinimized(true) }}><Icon name="chevronDown" /></button>
+          {video && (
+            <div className="call-title">
+              <h2 id="call-partner">{partner.name}<Talking on={partnerTalking && !selfMain} /></h2>
+              {timeLabel}
+            </div>
+          )}
+          <button type="button" className="call-round" aria-label="Ещё" aria-expanded={menu}
+            onClick={() => setMenu(value => !value)}><Icon name="more" /></button>
+        </header>
+
+        {menu && (
+          <>
+            <button type="button" className="call-menu-scrim" aria-label="Закрыть меню" onClick={() => setMenu(false)} />
+            <div className="call-menu" role="menu">
+              <button type="button" role="menuitem" onClick={choose(() => { setMinimized(true); onChat() })}>
+                <Icon name="chat" size={20} />Написать в чат
+              </button>
+              {bothOn && <button type="button" role="menuitem" onClick={choose(() => setSwapped(value => !value))}>
+                <Icon name="video" size={20} />Поменять окна местами
+              </button>}
+              {selfOn && <button type="button" role="menuitem" disabled={call.switching} onClick={choose(() => void switchCallCamera())}>
+                <Icon name="flipCamera" size={20} />Сменить камеру
+              </button>}
+              {video && <button type="button" role="menuitem" onClick={choose(() => setImmersive(true))}>
+                <Icon name="expand" size={20} />Только видео
+              </button>}
+              <button type="button" role="menuitem" onClick={choose(() => setMinimized(true))}>
+                <Icon name="chevronDown" size={20} />Свернуть звонок
+              </button>
+            </div>
+          </>
+        )}
+
+        <div className="call-bottom">
+          {(call.reason || outputError) && <p className="call-note" role="status">{call.reason ?? outputError}</p>}
+          {soundBlocked && call.remote && <button type="button" className="call-note action" onClick={() => {
+            void audio.current?.play().then(() => setSoundBlocked(false), () => undefined)
+          }}>Включить звук звонка</button>}
+          <div className="call-controls">
+            <button type="button" className={`call-control ${output !== 'default' ? 'lit' : ''}`} aria-pressed={output !== 'default'}
+              aria-label={output === 'default' ? 'Громкая связь' : 'Вернуть системный звук'}
+              disabled={!call.startedAt || switchingOutput} onClick={() => void changeOutput()}><Icon name="speaker" size={26} /></button>
+            <button type="button" className={`call-control ${call.mic ? '' : 'lit'}`} aria-pressed={!call.mic} disabled={!call.local}
+              aria-label={call.mic ? 'Выкл. микрофон' : 'Вкл. микрофон'}
+              onClick={toggleCallMic}><Icon name="mic" size={26} />{!call.mic && <Icon name="slash" size={26} className="control-slash" />}</button>
+            <button type="button" className={`call-control ${call.camera ? '' : 'lit'}`} aria-pressed={call.camera} disabled={!call.startedAt || call.switching}
+              aria-label={call.camera ? 'Выкл. камеру' : 'Вкл. камеру'}
+              onClick={() => void toggleCallCamera()}><Icon name="video" size={26} />{!call.camera && <Icon name="slash" size={26} className="control-slash" />}</button>
+            <button type="button" className="call-control hangup" aria-label={waiting ? 'Отменить' : 'Завершить'} onClick={endCall}>
+              <span className="hangup-icon"><Phone /></span>
+            </button>
+          </div>
+        </div>
+      </dialog>
+
+      {minimized && createPortal(
+        <div className={`forever-call-mini ${glass ? 'glass' : 'solid'}`}>
+          <button type="button" className="call-mini-open" aria-label="Вернуться к звонку" onClick={() => setMinimized(false)}>
+            <span className={`call-mini-avatar ${partnerTalking ? 'talking' : ''}`}><ProfileAvatar member={partner} className="call-mini-photo" /></span>
+            <span className="call-mini-text">
+              <b>{partner.name}</b>
+              <span>{label}<Talking on={partnerTalking} /></span>
+            </span>
+          </button>
+          <button type="button" className="call-mini-end" aria-label={waiting ? 'Отменить' : 'Завершить'} onClick={endCall}>
+            <span className="hangup-icon"><Phone /></span>
+          </button>
+        </div>,
+        document.body,
+      )}
+    </>
   )
 }
