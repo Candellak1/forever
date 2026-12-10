@@ -605,7 +605,8 @@ export const togglePin = (id: string) =>
   )
 
 export function markRead() {
-  const unread = state.messages.filter((m) => m.author !== state.me.id && !m.readBy.includes(state.me.id))
+  // The server sends only an ID and sequence for messages hidden from this profile.
+  const unread = state.messages.filter((m) => !m.hidden && m.author !== state.me.id && !m.readBy.includes(state.me.id))
   if (!unread.length) return
   if (state.mode === 'demo') return unread.forEach((m) => upsert({ ...m, readBy: [...m.readBy, state.me.id] }))
   void api('/api/read', { method: 'POST', body: JSON.stringify({ upTo: lastSeq }) }).catch(() => undefined)

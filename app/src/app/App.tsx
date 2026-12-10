@@ -71,7 +71,7 @@ export function App() {
       playGesture(m.gesture, m.text, m.author === chat.me.id ? undefined : chat.partner.name, m.topic)
     }
   }, [chat.messages, chat.me.id, chat.partner.name, openedAt])
-  const unread = chat.messages.filter((m) => m.author !== chat.me.id && !m.readBy.includes(chat.me.id) && !m.hidden).length
+  const unread = chat.messages.filter((m) => !m.hidden && m.author !== chat.me.id && !m.readBy.includes(chat.me.id)).length
 
   const finishGift = useCallback(() => {
     markGiftDone()
