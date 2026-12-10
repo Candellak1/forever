@@ -11,7 +11,7 @@ export type CallSignal =
   | { action: 'ice'; candidate: RTCIceCandidateInit }
   | { action: 'end'; reason?: string }
 
-type Phase = 'incoming' | 'outgoing' | 'alerting' | 'connecting' | 'connected' | 'reconnecting' | 'ended'
+type Phase = 'incoming' | 'outgoing' | 'alerting' | 'connecting' | 'connected' | 'reconnecting'
 type View = {
   kind: CallKind
   phase: Phase
@@ -44,9 +44,6 @@ const failedConnection = 'Не удалось соединиться. Попро
 const reasons: Record<string, string> = {
   busy: 'На другом устройстве уже идёт звонок',
   retry: 'Попробуй позвонить ещё раз',
-  unanswered: 'Ответа нет',
-  declined: 'Звонок отклонён',
-  ended: 'Звонок завершён',
   disconnected: 'Связь прервалась',
   'setup-timeout': failedConnection,
 }
@@ -73,14 +70,20 @@ function open(id: string, kind: CallKind, outgoing: boolean, send: Session['send
   return call
 }
 
+export const CALL_NOTICE = 'forever-call-notice'
+
+function showCallNotice(message: string) {
+  window.dispatchEvent(new CustomEvent<string>(CALL_NOTICE, { detail: message }))
+}
+
 function close(call: Session, reason?: string) {
   if (session !== call) return
   session = undefined
   window.clearTimeout(call.timer)
   call.peer?.close()
   call.local?.getTracks().forEach(track => track.stop())
-  if (view && reason) publish({ ...view, phase: 'ended', local: undefined, remote: undefined, reason })
-  else publish(null)
+  publish(null)
+  if (reason) showCallNotice(reason)
 }
 
 function fail(call: Session, reason: string) {
@@ -97,7 +100,7 @@ export function startCall(kind: CallKind, sendSignal: (id: string, signal: CallS
   if (session) return
   const id = crypto.randomUUID?.()
   if (!id || !supported()) {
-    publish({ kind, phase: 'ended', front: true, mic: false, camera: false, remoteCamera: false, reason: 'Для звонков открой Forever по HTTPS в браузере с доступом к камере и микрофону' })
+    showCallNotice('Для звонков открой Forever по HTTPS в браузере с доступом к камере и микрофону')
     return
   }
   const call = open(id, kind, true, signal => sendSignal(id, signal))
@@ -127,7 +130,7 @@ export function endCall() {
   if (call) {
     call.send({ action: view?.phase === 'incoming' ? 'decline' : 'end' })
     close(call)
-  } else publish(null)
+  }
 }
 
 export function leaveCall() {
@@ -217,7 +220,7 @@ export function receiveCallSignal(id: string, signal: CallSignal, sendSignal: (i
     return
   }
   if (signal.action === 'end') {
-    close(call, view?.phase === 'incoming' || signal.reason === 'answered-elsewhere' ? undefined : reasons[signal.reason ?? ''] ?? 'Звонок завершён')
+    close(call, view?.phase === 'incoming' ? undefined : reasons[signal.reason ?? ''])
     return
   }
   call.signals = call.signals.then(async () => {

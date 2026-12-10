@@ -81,6 +81,14 @@
   text-overflow: ellipsis;
 }
 
+.live .row-wrap + .row-wrap {
+  margin-top: 3px;
+}
+.live .row-wrap.in + .row-wrap.out,
+.live .row-wrap.out + .row-wrap.in {
+  margin-top: 4px;
+}
+
 .live .row:has(.message-reactions) {
   margin-bottom: 24px;
 }

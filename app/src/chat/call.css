@@ -122,12 +122,14 @@
 
 .forever-call-controls {
   z-index: 2;
+  box-sizing: border-box;
+  width: min(calc(100% - 2rem), 32rem);
   justify-self: center;
-  display: flex;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  justify-items: center;
   align-items: center;
   gap: clamp(.25rem, 2.2vw, .65rem);
-  max-width: calc(100% - 1rem);
   margin: .65rem 0 max(1.15rem, env(safe-area-inset-bottom));
   padding: .6rem;
   border: 1px solid var(--call-glass-edge);
@@ -269,14 +271,6 @@
   border-radius: 50%;
   color: #fff3f9;
   background: #21161fad;
-}
-
-.forever-call-controls.full {
-  box-sizing: border-box;
-  width: min(calc(100% - 2rem), 32rem);
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  justify-items: center;
 }
 
 .forever-call-control[aria-pressed='true'] { background: var(--call-button-selected); }
