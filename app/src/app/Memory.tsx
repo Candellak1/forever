@@ -16,18 +16,27 @@ import './memory.css'
 const today = () => new Date().toISOString().slice(0, 10)
 const niceDate = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
 
-function MemoryPhoto({ m }: { m: Memory }) {
-  const { src, failed, retry } = useAttachment(m as unknown as ChatMsg, Boolean(m.mediaId || m.localUrl))
+type Shot = { mediaId?: string; localUrl?: string }
+// Все фото воспоминания: обложка и остальные. Старые записи хранят одно фото.
+const shotsOf = (m: Memory): Shot[] => {
+  if (m.mediaIds?.length) return m.mediaIds.map((mediaId) => ({ mediaId }))
+  if (m.localUrls?.length) return m.localUrls.map((localUrl) => ({ localUrl }))
+  return m.mediaId || m.localUrl ? [{ mediaId: m.mediaId, localUrl: m.localUrl }] : []
+}
+
+function MemoryPhoto({ shot }: { shot: Shot }) {
+  const { src, failed, retry } = useAttachment(shot, Boolean(shot.mediaId || shot.localUrl))
   if (failed) return <button className="polaroid-wait" onClick={retry}>Повторить</button>
-  return src ? <img src={src} alt="" loading="lazy" /> : <span className="polaroid-wait" />
+  return src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span className="polaroid-wait" />
 }
 
 function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }) {
-  const photo = Boolean(m.mediaId || m.localUrl)
+  const shots = shotsOf(m)
+  const photo = shots.length > 0
   const tilt = [-2.2, 1.6, -1, 2.4, -1.8, 1][i % 6]
   return (
     <motion.button
-      className={`polaroid ${photo ? '' : 'note'}`}
+      className={`polaroid ${photo ? '' : 'note'} ${shots.length > 1 ? 'stack' : ''}`}
       style={{ rotate: tilt }}
       onClick={onOpen}
       initial={{ opacity: 0, y: 20, scale: 0.92 }}
@@ -35,11 +44,13 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
       whileTap={{ scale: 0.95, rotate: 0 }}
       transition={{ type: 'spring', stiffness: 260, damping: 20, delay: Math.min(i, 8) * 0.04 }}
       layout
+      aria-label={shots.length > 1 ? `Воспоминание, фото: ${shots.length}` : undefined}
     >
       <span className="tape" aria-hidden />
       {photo ? (
         <span className="polaroid-photo">
-          <MemoryPhoto m={m} />
+          <MemoryPhoto shot={shots[0]} />
+          {shots.length > 1 && <span className="polaroid-count" aria-hidden><Icon name="memory" size={13} />{shots.length}</span>}
         </span>
       ) : (
         <span className="polaroid-note brand-italic">{m.text}</span>
@@ -50,29 +61,68 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
   )
 }
 
+/** Листалка фото внутри большого полароида: свайп по горизонтали и точки снизу. */
+function ShotCarousel({ shots }: { shots: Shot[] }) {
+  const track = useRef<HTMLSpanElement>(null)
+  const [index, setIndex] = useState(0)
+  const go = (next: number) => {
+    const element = track.current
+    if (!element) return
+    element.scrollTo({ left: next * element.clientWidth, behavior: 'smooth' })
+  }
+  return (
+    <span className="polaroid-photo carousel">
+      <span ref={track} className="carousel-track" onScroll={(e) => setIndex(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}>
+        {shots.map((shot, n) => <span key={shot.mediaId ?? shot.localUrl ?? n} className="carousel-slide"><MemoryPhoto shot={shot} /></span>)}
+      </span>
+      {shots.length > 1 && (
+        <>
+          {index > 0 && <button type="button" className="carousel-arrow prev" aria-label="Предыдущее фото" onClick={() => go(index - 1)}><Icon name="back" size={18} /></button>}
+          {index < shots.length - 1 && <button type="button" className="carousel-arrow next" aria-label="Следующее фото" onClick={() => go(index + 1)}><Icon name="back" size={18} /></button>}
+          <span className="carousel-dots" aria-label={`Фото ${index + 1} из ${shots.length}`}>
+            {shots.map((_, n) => <i key={n} className={n === index ? 'on' : ''} />)}
+          </span>
+        </>
+      )}
+    </span>
+  )
+}
+
+const MAX_SHOTS = 10
+
 function AddMemory({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
-  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null)
+  const [photos, setPhotos] = useState<{ blob: Blob; url: string }[]>([])
   const [text, setText] = useState('')
   const [date, setDate] = useState(today())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const choose = async (file?: File) => {
-    if (!file) return
+  const choose = async (files: File[]) => {
+    if (!files.length) return
     setError('')
-    try {
-      const blob = await preparePhoto(file)
-      setPhoto({ blob, url: URL.createObjectURL(blob) })
-    } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : 'Не удалось открыть фото')
+    const room = MAX_SHOTS - photos.length
+    if (files.length > room) setError(`В одно воспоминание помещается до ${MAX_SHOTS} фото`)
+    const added: { blob: Blob; url: string }[] = []
+    for (const file of files.slice(0, Math.max(0, room))) {
+      try {
+        const blob = await preparePhoto(file)
+        added.push({ blob, url: URL.createObjectURL(blob) })
+      } catch (e) {
+        setError(e instanceof Error && e.message ? e.message : 'Не удалось открыть фото')
+      }
     }
+    setPhotos((list) => [...list, ...added])
+  }
+  const remove = (url: string) => {
+    URL.revokeObjectURL(url)
+    setPhotos((list) => list.filter((p) => p.url !== url))
   }
   const save = async () => {
-    if (busy || (!photo && !text.trim())) return
+    if (busy || (!photos.length && !text.trim())) return
     setBusy(true)
     setError('')
     try {
-      await addMemory({ blob: photo?.blob, text: text.trim(), date })
+      await addMemory({ blobs: photos.map((p) => p.blob), text: text.trim(), date })
       onClose()
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'Не получилось сохранить. Проверь связь и попробуй ещё раз.')
@@ -82,18 +132,31 @@ function AddMemory({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="Новое воспоминание" onClose={onClose}>
       <div className="memory-form">
-        <button className={`memory-pick ${photo ? 'has' : ''}`} onClick={() => input.current?.click()}>
-          {photo ? (
-            <img src={photo.url} alt="Выбранное фото" />
-          ) : (
+        {photos.length === 0 ? (
+          <button className="memory-pick" onClick={() => input.current?.click()}>
             <span>
               <Icon name="camera" size={28} />
               Добавить фото
-              <small>или просто напиши пару слов ниже</small>
+              <small>можно сразу несколько — или просто напиши пару слов ниже</small>
             </span>
-          )}
-        </button>
-        <input hidden ref={input} type="file" accept="image/*" onChange={(e) => void choose(e.target.files?.[0]).finally(() => (e.target.value = ''))} />
+          </button>
+        ) : (
+          <div className="memory-shots">
+            {photos.map((p, n) => (
+              <motion.span key={p.url} className="memory-shot" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} layout>
+                <img src={p.url} alt={`Фото ${n + 1}`} />
+                {n === 0 && <small className="memory-cover">Обложка</small>}
+                <button type="button" aria-label={`Убрать фото ${n + 1}`} onClick={() => remove(p.url)}><Icon name="close" size={14} /></button>
+              </motion.span>
+            ))}
+            {photos.length < MAX_SHOTS && (
+              <button type="button" className="memory-shot add" onClick={() => input.current?.click()} aria-label="Добавить ещё фото">
+                <Icon name="plus" size={24} />
+              </button>
+            )}
+          </div>
+        )}
+        <input hidden ref={input} type="file" accept="image/*" multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void choose(files) }} />
         <label className="memory-field">
           <span>Подпись</span>
           <textarea rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Что это был за день?" />
@@ -107,7 +170,7 @@ function AddMemory({ onClose }: { onClose: () => void }) {
             {error}
           </p>
         )}
-        <motion.button className="pill-btn" disabled={busy || (!photo && !text.trim())} onClick={() => void save()} whileTap={{ scale: 0.95 }}>
+        <motion.button className="pill-btn" disabled={busy || (!photos.length && !text.trim())} onClick={() => void save()} whileTap={{ scale: 0.95 }}>
           {busy ? 'Сохраняем…' : 'Сохранить в Память'}
         </motion.button>
         <p className="love-hint">Видно вам обоим.</p>
@@ -121,16 +184,15 @@ function Viewer({ m, onClose }: { m: Memory; onClose: () => void }) {
   const chat = useChat()
   const [confirm, setConfirm] = useState(false)
   const [error, setError] = useState('')
-  const photo = Boolean(m.mediaId || m.localUrl)
+  const shots = shotsOf(m)
+  const photo = shots.length > 0
   const who = m.author === chat.me.id ? chat.me.name : chat.partner.name
   return createPortal(
     <motion.div className="memory-viewer" role="dialog" aria-label="Воспоминание" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.article className={`polaroid big ${photo ? '' : 'note'}`} onClick={(e) => e.stopPropagation()} initial={{ scale: 0.8, rotate: -4, y: 30 }} animate={{ scale: 1, rotate: 0, y: 0 }} exit={{ scale: 0.9, opacity: 0 }} transition={{ type: 'spring', stiffness: 220, damping: 20 }}>
         <span className="tape" aria-hidden />
         {photo ? (
-          <span className="polaroid-photo">
-            <MemoryPhoto m={m} />
-          </span>
+          <ShotCarousel shots={shots} />
         ) : (
           <span className="polaroid-note brand-italic">{m.text}</span>
         )}

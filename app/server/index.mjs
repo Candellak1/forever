@@ -225,16 +225,19 @@ route('POST', /^\/api\/memories$/, async (req, res, me) => {
   if (!/^[\w-]{8,64}$/.test(opId)) return send(res, 400, { error: 'Нужен идентификатор операции' })
   const existing = (db.memories ?? []).find((m) => m.opId === opId && m.author === me.id)
   if (existing) return send(res, 200, { memory: existing })
-  let mediaId
-  if (body.mediaId) {
-    const media = db.media[body.mediaId]
-    const fromChat = db.messages.some((m) => m.mediaId === body.mediaId && !m.hiddenFor?.includes(me.id))
+  // Несколько фото в одном воспоминании: первое — обложка (mediaId), все вместе — mediaIds.
+  const requested = [...new Set([...(Array.isArray(body.mediaIds) ? body.mediaIds : []), ...(body.mediaId ? [body.mediaId] : [])])]
+  if (requested.length > 10) return send(res, 400, { error: 'Не больше 10 фото' })
+  for (const id of requested) {
+    const media = typeof id === 'string' && db.media[id]
+    const fromChat = db.messages.some((m) => m.mediaId === id && !m.hiddenFor?.includes(me.id))
     if (!media || !media.type.startsWith('image/') || (media.owner !== me.id && !fromChat)) return send(res, 400, { error: 'Фото не найдено' })
-    mediaId = body.mediaId
   }
+  const ordered = requested
+  const mediaId = ordered[0]
   const text = clean(body.text, 1000)
   if (!mediaId && !text) return send(res, 400, { error: 'Добавь фото или пару слов' })
-  const memory = { id: randomUUID(), opId, author: me.id, mediaId, text, date: isoDate(body.date) ?? new Date().toISOString().slice(0, 10), messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined, createdAt: Date.now() }
+  const memory = { id: randomUUID(), opId, author: me.id, mediaId, mediaIds: ordered.length > 1 ? ordered : undefined, text, date: isoDate(body.date) ?? new Date().toISOString().slice(0, 10), messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined, createdAt: Date.now() }
   db.memories = [...(db.memories ?? []), memory]
   await save()
   pushShared()
@@ -542,7 +545,7 @@ function isImage(type, bytes) {
 route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   const m = db.media[id]
   const inChat = db.messages.some((msg) => msg.mediaId === id && !msg.deleted && !msg.hiddenFor?.includes(me.id))
-  const inMemory = (db.memories ?? []).some((memory) => memory.mediaId === id)
+  const inMemory = (db.memories ?? []).some((memory) => memory.mediaId === id || memory.mediaIds?.includes(id))
   const inProfile = Object.values(db.profiles ?? {}).some(profile => profile.avatarMediaId === id)
   if (!m || !(inChat || inMemory || inProfile)) {
     return send(res, 404, { error: 'Файл не найден' })

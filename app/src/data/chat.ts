@@ -46,7 +46,7 @@ export type ChatMsg = {
 }
 
 // Общие «Память» и «Планы»: видны обоим, синхронизируются целиком.
-export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; text: string; date: string; messageId?: string; createdAt: number }
+export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; mediaIds?: string[]; localUrls?: string[]; text: string; date: string; messageId?: string; createdAt: number }
 export type Plan = { id: string; author: string; title: string; date: string; note: string; createdAt: number }
 
 type MediaKind = 'voice' | 'circle'
@@ -648,7 +648,7 @@ const DEMO_SHARED = 'forever.demo.shared'
 function persistShared() {
   if (state.mode !== 'demo') return
   try {
-    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined })), plans: state.plans }))
+    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, localUrls, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined, localUrls: localUrls?.filter(url => url.startsWith('data:')) })), plans: state.plans }))
   } catch {
     throw new Error('На этом устройстве закончилось место для демо-фото')
   }
@@ -661,16 +661,21 @@ const toDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob)
   })
 
-export async function addMemory(input: { blob?: Blob; mediaId?: string; text: string; date: string; messageId?: string }) {
+export async function addMemory(input: { blob?: Blob; blobs?: Blob[]; mediaId?: string; text: string; date: string; messageId?: string }) {
   const opId = uid()
+  const blobs = input.blobs ?? (input.blob ? [input.blob] : [])
   if (state.mode === 'demo') {
-    const localUrl = input.blob ? await toDataUrl(input.blob) : undefined
-    set({ memories: [...state.memories, { id: opId, author: state.me.id, mediaId: input.mediaId, localUrl, text: input.text, date: input.date, messageId: input.messageId, createdAt: Date.now() }] })
+    const urls = await Promise.all(blobs.map(toDataUrl))
+    set({ memories: [...state.memories, { id: opId, author: state.me.id, mediaId: input.mediaId, localUrl: urls[0], localUrls: urls.length > 1 ? urls : undefined, text: input.text, date: input.date, messageId: input.messageId, createdAt: Date.now() }] })
     return persistShared()
   }
-  let mediaId = input.mediaId
-  if (input.blob) mediaId = (await api<{ mediaId: string }>('/api/media', { method: 'POST', body: input.blob, headers: { 'content-type': input.blob.type.split(';')[0], 'x-forever-operation': opId } })).mediaId
-  const { memory } = await api<{ memory: Memory }>('/api/memories', { method: 'POST', body: JSON.stringify({ opId, mediaId, text: input.text, date: input.date, messageId: input.messageId }) })
+  // Фото загружаются по очереди, у каждой загрузки свой идентификатор — повтор не создаст дублей.
+  const uploaded: string[] = []
+  for (const [index, blob] of blobs.entries()) {
+    uploaded.push((await api<{ mediaId: string }>('/api/media', { method: 'POST', body: blob, headers: { 'content-type': blob.type.split(';')[0], 'x-forever-operation': `${opId}-${index}` } })).mediaId)
+  }
+  const mediaIds = input.mediaId ? [input.mediaId, ...uploaded] : uploaded
+  const { memory } = await api<{ memory: Memory }>('/api/memories', { method: 'POST', body: JSON.stringify({ opId, mediaId: mediaIds[0], mediaIds, text: input.text, date: input.date, messageId: input.messageId }) })
   if (!state.memories.some((m) => m.id === memory.id)) set({ memories: [...state.memories, memory] })
 }
 
