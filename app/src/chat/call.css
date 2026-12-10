@@ -588,3 +588,8 @@
   .call-talk i { animation: none !important; }
   .call-tile, .call-top, .call-bottom { transition: none; }
 }
+
+/* Сезонные частицы на фоне звонка (зимой — снег). */
+.call-season { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.call-season.over-video { z-index: 1; opacity: .75; }
+.call-hero { z-index: 1; }

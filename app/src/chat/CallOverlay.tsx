@@ -8,7 +8,8 @@ import { callDuration } from './time'
 import { switchAudioOutput } from './callAudioOutput'
 import { Phone } from './Calls'
 import { useVoiceLevel } from './useVoiceLevel'
-import { usePrefs } from '../app/prefs'
+import { usePrefs, useTheme } from '../app/prefs'
+import { Ambient } from '../app/flow/Ambient'
 import './call.css'
 
 const status = {
@@ -135,7 +136,8 @@ function bindStream(stream: MediaStream | undefined) {
 }
 
 function CallDialog({ call, partner, onChat }: { call: CallView; partner: Member; onChat: () => void }) {
-  const { glass } = usePrefs()
+  const { glass, live: liveSky } = usePrefs()
+  const theme = useTheme()
   const dialog = useRef<HTMLDialogElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const halo = useRef<HTMLDivElement>(null)
@@ -314,6 +316,8 @@ function CallDialog({ call, partner, onChat }: { call: CallView; partner: Member
       <dialog ref={dialog} className={classes.filter(Boolean).join(' ')} aria-labelledby="call-partner"
         onCancel={event => { event.preventDefault(); setMenu(false); setMinimized(true) }}>
         <div className="call-stage" onClick={() => { if (video && !menu) setImmersive(value => !value) }}>
+          {/* Сезонный фон, как дома: зимой тихо идёт снег. Без «Живого фона» и при уменьшении движения — неподвижно. */}
+          {!video && <div className="call-season" aria-hidden><Ambient key={theme} density={0.55} live={liveSky} /></div>}
           {!video && (
             <div className="call-hero">
               <h2 id="call-partner">{partner.name}</h2>
@@ -330,6 +334,7 @@ function CallDialog({ call, partner, onChat }: { call: CallView; partner: Member
               {selfMain && pipBadge}
             </div>
           )}
+          {video && <div className="call-season over-video" aria-hidden><Ambient key={theme} density={0.22} live={liveSky} /></div>}
           {selfOn && (
             <div className={selfMain ? 'call-tile main' : pipClass} {...(selfMain ? {} : pipHandlers)}>
               <video ref={bindStream(call.local)} className={call.front ? 'mirror' : ''} autoPlay playsInline muted />
