@@ -7,7 +7,23 @@ import type { ChatMsg } from '../data/chat'
 import { preparePhoto } from './preparePhoto'
 import { Emoji } from './appleEmoji'
 
-export type Item = { blob: Blob; name: string; previewVideo?: Blob; kind: 'file' | 'photo' }
+export type Item = { blob: Blob; name: string; previewVideo?: Blob; duration?: number; kind: 'file' | 'photo' | 'video' }
+
+const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm']
+
+// Длительность видео до отправки — чтобы она была видна в чате сразу.
+function videoLength(blob: Blob) {
+  return new Promise<number | undefined>(resolve => {
+    const url = URL.createObjectURL(blob)
+    const probe = document.createElement('video')
+    const done = (value?: number) => { URL.revokeObjectURL(url); resolve(value && Number.isFinite(value) ? value : undefined) }
+    probe.preload = 'metadata'
+    probe.onloadedmetadata = () => done(probe.duration)
+    probe.onerror = () => done()
+    window.setTimeout(() => done(), 4000)
+    probe.src = url
+  })
+}
 
 export function FileBubble({ message }: { message: ChatMsg }) {
   const { src, failed, retry } = useAttachment(message)
@@ -18,7 +34,9 @@ export function FileBubble({ message }: { message: ChatMsg }) {
 export function Thumbnail({ item, remove }: { item: Item; remove: () => void }) {
   const src = useObjectUrl(item.blob)
   return <div className="thumb">
-    {item.kind === 'photo' ? <img src={src} alt="Предпросмотр фото" /> : <span>{item.name}</span>}
+    {item.kind === 'photo' ? <img src={src} alt="Предпросмотр фото" />
+      : item.kind === 'video' ? <><video src={src && src + '#t=0.1'} muted playsInline preload="metadata" aria-label="Предпросмотр видео" /><span className="thumb-play" aria-hidden><Icon name="play" size={14} /></span></>
+      : <span>{item.name}</span>}
     <button aria-label="Убрать вложение" onClick={remove}><Icon name="close" size={16} /></button>
   </div>
 }
@@ -104,6 +122,11 @@ export function AttachMenu({ add, busy, onBusy, error }: {
           continue
         }
         try {
+          // Видео из галереи уходит видеосообщением, если формат играет в браузере; иначе — файлом.
+          if (!original && VIDEO_TYPES.includes(file.type)) {
+            add({ blob: file, kind: 'video', name: '', previewVideo: file, duration: await videoLength(file) })
+            continue
+          }
           const asFile = original || file.type.startsWith('video/')
           const blob = asFile ? file.slice(0, file.size, 'application/octet-stream') : await preparePhoto(file)
           const item: Item = { blob, kind: asFile ? 'file' : 'photo', name: asFile ? file.name : '', previewVideo: !original && file.type.startsWith('video/') ? file : undefined }

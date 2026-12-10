@@ -1,0 +1,193 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { useBack } from '../app/back'
+import { Icon } from '../ui/Icons'
+import { time } from './time'
+import './viewer.css'
+
+const clock = (seconds: number) => {
+  const s = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/**
+ * Фото или видео на весь экран. Касание прячет и показывает панели,
+ * смахивание вниз закрывает. У видео внизу тонкая полоса прогресса, её можно тянуть.
+ */
+export function MediaViewer({ kind, src, author, at, onClose }: {
+  kind: 'photo' | 'video'
+  src: string
+  author: string
+  at: number
+  onClose: () => void
+}) {
+  useBack(true, onClose)
+  const [chrome, setChrome] = useState(true)
+  const [closing, setClosing] = useState(false)
+  const stage = useRef<HTMLDivElement>(null)
+  const swipe = useRef<{ id: number; y: number; dy: number } | null>(null)
+  const close = () => {
+    setClosing(true)
+    window.setTimeout(onClose, 180)
+  }
+
+  const closeRef = useRef(close)
+  useEffect(() => { closeRef.current = close })
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') closeRef.current() }
+    window.addEventListener('keydown', onKey)
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = overflow
+    }
+  }, [])
+
+  // Смахнуть вниз — закрыть.
+  const onDown = (event: ReactPointerEvent) => {
+    if ((event.target as HTMLElement).closest('button, a, .viewer-seek')) return
+    swipe.current = { id: event.pointerId, y: event.clientY, dy: 0 }
+  }
+  const onMove = (event: ReactPointerEvent) => {
+    const state = swipe.current
+    const element = stage.current
+    if (!state || state.id !== event.pointerId || !element) return
+    state.dy = Math.max(0, event.clientY - state.y)
+    if (state.dy < 6) return
+    element.style.transition = 'none'
+    element.style.translate = `0 ${state.dy}px`
+    element.parentElement!.style.setProperty('--fade', String(Math.max(0.2, 1 - state.dy / 400)))
+  }
+  const onUp = (event: ReactPointerEvent) => {
+    const state = swipe.current
+    const element = stage.current
+    swipe.current = null
+    if (!state || state.id !== event.pointerId || !element) return
+    element.style.transition = ''
+    if (state.dy > 110) return close()
+    element.style.translate = ''
+    element.parentElement!.style.setProperty('--fade', '1')
+    if (state.dy < 6 && kind === 'photo') setChrome(value => !value)
+  }
+
+  return createPortal(
+    <div className={`media-viewer ${chrome ? '' : 'bare'} ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true"
+      aria-label={kind === 'photo' ? 'Фото' : 'Видео'}
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <header className="viewer-top">
+        <button type="button" className="viewer-btn" aria-label="Закрыть" onClick={close}><Icon name="back" /></button>
+        <div className="viewer-title">
+          <b>{author}</b>
+          <span>{new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} в {time(at)}</span>
+        </div>
+        <a className="viewer-btn" href={src} download={kind === 'photo' ? 'forever-photo.jpg' : 'forever-video'} aria-label="Сохранить">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" />
+          </svg>
+        </a>
+      </header>
+      <div ref={stage} className="viewer-stage">
+        {kind === 'photo'
+          ? <img src={src} alt="Фото из переписки" draggable={false} />
+          : <ViewerVideo src={src} chrome={chrome} onChrome={setChrome} />}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; onChrome: (value: boolean) => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  const bar = useRef<HTMLSpanElement>(null)
+  const [paused, setPaused] = useState(true)
+  const [current, setCurrent] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const seeking = useRef<number | null>(null)
+  const hide = useRef(0)
+
+  // Панели сами уходят через пару секунд воспроизведения.
+  const wake = (show = true) => {
+    window.clearTimeout(hide.current)
+    if (show) onChrome(true)
+    hide.current = window.setTimeout(() => { if (!video.current?.paused) onChrome(false) }, 2600)
+  }
+
+  useEffect(() => {
+    const element = video.current
+    if (!element) return
+    void element.play().catch(() => setPaused(true))
+    let frame = 0
+    // Полоса двигается плавно, а не раз в четверть секунды, как timeupdate.
+    const tick = () => {
+      if (element.duration && bar.current && seeking.current === null) {
+        bar.current.style.scale = `${element.currentTime / element.duration} 1`
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(hide.current)
+    }
+  }, [src])
+
+  const toggle = () => {
+    const element = video.current
+    if (!element) return
+    if (element.paused) {
+      if (element.ended) element.currentTime = 0
+      void element.play()
+      wake()
+    } else {
+      element.pause()
+      window.clearTimeout(hide.current)
+      onChrome(true)
+    }
+  }
+
+  const seekTo = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const element = video.current
+    if (!element?.duration) return
+    const box = event.currentTarget.getBoundingClientRect()
+    const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width))
+    seeking.current = ratio
+    if (bar.current) bar.current.style.scale = `${ratio} 1`
+    element.currentTime = ratio * element.duration
+    setCurrent(element.currentTime)
+  }
+
+  return (
+    <>
+      <video ref={video} src={src} playsInline preload="auto"
+        onClick={toggle}
+        onPlay={() => { setPaused(false); wake(false) }}
+        onPause={() => setPaused(true)}
+        onEnded={() => { setPaused(true); onChrome(true) }}
+        onLoadedMetadata={event => setDuration(event.currentTarget.duration)}
+        onTimeUpdate={event => setCurrent(event.currentTarget.currentTime)} />
+      {paused && (
+        <button type="button" className="viewer-play" aria-label="Смотреть" onClick={toggle}>
+          <Icon name="play" size={30} />
+        </button>
+      )}
+      <div className={`viewer-bottom ${chrome ? '' : 'thin'}`}>
+        <div className="viewer-times" aria-hidden><span>{clock(current)}</span><span>{clock(duration)}</span></div>
+        <div className="viewer-seek" role="slider" aria-label="Перемотка" aria-valuemin={0} aria-valuemax={Math.round(duration)}
+          aria-valuenow={Math.round(current)} tabIndex={0}
+          onKeyDown={event => {
+            const element = video.current
+            if (!element) return
+            if (event.key === 'ArrowRight') element.currentTime += 5
+            if (event.key === 'ArrowLeft') element.currentTime -= 5
+          }}
+          onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); window.clearTimeout(hide.current); seekTo(event) }}
+          onPointerMove={event => { if (seeking.current !== null) seekTo(event) }}
+          onPointerUp={() => { seeking.current = null; if (!video.current?.paused) wake(false) }}
+          onPointerCancel={() => { seeking.current = null }}>
+          <span className="viewer-track"><span ref={bar} className="viewer-fill" /></span>
+        </div>
+      </div>
+    </>
+  )
+}

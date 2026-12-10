@@ -55,7 +55,7 @@ export function App() {
   const lastMessage = useMemo(() => {
     const m = chat.messages.filter((x) => !x.hidden && !x.deleted).at(-1)
     if (!m) return null
-    const label: Record<string, string> = { voice: 'Голосовое', photo: 'Фото', circle: 'Видеокружок', file: 'Файл', gesture: 'Знак внимания' }
+    const label: Record<string, string> = { voice: 'Голосовое', photo: 'Фото', video: 'Видео', circle: 'Видеокружок', file: 'Файл', gesture: 'Знак внимания' }
     const time = new Date(m.createdAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
     return { text: m.kind === 'text' ? m.text : m.kind === 'gesture' ? (m.gesture === 'openwhen' ? `Письмо: открой, когда ${m.topic ?? '…'}` : `${gestureById(m.gesture).title} ♡`) : (label[m.kind] ?? m.text), time, mine: m.author === chat.me.id }
   }, [chat.messages, chat.me.id])

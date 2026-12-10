@@ -21,8 +21,9 @@
 .attachment-actions button:disabled { opacity: .58; cursor: default; }
 .attachment-secondary, .attachment-inline { padding: 8px 10px; background: transparent; color: inherit; border: 0; border-radius: 10px; font-size: 14px; }
 .attachment-secondary { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
-.photo-bubble { display: block; border: 0; padding: 0; background: transparent; max-width: 100%; }
-.photo-bubble img { display: block; max-width: min(230px, 100%); max-height: 260px; object-fit: contain; border-radius: 13px; }
+.photo-bubble { position: relative; display: block; border: 0; padding: 0; background: transparent; max-width: 100%; cursor: zoom-in; }
+.photo-bubble img,
+.photo-bubble video { display: block; max-width: min(264px, 70vw, 100%); max-height: 340px; min-width: 120px; min-height: 90px; object-fit: cover; border-radius: 13px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .photo-bubble:focus-visible, .attachment-dialog button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
 .camera-stage { position: relative; width: min(100%, 300px); margin: 0 auto; }
@@ -214,3 +215,85 @@
     stroke-dashoffset: 0;
   }
 }
+
+/* ——— Фото и видео без рамки пузырька ——— */
+.live .bubble.media-only,
+.glass .live .bubble.bubble.media-only:is(.in, .out),
+.bubble.media-only {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.bubble.media-only::before,
+.bubble.media-only::after { display: none !important; }
+.media-frame { position: relative; width: fit-content; }
+.bubble.media-only .photo-bubble :is(img, video) {
+  border-radius: 18px;
+  box-shadow: 0 6px 18px rgb(40 18 34 / .14);
+}
+/* Время и галочки — тёмной таблеткой поверх кадра. */
+.bubble.media-only .media-frame > .meta {
+  position: absolute;
+  top: auto;
+  right: 7px;
+  bottom: 7px;
+  float: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 12px;
+  background: rgb(20 10 18 / .42);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+.bubble.media-only .media-frame > .meta :is(svg, .st) { color: #fff; }
+
+.video-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 3.1rem;
+  height: 3.1rem;
+  padding-left: 3px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(20 10 18 / .38);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgb(255 255 255 / .28);
+  box-sizing: border-box;
+}
+.video-length {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: rgb(20 10 18 / .42);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.media-wait {
+  display: block;
+  width: min(220px, 60vw);
+  aspect-ratio: 4 / 5;
+  border-radius: 18px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--ink) 7%, transparent) 30%, color-mix(in srgb, var(--ink) 14%, transparent) 50%, color-mix(in srgb, var(--ink) 7%, transparent) 70%) 0 0 / 250% 100%;
+  animation: media-wait 1.4s linear infinite;
+}
+@keyframes media-wait { to { background-position: -250% 0; } }
+@media (prefers-reduced-motion: reduce) { .media-wait { animation: none; } }

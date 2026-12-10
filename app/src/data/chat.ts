@@ -10,7 +10,7 @@ import { pendingMessages, removePending, storePending, type Outgoing, type Pendi
 
 export type Gender = 'm' | 'f'
 export type Member = { id: string; name: string; avatarMediaId?: string | null; gender?: Gender | null }
-export type MsgKind = 'text' | 'voice' | 'file' | 'photo' | 'circle' | 'gesture' | 'call'
+export type MsgKind = 'text' | 'voice' | 'file' | 'photo' | 'video' | 'circle' | 'gesture' | 'call'
 export type SendStatus = 'queued' | 'sending' | 'sent' | 'error'
 
 export type ChatMsg = {

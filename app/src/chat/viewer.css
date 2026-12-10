@@ -1,0 +1,134 @@
+/* Фото и видео на весь экран. */
+.media-viewer {
+  --fade: 1;
+  position: fixed;
+  z-index: 2000;
+  inset: 0;
+  display: grid;
+  color: #fff;
+  background: rgb(0 0 0 / calc(var(--fade) * 1));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: viewer-in 220ms ease-out both;
+}
+.media-viewer.closing { animation: viewer-out 180ms ease-in both; }
+@keyframes viewer-in { from { background: rgb(0 0 0 / 0); } }
+@keyframes viewer-out { to { opacity: 0; } }
+
+.viewer-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition: translate 260ms var(--spring);
+  animation: viewer-zoom 260ms var(--spring) both;
+}
+@keyframes viewer-zoom { from { scale: .92; opacity: 0; } }
+.viewer-stage > img,
+.viewer-stage > video {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-touch-callout: none;
+}
+
+.viewer-top {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: max(.6rem, env(safe-area-inset-top)) .6rem 1.6rem;
+  background: linear-gradient(rgb(0 0 0 / .55), transparent);
+  transition: opacity 220ms ease, translate 260ms var(--spring);
+}
+.viewer-title { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+.viewer-title b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.viewer-title span { font-size: .82rem; opacity: .75; }
+.viewer-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(255 255 255 / .1);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.media-viewer.bare .viewer-top { opacity: 0; translate: 0 -1rem; pointer-events: none; }
+
+.viewer-play {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  padding: 0 0 0 4px;
+  border: 1px solid rgb(255 255 255 / .25);
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(255 255 255 / .16);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 10px 30px rgb(0 0 0 / .3);
+}
+
+/* Низ: время и тонкая белая полоса — как прогресс у кружков. */
+.viewer-bottom {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  padding: 1.6rem 1rem max(.9rem, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgb(0 0 0 / .5));
+  transition: background 220ms ease, padding 260ms var(--spring);
+}
+.viewer-times {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: .35rem;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+  opacity: .85;
+  transition: opacity 200ms ease;
+}
+.viewer-seek { position: relative; height: 1.4rem; display: grid; align-items: center; cursor: pointer; touch-action: none; }
+.viewer-track {
+  position: relative;
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(255 255 255 / .28);
+  transition: height 200ms ease;
+}
+.viewer-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #fff;
+  transform-origin: left center;
+  scale: 0 1;
+  box-shadow: 0 0 8px rgb(255 255 255 / .6);
+}
+.viewer-seek:active .viewer-track { height: 5px; }
+/* Без панелей остаётся только тонкая полоса у самого края. */
+.viewer-bottom.thin { background: transparent; padding-bottom: max(.35rem, env(safe-area-inset-bottom)); }
+.viewer-bottom.thin .viewer-times { opacity: 0; }
+.viewer-bottom.thin .viewer-track { height: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .media-viewer, .viewer-stage, .media-viewer.closing { animation: none; }
+}

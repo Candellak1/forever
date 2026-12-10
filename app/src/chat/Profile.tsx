@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatMsg } from '../data/chat'
 import { Icon } from '../ui/Icons'
-import { AttachmentDialog } from './Attachment'
+import { MediaViewer } from './MediaViewer'
 import { FileBubble } from './Picker'
 import { useAttachment } from './useAttachment'
 import { VoiceBubble } from './Voice'
@@ -41,10 +41,11 @@ function MediaTile({ m, onOpen }: { m: ChatMsg; onOpen: () => void }) {
   const [ref, visible] = useVisible<HTMLButtonElement>()
   const { src, failed } = useAttachment(m, visible)
   const circle = m.kind === 'circle'
+  const moving = circle || m.kind === 'video'
   return (
-    <button ref={ref} className={`media-tile ${circle ? 'is-circle' : ''}`} onClick={onOpen} aria-label={circle ? 'Видеокружок' : 'Фото'}>
+    <button ref={ref} className={`media-tile ${circle ? 'is-circle' : ''}`} onClick={onOpen} aria-label={circle ? 'Видеокружок' : m.kind === 'video' ? 'Видео' : 'Фото'}>
       {src && !failed ? (
-        circle ? (
+        moving ? (
           <video src={src + '#t=0.1'} muted playsInline preload="metadata" />
         ) : (
           <img src={src} alt="" loading="lazy" />
@@ -52,7 +53,7 @@ function MediaTile({ m, onOpen }: { m: ChatMsg; onOpen: () => void }) {
       ) : (
         <span className="media-tile-wait" aria-hidden />
       )}
-      {circle && (
+      {moving && (
         <span className="media-tile-badge" aria-hidden>
           <Icon name="play" size={14} />
           {m.duration ? `0:${String(Math.round(m.duration)).padStart(2, '0')}` : ''}
@@ -62,13 +63,10 @@ function MediaTile({ m, onOpen }: { m: ChatMsg; onOpen: () => void }) {
   )
 }
 
-function PhotoViewer({ m, onClose }: { m: ChatMsg; onClose: () => void }) {
+function PhotoViewer({ m, author, onClose }: { m: ChatMsg; author: string; onClose: () => void }) {
   const { src } = useAttachment(m)
-  return (
-    <AttachmentDialog title="Фото" onClose={onClose}>
-      {src ? <img className="attachment-preview" src={src} alt="Фото из переписки" /> : <span className="attachment-inline">Загружаем фото…</span>}
-    </AttachmentDialog>
-  )
+  if (!src) return null
+  return <MediaViewer kind={m.kind === 'video' ? 'video' : 'photo'} src={src} author={author} at={m.createdAt} onClose={onClose} />
 }
 
 const monthTitle = (at: number) => {
@@ -100,7 +98,7 @@ export function ChatProfile({ name, avatarMediaId, status, messages, meId, onClo
   const [tab, setTab] = useState<Tab>('media')
   const [photo, setPhoto] = useState<ChatMsg | null>(null)
   const lists: Record<Tab, ChatMsg[]> = {
-    media: messages.filter((m) => (m.kind === 'photo' || m.kind === 'circle') && (m.mediaId || m.localUrl)),
+    media: messages.filter((m) => (m.kind === 'photo' || m.kind === 'video' || m.kind === 'circle') && (m.mediaId || m.localUrl)),
     files: messages.filter((m) => m.kind === 'file'),
     voice: messages.filter((m) => m.kind === 'voice'),
   }
@@ -154,7 +152,7 @@ export function ChatProfile({ name, avatarMediaId, status, messages, meId, onClo
                 {tab === 'media' ? (
                   <div className="media-grid">
                     {g.items.map((m) => (
-                      <MediaTile key={m.id} m={m} onOpen={() => (m.kind === 'photo' ? setPhoto(m) : onShow(m.id))} />
+                      <MediaTile key={m.id} m={m} onOpen={() => (m.kind === 'circle' ? onShow(m.id) : setPhoto(m))} />
                     ))}
                   </div>
                 ) : (
@@ -175,7 +173,7 @@ export function ChatProfile({ name, avatarMediaId, status, messages, meId, onClo
           </motion.div>
         </AnimatePresence>
       </div>
-      {photo && <PhotoViewer m={photo} onClose={() => setPhoto(null)} />}
+      {photo && <PhotoViewer m={photo} author={photo.author === meId ? 'Вы' : name} onClose={() => setPhoto(null)} />}
     </motion.section>
   )
 }

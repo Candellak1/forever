@@ -21,7 +21,7 @@ import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { TypingHearts } from '../screens/Chat'
 import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceButton } from './Voice'
-import { PhotoBubble } from './Attachment'
+import { PhotoBubble, VideoBubble } from './Attachment'
 import { MessageReactions, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
 import './live.css'
@@ -40,6 +40,7 @@ function messageLabel(message: ChatMsg) {
   if (message.deleted) return 'Сообщение удалено'
   if (message.kind === 'voice') return 'Голосовое сообщение'
   if (message.kind === 'photo') return 'Фото'
+  if (message.kind === 'video') return 'Видео'
   if (message.kind === 'circle') return 'Видеокружок'
   return message.text || 'Сообщение'
 }
@@ -224,7 +225,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     if (busy) return
     if (!editing && items.length) {
       nearBottom.current = true
-      for (const item of items) sendMessage({ kind: item.kind, blob: item.blob, text: item.name, replyTo: replyTo?.id })
+      for (const item of items) sendMessage({ kind: item.kind, blob: item.blob, text: item.name, duration: item.duration, replyTo: replyTo?.id })
       setItems([])
       setReplyTo(null)
       setPanel(null)
@@ -895,11 +896,21 @@ function MessageRow(props: {
     } : undefined,
   })
 
+  // Фото и видео без подписи и цитаты показываются без рамки пузырька, время — поверх кадра.
+  const mediaOnly = !m.deleted && !props.reply && (m.kind === 'photo' || m.kind === 'video')
+  const meta = (
+    <span className="meta">
+      {m.editedAt && !m.deleted && <span>изменено · </span>}
+      {time(m.createdAt)}
+      {mine && <ReadMark m={m} partnerId={props.partnerId} />}
+    </span>
+  )
   let body: ReactNode
   if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
   else if (m.kind === 'voice') body = <VoiceBubble m={m} />
   else if (m.kind === 'file') body = <FileBubble message={m} />
-  else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} />
+  else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partnerName} />
+  else if (m.kind === 'video') body = <VideoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partnerName} />
   else if (m.kind === 'gesture') body = <GestureCard m={m} from={mine ? undefined : props.partnerName} />
   else if (m.kind === 'call') body = <CallHistory message={m} mine={mine} />
   else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
@@ -924,7 +935,7 @@ function MessageRow(props: {
         </span>
       )}
       <div
-        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${props.hit ? 'search-hit' : ''} ${m.kind === 'text' && !m.deleted && !props.reply && isJumbo(m.text) ? 'jumbo' : ''}`}
+        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${mediaOnly ? 'media-only' : ''} ${props.hit ? 'search-hit' : ''} ${m.kind === 'text' && !m.deleted && !props.reply && isJumbo(m.text) ? 'jumbo' : ''}`}
         style={shift ? { transform: `translateX(${shift}px)`, transition: 'none' } : undefined}
         {...press}
       >
@@ -934,12 +945,7 @@ function MessageRow(props: {
             <span>{messageLabel(props.reply)}</span>
           </button>
         )}
-        {body}
-        <span className="meta">
-          {m.editedAt && !m.deleted && <span>изменено · </span>}
-          {time(m.createdAt)}
-          {mine && <ReadMark m={m} partnerId={props.partnerId} />}
-        </span>
+        {mediaOnly ? <div className="media-frame">{body}{meta}</div> : <>{body}{meta}</>}
         <MessageReactions reactions={m.reactions} meId={props.meId} heartReplay={heartReplay} onReact={props.onReact} />
       </div>
       {m.status === 'error' && (

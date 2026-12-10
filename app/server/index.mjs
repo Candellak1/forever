@@ -24,7 +24,7 @@ const MAX_TEXT = 4000
 // Настроения из src/data/moods.ts.
 const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad'])
 const MAX_MEDIA = 25 * 1024 * 1024
-const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
+const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 
 const hosted = hostedStorage(process.env)
 const push = createPush()
@@ -105,6 +105,7 @@ async function sendPush(entry, payload) {
 
 const mediaPreview = {
   photo: 'Фото',
+  video: 'Видео',
   voice: 'Голосовое сообщение',
   circle: 'Видеокружок',
   file: 'Файл',
@@ -353,11 +354,11 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
   const existing = db.messages.find((m) => m.opId === opId && m.author === me.id)
   if (existing) return send(res, 200, { message: view(existing, me) })
 
-  const kind = ['voice', 'file', 'photo', 'circle', 'gesture'].includes(body.kind) ? body.kind : 'text'
+  const kind = ['voice', 'file', 'photo', 'video', 'circle', 'gesture'].includes(body.kind) ? body.kind : 'text'
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (kind === 'text' && !text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
   let media
-  const mediaPrefix = { file: 'application/octet-stream', voice: 'audio/', photo: 'image/', circle: 'video/' }[kind]
+  const mediaPrefix = { file: 'application/octet-stream', voice: 'audio/', photo: 'image/', video: 'video/', circle: 'video/' }[kind]
   if (mediaPrefix) {
     media = db.media[body.mediaId]
     if (!media || media.owner !== me.id || !media.type.startsWith(mediaPrefix)) {
