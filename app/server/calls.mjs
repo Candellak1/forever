@@ -1,8 +1,9 @@
-const RING_TIMEOUT = 30_000
+const RING_TIMEOUT = 45_000
+const PUSH_GRACE = 1200
 const SETUP_TIMEOUT = 45_000
 
 // One call for the pair. Signaling is scoped to the authenticated sockets and kept in memory.
-export function createCalls(sockets) {
+export function createCalls(sockets, notify = () => {}) {
   let active
 
   function emit(socket, id, action, fields = {}) {
@@ -11,6 +12,7 @@ export function createCalls(sockets) {
 
   function finish(call, reason) {
     clearTimeout(call.timer)
+    clearTimeout(call.pushTimer)
     active = undefined
     emit(call.caller, call.id, 'end', { reason })
     for (const socket of call.targets) emit(socket, call.id, 'end', { reason })
@@ -25,13 +27,16 @@ export function createCalls(sockets) {
       const now = Date.now()
       if (now - (socket.lastCallInvite ?? 0) < 1000) return emit(socket, id, 'end', { reason: 'retry' })
       socket.lastCallInvite = now
-      const targets = new Set([...sockets].filter(other =>
-        other.member.id !== socket.member.id && other.readyState === 1 && other.presenceTimer))
-      if (!targets.size) return emit(socket, id, 'end', { reason: 'unavailable' })
-      const call = { id, caller: socket, targets, callee: undefined, timer: undefined, offer: false, answer: false, candidates: new Map() }
+      const call = {
+        id, kind, caller: socket, targets: new Set(), callee: undefined,
+        timer: undefined, pushTimer: undefined, offer: false, answer: false,
+        delivered: false, visibleDevices: new Set(), candidates: new Map(),
+      }
       active = call
+      const expiresAt = now + RING_TIMEOUT
       call.timer = setTimeout(() => finish(call, 'unanswered'), RING_TIMEOUT)
-      for (const target of targets) emit(target, id, 'invite', { kind })
+      call.pushTimer = setTimeout(() => notify(socket.member.id, { id, kind, expiresAt }, call.visibleDevices), PUSH_GRACE)
+      for (const target of sockets) show(target)
       return
     }
 
@@ -39,6 +44,17 @@ export function createCalls(sockets) {
     if (!call || call.id !== id) return
     const caller = socket === call.caller
     if (!caller && !call.targets.has(socket)) return
+
+    if (action === 'ringing' && !caller && !call.callee && socket.presenceTimer) {
+      if (typeof data.deviceId === 'string' && /^[a-f0-9]{64}$/.test(data.deviceId)) {
+        call.visibleDevices.add(data.deviceId)
+      }
+      if (!call.delivered) {
+        call.delivered = true
+        emit(call.caller, id, 'ringing')
+      }
+      return
+    }
 
     if (action === 'end') {
       if (caller || socket === call.callee) finish(call, 'ended')
@@ -48,6 +64,7 @@ export function createCalls(sockets) {
     if (action === 'accept' && !caller && !call.callee && socket.presenceTimer) {
       call.callee = socket
       clearTimeout(call.timer)
+      clearTimeout(call.pushTimer)
       call.timer = setTimeout(() => finish(call, 'setup-timeout'), SETUP_TIMEOUT)
       for (const target of call.targets) {
         if (target !== socket) emit(target, id, 'end', { reason: 'answered-elsewhere' })
@@ -81,12 +98,26 @@ export function createCalls(sockets) {
     }
   }
 
+  function show(socket) {
+    const call = active
+    if (!call || call.callee || socket.member.id === call.caller.member.id || call.targets.has(socket) ||
+        socket.readyState !== 1 || !socket.presenceTimer) return
+    call.targets.add(socket)
+    emit(socket, call.id, 'invite', { kind: call.kind })
+  }
+
+  function hide(socket) {
+    if (active && !active.callee && active.targets.delete(socket)) {
+      emit(socket, active.id, 'withdrawn')
+    }
+  }
+
   function remove(socket) {
     const call = active
     if (!call) return
     if (socket === call.caller || socket === call.callee) return finish(call, 'disconnected')
-    if (call.targets.delete(socket) && !call.targets.size) finish(call, 'unavailable')
+    call.targets.delete(socket)
   }
 
-  return { receive, remove }
+  return { receive, show, hide, remove }
 }

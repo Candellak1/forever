@@ -67,9 +67,11 @@ export function createPush({ FOREVER_PUSH_SECRET, FOREVER_PUSH_SUBJECT, RENDER_E
     async send(subscription, payload) {
       const valid = readSubscription(subscription)
       if (!valid) return 410
+      const ttl = payload.call ? Math.floor((payload.call.expiresAt - Date.now()) / 1000) : payload.test ? 60 : 3600
+      if (ttl <= 0) return 0
       try {
         const response = await webPush.sendNotification(valid, JSON.stringify(payload), {
-          vapidDetails, timeout: 8000, TTL: payload.test ? 60 : 3600, urgency: 'high',
+          vapidDetails, timeout: 8000, TTL: ttl, urgency: 'high',
         })
         return response.statusCode
       } catch (error) {

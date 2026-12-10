@@ -54,12 +54,24 @@ self.addEventListener('fetch', event => {
 self.addEventListener('push', event => {
   let test = false
   let preview
+  let call
   try {
     const data = event.data?.json()
     test = data?.test === true
     if (typeof data?.preview === 'string') preview = data.preview
+    if (typeof data?.call?.id === 'string' && /^[a-f0-9-]{36}$/.test(data.call.id) && Number.isFinite(data.call.expiresAt)) {
+      call = data.call
+    }
   } catch {
     // Unexpected payloads still produce neutral notifications.
+  }
+  if (call) {
+    const body = call.expiresAt <= Date.now() ? 'Пропущенный вызов'
+      : call.kind === 'video' ? 'Входящий видеозвонок' : 'Входящий аудиозвонок'
+    event.waitUntil(self.registration.showNotification('Forever', {
+      body, icon: '/icons/forever-launch-192.png', tag: 'forever-call', renotify: true,
+    }))
+    return
   }
   event.waitUntil(self.registration.showNotification('Forever', {
     body: test ? 'Тестовое уведомление' : preview || 'Новое сообщение',

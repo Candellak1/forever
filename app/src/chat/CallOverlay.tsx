@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { acceptCall, endCall, switchCallCamera, toggleCallTrack, useCall } from '../data/calls'
+import { acceptCall, acknowledgeIncomingCall, endCall, switchCallCamera, toggleCallTrack, useCall } from '../data/calls'
 import { Icon } from '../ui/Icons'
 import { Phone } from './Calls'
 import './call.css'
 
 const status = {
   incoming: 'Входящий звонок',
-  outgoing: 'Вызываем…',
-  connecting: 'Соединяем…',
+  outgoing: 'Вызов',
+  alerting: 'Соединение',
+  connecting: 'Соединение',
   connected: 'На связи',
   reconnecting: 'Восстанавливаем связь…',
   ended: 'Звонок завершён',
 }
 
-function useRingtone(ringing: boolean) {
+function useRingtone(ringing: 'incoming' | 'outgoing' | false) {
   const audio = useRef<AudioContext | null>(null)
   useEffect(() => {
     const unlock = () => {
@@ -41,7 +42,8 @@ function useRingtone(ringing: boolean) {
     const play = () => {
       const context = audio.current
       if (!context || context.state !== 'running' || document.hidden) return
-      for (const [offset, frequency] of [[0, 523.25], [.24, 659.25]]) {
+      const tones = ringing === 'outgoing' ? [[0, 425, .85]] : [[0, 523.25, .46], [.24, 659.25, .46]]
+      for (const [offset, frequency, duration] of tones) {
         const at = context.currentTime + offset
         const note = context.createOscillator()
         const volume = context.createGain()
@@ -51,7 +53,7 @@ function useRingtone(ringing: boolean) {
         volume.connect(context.destination)
         volume.gain.setValueAtTime(0, at)
         volume.gain.linearRampToValueAtTime(.085, at + .035)
-        volume.gain.exponentialRampToValueAtTime(.001, at + .45)
+        volume.gain.exponentialRampToValueAtTime(.001, at + duration - .01)
         notes.add(note)
         note.onended = () => {
           notes.delete(note)
@@ -59,11 +61,11 @@ function useRingtone(ringing: boolean) {
           volume.disconnect()
         }
         note.start(at)
-        note.stop(at + .46)
+        note.stop(at + duration)
       }
     }
     play()
-    const timer = window.setInterval(play, 2100)
+    const timer = window.setInterval(play, ringing === 'outgoing' ? 3500 : 2100)
     return () => {
       window.clearInterval(timer)
       for (const note of notes) note.stop()
@@ -73,7 +75,8 @@ function useRingtone(ringing: boolean) {
 
 export function CallOverlay({ partner }: { partner: string }) {
   const call = useCall()
-  useRingtone(call?.phase === 'incoming')
+  const waiting = call?.phase === 'outgoing' || call?.phase === 'alerting'
+  useRingtone(waiting ? 'outgoing' : call?.phase === 'incoming' && 'incoming')
   return call && <CallDialog call={call} partner={partner} />
 }
 
@@ -93,6 +96,10 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
     element?.showModal()
     return () => element?.close()
   }, [])
+
+  useEffect(() => {
+    if (call.phase === 'incoming') acknowledgeIncomingCall()
+  }, [call.phase])
 
   useEffect(() => {
     if (!call.startedAt || call.phase === 'ended') return
@@ -127,9 +134,10 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
     if (localVideo.current) localVideo.current.srcObject = call.local ?? null
   }, [call.local, hasPreview])
 
-  const ringing = call.phase === 'incoming' || call.phase === 'outgoing'
+  const waiting = call.phase === 'outgoing' || call.phase === 'alerting'
+  const ringing = call.phase === 'incoming' || waiting
   const active = ['connecting', 'connected', 'reconnecting'].includes(call.phase)
-  const summary = ringing ? `${status[call.phase]} · ${video ? 'видео' : 'аудио'}` : status[call.phase]
+  const summary = call.phase === 'incoming' ? `${status[call.phase]} · ${video ? 'видео' : 'аудио'}` : status[call.phase]
   const clock = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 
   return (
@@ -164,7 +172,7 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
             onClick={() => void switchCallCamera()}><Icon name="flipCamera" />Сменить камеру</button>
         </>}
         <button type="button" className={`forever-call-control ${call.phase === 'ended' ? '' : 'hangup'}`} onClick={endCall}>
-          <Icon name="close" />{call.phase === 'incoming' ? 'Отклонить' : call.phase === 'ended' ? 'Закрыть' : call.phase === 'outgoing' ? 'Отменить' : 'Завершить'}
+          <Icon name="close" />{call.phase === 'incoming' ? 'Отклонить' : call.phase === 'ended' ? 'Закрыть' : waiting ? 'Отменить' : 'Завершить'}
         </button>
       </div>
     </dialog>

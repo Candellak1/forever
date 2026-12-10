@@ -25,6 +25,10 @@ test('offers one call to visible partner devices and binds signaling to the one 
     assert.deepEqual(secondDevice.events, callee.events)
     assert.equal(sameProfile.events.length + hidden.events.length, 0)
     send(hidden, 'accept')
+    assert.equal(caller.events.length, 0)
+    send(callee, 'ringing')
+    send(secondDevice, 'ringing')
+    assert.deepEqual(caller.events.map(event => event.action), ['ringing'])
     send(callee, 'accept')
     assert.equal(secondDevice.events.at(-1).reason, 'answered-elsewhere')
     assert.equal(caller.events.at(-1).action, 'accepted')
@@ -42,21 +46,48 @@ test('offers one call to visible partner devices and binds signaling to the one 
   assert.equal(caller.events.at(-1).reason, 'disconnected')
 })
 
-test('declining and ringing-device disconnect notify the caller and free the line', () => {
+test('a recipient can open Forever after push, and a call expires even after the ringing tab disconnects', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const caller = socket('a')
+  const callee = socket('b', false)
+  const notifications = []
+  const calls = createCalls(new Set([caller, callee]), (from, call, visibleDevices) => {
+    notifications.push({ from, call, devices: [...visibleDevices] })
+  })
+  const id = randomUUID()
+  const send = (device, action, fields) => calls.receive(device, { action, id, ...fields })
+  send(caller, 'invite', { kind: 'audio' })
+  assert.equal(caller.events.length + callee.events.length, 0)
+  t.mock.timers.tick(1200)
+  assert.deepEqual(notifications, [{ from: 'a', call: { id, kind: 'audio', expiresAt: Date.now() + 43_800 }, devices: [] }])
+  callee.presenceTimer = true
+  calls.show(callee)
+  assert.equal(callee.events.at(-1).action, 'invite')
+  send(callee, 'ringing')
+  assert.equal(caller.events.at(-1).action, 'ringing')
+  calls.remove(callee)
+  assert.equal(caller.events.at(-1).action, 'ringing')
+  t.mock.timers.tick(43_800)
+  assert.equal(caller.events.at(-1).reason, 'unanswered')
+})
+
+test('push excludes the device that displayed the ring, and early cancellation clears pending push', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const caller = socket('a')
   const callee = socket('b')
-  const calls = createCalls(new Set([caller, callee]))
-  try {
-    const first = randomUUID()
-    calls.receive(caller, { id: first, action: 'invite', kind: 'audio' })
-    calls.receive(callee, { id: first, action: 'decline' })
-    assert.equal(caller.events.at(-1).reason, 'declined')
-    caller.lastCallInvite = 0
-    const second = randomUUID()
-    calls.receive(caller, { id: second, action: 'invite', kind: 'audio' })
-    calls.remove(callee)
-    assert.deepEqual(caller.events.at(-1), { type: 'call', id: second, action: 'end', reason: 'unavailable' })
-  } finally {
-    calls.remove(caller)
-  }
+  const notified = []
+  const calls = createCalls(new Set([caller, callee]), (_from, _call, devices) => notified.push([...devices]))
+  const first = randomUUID()
+  calls.receive(caller, { id: first, action: 'invite', kind: 'audio' })
+  calls.receive(caller, { id: first, action: 'end' })
+  t.mock.timers.tick(1200)
+  assert.equal(notified.length, 0)
+  const second = randomUUID()
+  calls.receive(caller, { id: second, action: 'invite', kind: 'video' })
+  const deviceId = 'c'.repeat(64)
+  calls.receive(callee, { id: second, action: 'ringing', deviceId })
+  t.mock.timers.tick(1200)
+  assert.deepEqual(notified, [[deviceId]])
+  calls.receive(callee, { id: second, action: 'decline' })
+  assert.equal(caller.events.at(-1).reason, 'declined')
 })

@@ -3,12 +3,14 @@ import { useSyncExternalStore } from 'react'
 export type CallKind = 'audio' | 'video'
 export type CallSignal =
   | { action: 'invite'; kind: CallKind }
+  | { action: 'ringing'; deviceId?: string }
+  | { action: 'withdrawn' }
   | { action: 'accept' | 'accepted' | 'decline' | 'connected' }
   | { action: 'offer' | 'answer'; sdp: string }
   | { action: 'ice'; candidate: RTCIceCandidateInit }
   | { action: 'end'; reason?: string }
 
-type Phase = 'incoming' | 'outgoing' | 'connecting' | 'connected' | 'reconnecting' | 'ended'
+type Phase = 'incoming' | 'outgoing' | 'alerting' | 'connecting' | 'connected' | 'reconnecting' | 'ended'
 type View = {
   kind: CallKind
   phase: Phase
@@ -37,7 +39,6 @@ type Session = {
 const noConnection = 'Нет связи с сервером Forever'
 const failedConnection = 'Не удалось соединиться. Попробуй другую сеть.'
 const reasons: Record<string, string> = {
-  unavailable: 'Собеседник сейчас не в Forever',
   busy: 'На другом устройстве уже идёт звонок',
   retry: 'Попробуй позвонить ещё раз',
   unanswered: 'Ответа нет',
@@ -99,6 +100,10 @@ export function startCall(kind: CallKind, sendSignal: (id: string, signal: CallS
   const call = open(id, kind, true, signal => sendSignal(id, signal))
   if (!call.send({ action: 'invite', kind })) return close(call, noConnection)
   prepare(call, kind)
+}
+
+export function acknowledgeIncomingCall() {
+  if (view?.phase === 'incoming' && !document.hidden) session?.send({ action: 'ringing' })
 }
 
 export function acceptCall() {
@@ -191,6 +196,14 @@ export function receiveCallSignal(id: string, signal: CallSignal, sendSignal: (i
   }
   const call = session
   if (!call || call.id !== id) return
+  if (signal.action === 'withdrawn' && view?.phase === 'incoming') return close(call)
+  if (signal.action === 'ringing') {
+    if (view?.phase === 'outgoing') publish({ ...view, phase: 'alerting' })
+    return
+  }
+  if (signal.action === 'accepted' && (view?.phase === 'outgoing' || view?.phase === 'alerting')) {
+    publish({ ...view, phase: 'connecting' })
+  }
   if (signal.action === 'end') {
     close(call, signal.reason === 'answered-elsewhere' ? undefined : reasons[signal.reason ?? ''] ?? 'Звонок завершён')
     return
@@ -200,7 +213,6 @@ export function receiveCallSignal(id: string, signal: CallSignal, sendSignal: (i
     const peer = await call.media
     if (!peer || session !== call) return
     if (signal.action === 'accepted') {
-      if (view?.phase === 'outgoing') publish({ ...view, phase: 'connecting' })
       if (call.outgoing) {
         await peer.setLocalDescription(await peer.createOffer())
         if (session === call && peer.localDescription) call.send({ action: 'offer', sdp: peer.localDescription.sdp })

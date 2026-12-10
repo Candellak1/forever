@@ -581,7 +581,12 @@ const server = createServer(async (req, res) => {
 
 // ——— WebSocket: обновления чата и кратковременные статусы ———
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 })
-const calls = createCalls(sockets)
+const calls = createCalls(sockets, (callerId, call, visibleDevices) => {
+  if (!push) return
+  for (const entry of subscriptions()) {
+    if (entry.owner !== callerId && !visibleDevices.has(entry.id)) void sendPush(entry, { call })
+  }
+})
 const onlineMembers = new Map()
 const lastPresenceSignal = new Map()
 const recentLastSeen = new Map()
@@ -691,7 +696,11 @@ wss.on('connection', (ws, req) => {
       }
       if (data.type === 'presence') {
         setPresence(ws, data.on === true)
-        if (data.on !== true) setTyping(ws, false)
+        if (data.on === true) calls.show(ws)
+        else {
+          setTyping(ws, false)
+          calls.hide(ws)
+        }
       }
       if (data.type === 'typing') setTyping(ws, data.on === true)
       if (data.type === 'touch') relayTouch(ws, data.on === true)

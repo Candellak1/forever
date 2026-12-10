@@ -218,7 +218,8 @@ function publishPresence(visible = !document.hidden) {
 
 function sendCallSignal(id: string, signal: CallSignal) {
   if (ws?.readyState !== WebSocket.OPEN) return false
-  ws.send(JSON.stringify({ type: 'call', id, ...signal }))
+  const device = signal.action === 'ringing' ? { deviceId: pushDeviceId } : {}
+  ws.send(JSON.stringify({ type: 'call', id, ...signal, ...device }))
   return true
 }
 
