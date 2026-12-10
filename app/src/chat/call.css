@@ -1,0 +1,181 @@
+.forever-call {
+  box-sizing: border-box;
+  width: min(100%, 38rem);
+  height: min(100%, 52rem);
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 2rem;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 50% 33%, var(--panel), var(--canvas) 66%);
+  box-shadow: var(--shadow);
+}
+
+.forever-call[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.forever-call::backdrop {
+  background: color-mix(in srgb, var(--canvas) 60%, #160b16 40%);
+  backdrop-filter: blur(12px);
+}
+
+.forever-call-stage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem 1rem;
+}
+
+.forever-call-profile {
+  display: grid;
+  justify-items: center;
+  gap: .45rem;
+  max-width: 100%;
+  text-align: center;
+}
+
+.forever-call-avatar {
+  display: grid;
+  place-items: center;
+  margin-bottom: .85rem;
+  width: clamp(5.5rem, 27vmin, 8rem);
+  aspect-ratio: 1;
+  border: 1px solid var(--glass-edge);
+  border-radius: 50%;
+  color: var(--ink);
+  background: linear-gradient(145deg, var(--tile), var(--love));
+  box-shadow: 0 0 0 9px color-mix(in srgb, var(--tint) 25%, transparent);
+  font: 400 clamp(2.75rem, 9vmin, 3.75rem)/1 var(--font-brand);
+}
+
+.forever-call-avatar.ringing {
+  animation: forever-call-ring 2.4s ease-in-out infinite;
+}
+
+@keyframes forever-call-ring {
+  50% { box-shadow: 0 0 0 19px color-mix(in srgb, var(--tint) 10%, transparent); }
+}
+
+.forever-call-profile h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 400 clamp(1.6rem, 7vmin, 2.65rem)/1.15 var(--font-brand);
+}
+
+.forever-call-profile p,
+.forever-call-clock {
+  margin: 0;
+  color: var(--muted);
+}
+
+.forever-call-clock {
+  font-variant-numeric: tabular-nums;
+}
+
+.forever-call-remote {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #21161f;
+}
+
+.forever-call.with-video .forever-call-stage {
+  align-items: start;
+  justify-items: start;
+}
+
+.forever-call.with-video .forever-call-profile {
+  justify-items: start;
+  max-width: 68%;
+  padding: .6rem .9rem;
+  border-radius: 1.15rem;
+  background: #21161fba;
+  color: #fff4f7;
+  text-align: left;
+}
+
+.forever-call.with-video .forever-call-profile p,
+.forever-call.with-video .forever-call-clock {
+  color: #ffe4ef;
+}
+
+.forever-call.with-video .forever-call-profile h2 {
+  font-size: 1.35rem;
+}
+
+.forever-call-self {
+  position: absolute;
+  right: max(.85rem, env(safe-area-inset-right));
+  bottom: .85rem;
+  width: clamp(4.5rem, 25%, 9rem);
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border: 1px solid #fff4f766;
+  border-radius: 1rem;
+  background: #21161f;
+}
+
+.forever-call-self.mirror {
+  transform: scaleX(-1);
+}
+
+.forever-call-controls {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: .42rem;
+  padding: .75rem .45rem max(1rem, env(safe-area-inset-bottom));
+}
+
+.glass .forever-call-controls {
+  background: var(--glass);
+  backdrop-filter: blur(18px);
+}
+
+.forever-call-control,
+.forever-call-audio {
+  display: grid;
+  place-items: center;
+  gap: .3rem;
+  min-height: 3rem;
+  padding: .55rem;
+  border: 1px solid var(--hairline);
+  border-radius: .95rem;
+  background: var(--tile);
+  color: var(--ink);
+  font-size: .75rem;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.forever-call-control[aria-pressed='true'] {
+  background: var(--panel);
+  border-color: var(--accent);
+}
+
+.forever-call-control:disabled {
+  opacity: .5;
+}
+
+.forever-call-control.answer { background: var(--button); color: var(--button-ink); }
+.forever-call-control.hangup { background: #963550; color: #fff4f7; }
+.forever-call-audio { justify-self: center; }
+
+@media (max-width: 600px) {
+  .forever-call { height: 100%; border-radius: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forever-call-avatar.ringing { animation: none; }
+}

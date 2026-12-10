@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   deleteMessage,
+  dialPartner,
   editMessage,
   markRead,
   observeOpenChat,
@@ -372,7 +373,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
               {statusLine}
             </div>
             </button>
-            <Calls soon={() => flash('Звонки появятся позже')} onSearch={() => { setSearch(''); setHitIndex(0) }} onWallpaper={onWallpaper} />
+            <Calls onDial={dialPartner} onSearch={() => { setSearch(''); setHitIndex(0) }} onWallpaper={onWallpaper} />
           </>
         )}
       </header>

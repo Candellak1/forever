@@ -41,6 +41,8 @@ const paths = {
       <circle cx="12" cy="12" r="3.5" />
     </>
   ),
+  video: <path d="M3 8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v1.5l4-3v11l-4-3V16a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z" />,
+  flipCamera: <path d="M5 8a8 8 0 0 1 13-2l2 3M20 4v5h-5m4 7a8 8 0 0 1-13 2l-2-3m0 5v-5h5" />,
   back: <path d="M15 5 8 12l7 7" />,
   play: <path d="M8 5.5v13l10.5-6.5Z" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,

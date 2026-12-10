@@ -5,6 +5,7 @@ import { GestureOverlay, LetterReader } from '../love/Love'
 import { playGesture } from '../love/store'
 import { gestureById } from '../love/gestures'
 import { ChatView } from '../chat/ChatView'
+import { CallOverlay } from '../chat/CallOverlay'
 import { useChat } from '../data/chat'
 import { HomeScreen, TabBar, TouchToast, type TabId } from '../screens/Home'
 import { GiftFlow } from './flow/Gift'
@@ -155,6 +156,7 @@ export function App() {
           <AnimatePresence>{settings && <SettingsScreen key="settings" focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
+          <CallOverlay partner={chat.partner.name} />
           {updateAvailable && stage === 'main' && (
             <button type="button" className="app-update pill-btn" onClick={reload}>Обновить Forever</button>
           )}

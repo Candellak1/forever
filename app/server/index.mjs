@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
 import { pipeline } from 'node:stream/promises'
 import { hostedStorage } from './hosted-storage.mjs'
+import { createCalls } from './calls.mjs'
 import { createPush, pushEndpoint, readSubscription, subscriptionId } from './push.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -579,7 +580,8 @@ const server = createServer(async (req, res) => {
 })
 
 // ——— WebSocket: обновления чата и кратковременные статусы ———
-const wss = new WebSocketServer({ server, path: '/ws' })
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 })
+const calls = createCalls(sockets)
 const onlineMembers = new Map()
 const lastPresenceSignal = new Map()
 const recentLastSeen = new Map()
@@ -680,6 +682,7 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (raw) => {
     try {
       const data = JSON.parse(String(raw))
+      if (data.type === 'call') return calls.receive(ws, data)
       if (data.type === 'push-seen') {
         const pending = pendingPush.get(data.messageId)
         if (pending?.owner === me.id && subscriptions().some(entry => entry.owner === me.id && entry.id === data.subscriptionId)) {
@@ -705,6 +708,7 @@ wss.on('connection', (ws, req) => {
     setPresence(ws, false)
     setTyping(ws, false)
     sockets.delete(ws)
+    calls.remove(ws)
   })
 })
 

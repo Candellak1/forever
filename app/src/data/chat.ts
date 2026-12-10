@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { demoNames } from './names'
+import { disconnectCall, leaveCall, receiveCallSignal, startCall, type CallKind, type CallSignal } from './calls'
 import type { Mood, MoodId } from './moods'
 import { pendingMessages, removePending, storePending, type Outgoing, type PendingMessage } from './outbox'
 
@@ -215,6 +216,16 @@ function publishPresence(visible = !document.hidden) {
   if (visible) presenceHeartbeat = window.setTimeout(publishPresence, 10_000)
 }
 
+function sendCallSignal(id: string, signal: CallSignal) {
+  if (ws?.readyState !== WebSocket.OPEN) return false
+  ws.send(JSON.stringify({ type: 'call', id, ...signal }))
+  return true
+}
+
+export function dialPartner(kind: CallKind) {
+  startCall(kind, sendCallSignal)
+}
+
 function connect() {
   if (!key || ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN || !navigator.onLine || state.authError) return
   set({ connection: 'connecting' })
@@ -240,6 +251,7 @@ function connect() {
   socket.onmessage = (e) => {
     if (ws !== socket) return
     const data = JSON.parse(e.data)
+    if (data.type === 'call') return receiveCallSignal(data.id, data, sendCallSignal)
     if (data.type === 'message' || data.type === 'update') acceptMessage(fromServer(data.message))
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
@@ -266,6 +278,7 @@ function connect() {
   socket.onclose = (e) => {
     if (ws !== socket) return
     window.clearTimeout(presenceHeartbeat)
+    disconnectCall()
     set({ connection: 'offline', partnerTyping: false, partnerOnline: false, partnerActivity: null, partnerTouch: false })
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
     window.setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++))
@@ -283,7 +296,10 @@ async function bootServer() {
   if (!navigator.onLine) set({ connection: 'offline' })
   connect()
   document.addEventListener('visibilitychange', () => publishPresence())
-  window.addEventListener('pagehide', () => publishPresence(false))
+  window.addEventListener('pagehide', () => {
+    leaveCall()
+    publishPresence(false)
+  })
   window.addEventListener('pageshow', () => { connect(); publishPresence() })
   window.addEventListener('offline', () => {
     set({ connection: 'offline' })
