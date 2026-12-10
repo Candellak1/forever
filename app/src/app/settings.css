@@ -418,3 +418,25 @@
   gap: .75rem;
   padding: .5rem 1rem 1rem;
 }
+
+/* «был / была» — род для подписей у второго участника. */
+.gender-picker { display: grid; gap: .5rem; padding: 0 1rem 1rem; }
+.gender-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .25rem;
+  padding: .25rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.gender-options button {
+  min-height: 2.5rem;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  font: 500 .92rem/1 var(--font-ui);
+  transition: background 180ms ease, color 180ms ease;
+}
+.gender-options button.on { color: var(--ink); background: var(--tile); box-shadow: var(--shadow); }
+.glass .gender-options button.on { background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-edge), var(--shadow); }

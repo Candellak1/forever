@@ -17,14 +17,16 @@ export function dayLabel(at: number, now = Date.now()) {
   })
 }
 
-export function lastSeenLabel(at: number, now = Date.now()) {
+// «был 5 минут назад» / «была вчера в 20:10» — по роду, который участник выбрал в профиле.
+export function lastSeenLabel(at: number, now = Date.now(), gender?: 'm' | 'f' | null) {
+  const was = gender === 'f' ? 'была' : gender === 'm' ? 'был' : 'был(а)'
   const minutes = Math.floor((now - at) / 60_000)
-  if (minutes < 1) return 'был в сети только что'
-  if (minutes < 60) return 'был в сети ' + relativeTime.format(-minutes, 'minute')
+  if (minutes < 1) return `${was} только что`
+  if (minutes < 60) return `${was} ${relativeTime.format(-minutes, 'minute')}`
   const hours = Math.floor(minutes / 60)
-  if (hours === 1) return 'был в сети час назад'
-  if (hours < 6) return 'был в сети ' + relativeTime.format(-hours, 'hour')
-  return `был в сети ${dayLabel(at, now).toLocaleLowerCase('ru-RU')} в ${time(at)}`
+  if (hours === 1) return `${was} час назад`
+  if (hours < 6) return `${was} ${relativeTime.format(-hours, 'hour')}`
+  return `${was} ${dayLabel(at, now).toLocaleLowerCase('ru-RU')} в ${time(at)}`
 }
 
 export function callDuration(seconds: number) {

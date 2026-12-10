@@ -8,7 +8,8 @@ import { pendingMessages, removePending, storePending, type Outgoing, type Pendi
 //  • server — личная ссылка (#key=…): REST + WebSocket к нашему серверу;
 //  • demo — без ссылки: всё на этом устройстве, собеседник отвечает понарошку (для просмотра интерфейса).
 
-export type Member = { id: string; name: string; avatarMediaId?: string | null }
+export type Gender = 'm' | 'f'
+export type Member = { id: string; name: string; avatarMediaId?: string | null; gender?: Gender | null }
 export type MsgKind = 'text' | 'voice' | 'file' | 'photo' | 'circle' | 'gesture' | 'call'
 export type SendStatus = 'queued' | 'sending' | 'sent' | 'error'
 
@@ -615,6 +616,19 @@ export async function renameMe(name: string) {
   if (state.mode === 'demo') return safeSet(DEMO_NAMES, JSON.stringify({ me: clean }))
   try {
     await api('/api/profile', { method: 'POST', body: JSON.stringify({ name: clean }) })
+  } catch (error) {
+    set({ me: previous })
+    throw error
+  }
+}
+
+// «Он» или «она» — для подписей вроде «был/была 5 минут назад» у второго участника.
+export async function setMyGender(gender: Gender) {
+  const previous = state.me
+  set({ me: { ...state.me, gender } })
+  if (state.mode === 'demo') return
+  try {
+    await api('/api/profile', { method: 'POST', body: JSON.stringify({ gender }) })
   } catch (error) {
     set({ me: previous })
     throw error

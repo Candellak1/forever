@@ -34,7 +34,7 @@ export function dayTime(now = new Date()): DayTime {
 
 export const greeting: Record<DayTime, string> = {
   morning: 'Доброе утро',
-  day: 'Добрый день',
-  evening: 'Добрый вечер',
+  day: 'Привет',
+  evening: 'Привет',
   night: 'Доброй ночи',
 }

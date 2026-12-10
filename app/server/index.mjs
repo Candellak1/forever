@@ -74,6 +74,8 @@ const publicMember = (m) => ({
   id: m.id,
   name: db.profiles?.[m.id]?.name ?? m.name,
   avatarMediaId: db.profiles?.[m.id]?.avatarMediaId ?? null,
+  // Род для подписей вроде «был/была 5 минут назад». Выбирается в настройках профиля.
+  gender: db.profiles?.[m.id]?.gender ?? (m.gender === 'm' || m.gender === 'f' ? m.gender : null),
 })
 const partnerOf = (m) => config.members.find((x) => x.id !== m.id)
 
@@ -177,9 +179,18 @@ route('POST', /^\/api\/session$/, async (req, res, me) => {
 
 route('POST', /^\/api\/profile$/, async (req, res, me) => {
   const body = await readJson(req, 1024)
-  const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 32) : ''
-  if (!name) return send(res, 400, { error: 'Имя не может быть пустым' })
-  db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], name } }
+  const patch = {}
+  if (body?.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 32) : ''
+    if (!name) return send(res, 400, { error: 'Имя не может быть пустым' })
+    patch.name = name
+  }
+  if (body?.gender !== undefined) {
+    if (body.gender !== 'm' && body.gender !== 'f' && body.gender !== null) return send(res, 400, { error: 'Неизвестное значение' })
+    patch.gender = body.gender
+  }
+  if (!Object.keys(patch).length) return send(res, 400, { error: 'Нечего сохранять' })
+  db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], ...patch } }
   await save()
   broadcast({ type: 'profile', member: publicMember(me) })
   send(res, 200, { member: publicMember(me) })

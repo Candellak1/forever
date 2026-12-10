@@ -44,7 +44,7 @@ function messageLabel(message: ChatMsg) {
   return message.text || 'Сообщение'
 }
 
-function LastSeen({ at }: { at: number }) {
+function LastSeen({ at, gender }: { at: number; gender?: 'm' | 'f' | null }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     let timer: number
@@ -58,7 +58,7 @@ function LastSeen({ at }: { at: number }) {
     update()
     return () => window.clearTimeout(timer)
   }, [at])
-  return <span>{lastSeenLabel(at, now)}</span>
+  return <span>{lastSeenLabel(at, now, gender)}</span>
 }
 
 function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
@@ -287,7 +287,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
       {activityText} <TypingHearts />
     </span>
   ) : !status && chat.partnerLastSeen ? (
-    <LastSeen at={chat.partnerLastSeen} />
+    <LastSeen at={chat.partnerLastSeen} gender={chat.partner.gender} />
   ) : (
     <span>{status || ' '}</span>
   )

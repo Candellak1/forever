@@ -2,7 +2,7 @@ import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Wordmark } from '../brand/Brand'
 import { preparePhoto } from '../chat/preparePhoto'
-import { renameMe, setProfilePhoto, useChat } from '../data/chat'
+import { renameMe, setMyGender, setProfilePhoto, useChat, type Gender } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { PushSettings } from './PushSettings'
@@ -95,6 +95,25 @@ function NameEditor() {
       )}
     </div>
   )
+}
+
+function GenderPicker() {
+  const { me, partner } = useChat()
+  const [error, setError] = useState('')
+  const choose = (gender: Gender) => {
+    setError('')
+    void setMyGender(gender).catch(() => setError('Не получилось сохранить. Проверь связь.'))
+  }
+  return <div className="gender-picker">
+    <span className="set-note">Как {partner.name} увидит тебя в чате</span>
+    <div className="gender-options" role="radiogroup" aria-label="Как писать о тебе">
+      {([['m', 'был недавно'], ['f', 'была недавно']] as const).map(([value, label]) => (
+        <button key={value} type="button" role="radio" aria-checked={me.gender === value}
+          className={me.gender === value ? 'on' : ''} onClick={() => choose(value)}>{label}</button>
+      ))}
+    </div>
+    {error && <p className="set-error" role="alert">{error}</p>}
+  </div>
 }
 
 function ProfilePhotoPicker() {
@@ -230,6 +249,7 @@ export function SettingsScreen({ onClose, focus }: { onClose: () => void; focus?
         <Section title="Профиль">
           <NameEditor />
           {mode === 'server' && <ProfilePhotoPicker />}
+          <GenderPicker />
         </Section>
 
         <Section title="Оформление" note="Твоё оформление не меняет экран второго.">
