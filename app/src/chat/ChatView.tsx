@@ -261,7 +261,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     list.push({ icon: 'love', label: 'Сохранить в Память', run: () => void onSaveToMemory?.(m).then(() => flash('Сохранено в Память ♡'), () => flash('Не получилось сохранить в Память')) })
     list.push({ icon: 'check', label: 'Выбрать', run: () => setSelecting(new Set([m.id])) })
     list.push({ icon: 'clock', label: 'Подробнее', run: () => setSheet({ kind: 'details', msg: m }) })
-    list.push({ icon: 'close', label: 'Удалить', run: () => setSheet({ kind: 'delete', msg: m }), danger: true })
+    list.push({ icon: 'trash', label: 'Удалить', run: () => setSheet({ kind: 'delete', msg: m }), danger: true })
     return list
   }
 
@@ -353,13 +353,14 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
             <button
               className="icon-btn"
               aria-label="Удалить выбранное у меня"
+              disabled={!selecting.size}
               onClick={() => {
                 selecting.forEach((id) => void deleteMessage(id, 'me'))
                 setSelecting(null)
                 flash('Удалено у вас')
               }}
             >
-              <Icon name="close" />
+              <Icon name="trash" />
             </button>
           </>
         ) : (
@@ -912,7 +913,11 @@ function MessageRow(props: {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
     >
-      {props.selected !== undefined && <span className={`select-dot ${props.selected ? 'on' : ''}`} aria-hidden />}
+      {props.selected !== undefined && (
+        <svg className={`select-heart ${props.selected ? 'on' : ''}`} viewBox="0 0 24 24" aria-hidden>
+          <path d="M12 20.2C9.1 18.4 3 14.3 3 9a4.6 4.6 0 0 1 9-1.3A4.6 4.6 0 0 1 21 9c0 5.3-6.1 9.4-9 11.2Z" />
+        </svg>
+      )}
       {shift > 0 && (
         <span className={`swipe-reply ${shift >= SWIPE_REPLY ? 'armed' : ''}`} style={{ opacity: Math.min(1, shift / SWIPE_REPLY) }} aria-hidden>
           <Icon name="reply" size={18} />

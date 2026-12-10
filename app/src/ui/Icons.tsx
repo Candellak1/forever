@@ -76,6 +76,7 @@ const paths = {
       <circle cx="12" cy="18.5" r="1.15" fill="currentColor" />
     </>
   ),
+  trash: <path d="M4 6.5h16M9.5 6.5V4.2q0-.7.7-.7h3.6q.7 0 .7.7v2.3M6.2 6.5l.9 12.6q.1 1.4 1.5 1.4h6.8q1.4 0 1.5-1.4l.9-12.6M10 10.5v6M14 10.5v6" />,
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   clock: (
     <>

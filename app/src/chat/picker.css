@@ -38,8 +38,17 @@
 .live .chat-head { position: absolute; inset: 0 0 auto; }
 .live .chat-main { grid-row: 1 / -1; }
 .live .chat-main .history { padding-top: calc(80px + env(safe-area-inset-top)); scroll-padding-top: 86px; }
-.live .pinned-bar { margin-top: calc(66px + env(safe-area-inset-top)); }
-.live .chat-main:has(.pinned-bar) .history { padding-top: 10px; }
+.live .pinned-bar {
+  position: absolute;
+  top: calc(68px + env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 70%, transparent);
+  box-shadow: 0 6px 20px rgb(40 20 35 / .08), inset 0 1px 0 rgb(255 255 255 / .18);
+}
+.glass .live .pinned-bar { background: color-mix(in srgb, var(--glass) 70%, transparent); }
+.live .chat-main:has(.pinned-bar) .history { padding-top: calc(136px + env(safe-area-inset-top)); scroll-padding-top: 142px; }
 .live .composer-wrap .composer {
   position: static; background: transparent; border: none; box-shadow: none; backdrop-filter: none;
   gap: 7px; padding: 8px 10px max(10px,env(safe-area-inset-bottom));

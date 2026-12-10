@@ -42,25 +42,31 @@
 }
 
 .pinned-bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   margin: 0;
   padding: 8px 14px;
   text-align: left;
-  background: color-mix(in srgb, var(--canvas) 92%, transparent);
-  border-bottom: 1px solid var(--hairline);
-  color: var(--word);
-  z-index: 1;
+  border: 0;
+  background: color-mix(in srgb, var(--canvas) 55%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  color: var(--accent);
+  z-index: 3;
 }
+.pinned-bar > svg { flex: none; opacity: .85; }
 .pinned-bar > span {
   display: grid;
   min-width: 0;
   font-size: 14px;
 }
 .pinned-bar b {
-  color: var(--word);
-  font-weight: 650;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .01em;
 }
 .pinned-bar span span {
   color: var(--ink);
@@ -184,25 +190,48 @@
   flex-basis: 100%;
   text-align: right;
 }
-.row.selected .bubble {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* Выбор сообщений: мягкая подсветка строки и сердечко вместо кружка. */
+.row {
+  transition: background-color 220ms ease;
 }
-.select-dot {
+.row:has(.select-heart) {
+  border-radius: 18px;
+  cursor: pointer;
+}
+.row.selected {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.select-heart {
   align-self: center;
-  width: 20px;
-  height: 20px;
-  margin: 0 8px 0 0;
-  border-radius: 50%;
-  border: 2px solid var(--muted);
   flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0 8px 0 4px;
+  overflow: visible;
 }
-.select-dot.on {
-  background: var(--accent);
-  border-color: var(--accent);
+.select-heart path {
+  fill: transparent;
+  stroke: color-mix(in srgb, var(--muted) 70%, transparent);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  transition: fill 200ms ease, stroke 200ms ease;
 }
-.row.out .select-dot {
+.select-heart.on path {
+  fill: var(--heart-solid);
+  stroke: var(--heart-solid);
+}
+.select-heart.on {
+  animation: select-heart-pop 320ms var(--spring);
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--heart-solid) 45%, transparent));
+}
+@keyframes select-heart-pop {
+  40% { transform: scale(1.28); }
+}
+.row.out .select-heart {
   margin-right: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .select-heart.on { animation: none; }
 }
 
 .typing-bubble {
@@ -355,6 +384,11 @@
   width: min(100%, 26rem);
   display: grid;
   gap: 10px;
+  /* Пустое место вокруг пузырька и списка закрывает меню: касание проходит к подложке. */
+  pointer-events: none;
+}
+.menu-col > * {
+  pointer-events: auto;
 }
 .menu-col.out {
   justify-items: end;
