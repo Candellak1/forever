@@ -17,20 +17,19 @@ const status = {
 function useRingtone(ringing: 'incoming' | 'outgoing' | false) {
   const audio = useRef<AudioContext | null>(null)
   useEffect(() => {
+    const removeUnlock = () => {
+      window.removeEventListener('click', unlock, true)
+      window.removeEventListener('keydown', unlock, true)
+    }
     const unlock = () => {
       if (!window.AudioContext) return
       audio.current ??= new AudioContext()
-      void audio.current.resume().catch(() => undefined)
-      if (audio.current.state === 'running') {
-        window.removeEventListener('pointerdown', unlock)
-        window.removeEventListener('keydown', unlock)
-      }
+      void audio.current.resume().then(removeUnlock, () => undefined)
     }
-    window.addEventListener('pointerdown', unlock)
-    window.addEventListener('keydown', unlock)
+    window.addEventListener('click', unlock, true)
+    window.addEventListener('keydown', unlock, true)
     return () => {
-      window.removeEventListener('pointerdown', unlock)
-      window.removeEventListener('keydown', unlock)
+      removeUnlock()
       void audio.current?.close().catch(() => undefined)
       audio.current = null
     }
