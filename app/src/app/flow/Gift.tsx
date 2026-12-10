@@ -1,7 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { InfinityMark } from '../../brand/Brand'
-import { gift } from '../privateGift'
+import { useGiftContent } from '../privateGift'
+import { useAttachment } from '../../chat/useAttachment'
 import { Ambient } from './Ambient'
 import './flow.css'
 
@@ -249,7 +250,17 @@ function Envelope({ opening }: { opening: boolean }) {
 }
 
 // Письмо: слова проявляются по очереди, подпись прорисовывается пером. Касание показывает всё сразу.
+function LetterPhoto({ mediaId }: { mediaId: string }) {
+  const { src } = useAttachment({ mediaId })
+  return src ? (
+    <motion.figure className="letter-photo" initial={{ opacity: 0, rotate: -6, scale: 0.9 }} animate={{ opacity: 1, rotate: -2.5, scale: 1 }} transition={{ delay: 0.4, type: 'spring', stiffness: 120, damping: 14 }}>
+      <img src={src} alt="" />
+    </motion.figure>
+  ) : null
+}
+
 function LetterCard({ onHome }: { onHome: () => void }) {
+  const gift = useGiftContent()
   const reduce = useReducedMotion()
   const [instant, setInstant] = useState(Boolean(reduce))
   const [timerDone, setTimerDone] = useState(false)
@@ -276,6 +287,7 @@ function LetterCard({ onHome }: { onHome: () => void }) {
         <motion.h1 className="brand-italic letter-title" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: instant ? 0 : 0.25, duration: 0.6 }}>
           {gift.title}
         </motion.h1>
+        {gift.photoMediaId && <LetterPhoto mediaId={gift.photoMediaId} />}
         {paragraphs.map((p, pi) => (
           <p key={pi} className="letter-p">
             {p.words.map(({ w, i }) => (
@@ -322,6 +334,7 @@ const buttonLabels = ['Открыть свой подарок ♡', 'Ещё ра
 const hints = ['Коснись коробочки', 'Кажется, там что-то есть…', 'Ещё чуть-чуть…', '']
 
 export function GiftFlow({ onDone, onSkip }: { onDone: () => void; onSkip: () => void }) {
+  const gift = useGiftContent()
   const reduce = useReducedMotion()
   const [stage, setStage] = useState<Stage>(0)
   const [phase, setPhase] = useState<Phase>('box')

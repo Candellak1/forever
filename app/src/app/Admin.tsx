@@ -1,0 +1,268 @@
+import { motion } from 'motion/react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { preparePhoto } from '../chat/preparePhoto'
+import { useAttachment } from '../chat/useAttachment'
+import { adminStatus, backupLink, renewLink, saveGift, setPaused, useChat, type AdminStatus } from '../data/chat'
+import { Icon } from '../ui/Icons'
+import { useBack } from './back'
+import './admin.css'
+
+// Управление Forever — только у владельца (тот, кто дарит). Сервер проверяет это сам,
+// поэтому у второго участника этот экран и его запросы недоступны.
+
+const LIMIT_BYTES = 1024 ** 3
+const size = (bytes: number) => (bytes < 1024 ** 2 ? `${Math.max(1, Math.round(bytes / 1024))} КБ` : bytes < 1024 ** 3 ? `${(bytes / 1024 ** 2).toFixed(1)} МБ` : `${(bytes / 1024 ** 3).toFixed(2)} ГБ`)
+const when = (at: number) => new Date(at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+
+function Block({ icon, title, note, children }: { icon: string; title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="admin-block">
+      <h2><span aria-hidden>{icon}</span>{title}</h2>
+      {note && <p className="set-note">{note}</p>}
+      <div className="admin-card pane">{children}</div>
+    </section>
+  )
+}
+
+function GiftPhoto({ mediaId }: { mediaId: string }) {
+  const { src } = useAttachment({ mediaId })
+  return src ? <img src={src} alt="Фото в письме" /> : <span className="admin-photo-wait" />
+}
+
+function GiftEditor({ onPreview }: { onPreview: () => void }) {
+  const { gift } = useChat()
+  const [title, setTitle] = useState(gift?.title ?? '')
+  const [lead, setLead] = useState(gift?.lead ?? '')
+  const [letter, setLetter] = useState(gift?.letter.join('\n\n') ?? '')
+  const [signature, setSignature] = useState(gift?.signature ?? '')
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null)
+  const [photoId, setPhotoId] = useState(gift?.photoMediaId)
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [error, setError] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const paragraphs = letter.split(/\n\s*\n/).map((p) => p.trim().replace(/\s*\n\s*/g, ' ')).filter(Boolean)
+  const chars = paragraphs.join(' ').length
+
+  const save = async () => {
+    setError('')
+    if (!paragraphs.length) return setError('Напиши хотя бы один абзац письма')
+    setState('saving')
+    try {
+      const saved = await saveGift({ title: title.trim(), lead: lead.trim(), letter: paragraphs, signature: signature.trim(), photo: photo?.blob ?? (photoId ? undefined : null), photoMediaId: photoId })
+      setPhoto(null)
+      setPhotoId(saved.photoMediaId)
+      setState('saved')
+      window.setTimeout(() => setState('idle'), 2200)
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Не получилось сохранить')
+      setState('idle')
+    }
+  }
+
+  return (
+    <div className="admin-form">
+      <label className="admin-field">
+        <span>Обращение на коробочке и в письме</span>
+        <input value={title} maxLength={80} placeholder="Для моей Алёнушки" onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label className="admin-field">
+        <span>Строчка под обращением</span>
+        <input value={lead} maxLength={300} placeholder="Открой, когда будешь готова ♡" onChange={(e) => setLead(e.target.value)} />
+      </label>
+      <label className="admin-field">
+        <span>Письмо <small>абзацы через пустую строку</small></span>
+        <textarea rows={10} value={letter} onChange={(e) => setLetter(e.target.value)} placeholder={'Первый абзац…\n\nВторой абзац…'} />
+        <small className={`admin-count ${chars > 1400 ? 'long' : ''}`}>
+          {paragraphs.length} абз. · {chars} знаков{chars > 1400 ? ' — длинновато для одного экрана, но прокрутка есть' : ' · лучше всего 600–1200'}
+        </small>
+      </label>
+      <label className="admin-field">
+        <span>Подпись</span>
+        <input value={signature} maxLength={80} placeholder="Твой Серёжа" onChange={(e) => setSignature(e.target.value)} />
+      </label>
+      <div className="admin-photo">
+        {photo ? <img src={photo.url} alt="Фото в письме" /> : photoId ? <GiftPhoto mediaId={photoId} /> : null}
+        <div>
+          <button type="button" className="pill-btn small ghost" onClick={() => input.current?.click()}>
+            {photo || photoId ? 'Другое фото' : 'Добавить фото в письмо'}
+          </button>
+          {(photo || photoId) && <button type="button" className="quiet-link" onClick={() => { setPhoto(null); setPhotoId(undefined) }}>Без фото</button>}
+        </div>
+        <input hidden ref={input} type="file" accept="image/*" onChange={async (e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          try {
+            const blob = await preparePhoto(file, 1400)
+            setPhoto({ blob, url: URL.createObjectURL(blob) })
+          } catch {
+            setError('Не удалось открыть фото')
+          }
+        }} />
+      </div>
+      {error && <p className="set-error" role="alert">{error}</p>}
+      <div className="admin-actions">
+        <button type="button" className="pill-btn" disabled={state === 'saving'} onClick={() => void save()}>
+          {state === 'saving' ? 'Сохраняем…' : state === 'saved' ? 'Сохранено ♡' : 'Сохранить письмо'}
+        </button>
+        <button type="button" className="pill-btn ghost" disabled={!gift?.letter.length} onClick={onPreview}>
+          <Icon name="play" size={16} /> Посмотреть, как увидит она
+        </button>
+      </div>
+      <p className="set-note">Письмо хранится только на сервере Forever и открывается по личным ссылкам. В Git его нет.</p>
+    </div>
+  )
+}
+
+function LinkResult({ link, onDone }: { link: string; onDone: () => void }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="admin-link">
+      <code>{link}</code>
+      <div className="admin-actions">
+        <button type="button" className="pill-btn small" onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}>
+          {copied ? 'Скопировано' : 'Скопировать'}
+        </button>
+        {'share' in navigator && <button type="button" className="pill-btn small ghost" onClick={() => void navigator.share({ url: link }).catch(() => undefined)}>Поделиться</button>}
+        <button type="button" className="quiet-link" onClick={onDone}>Готово</button>
+      </div>
+      <p className="set-note">Ссылка показывается один раз. Отправь её лично — кто откроет ссылку, тот войдёт в профиль.</p>
+    </div>
+  )
+}
+
+export function AdminScreen({ onClose, onPreviewGift }: { onClose: () => void; onPreviewGift: () => void }) {
+  useBack(true, onClose)
+  const chat = useChat()
+  const [status, setStatus] = useState<AdminStatus | null>(null)
+  const [error, setError] = useState('')
+  const [confirm, setConfirm] = useState<'partner' | 'me' | null>(null)
+  const [link, setLink] = useState<{ who: 'me' | 'partner'; url: string } | null>(null)
+  const [backing, setBacking] = useState(false)
+
+  const refresh = () => void adminStatus().then(setStatus, () => setError('Не удалось получить состояние сервера'))
+  useEffect(refresh, [])
+
+  const backup = async () => {
+    setBacking(true)
+    setError('')
+    try {
+      const url = await backupLink()
+      // Браузер сам скачает архив в «Загрузки»; оттуда его можно отправить в Файлы, Диск или Telegram.
+      const a = document.createElement('a')
+      a.href = url
+      a.download = ''
+      document.body.append(a)
+      a.click()
+      a.remove()
+      window.setTimeout(refresh, 4000)
+    } catch {
+      setError('Не получилось начать копию. Проверь связь.')
+    } finally {
+      window.setTimeout(() => setBacking(false), 1500)
+    }
+  }
+
+  const renew = async (who: 'me' | 'partner') => {
+    setConfirm(null)
+    setError('')
+    try {
+      setLink({ who, url: await renewLink(who) })
+    } catch {
+      setError('Не получилось выдать новую ссылку')
+    }
+  }
+
+  const used = status?.mediaBytes ?? 0
+  return (
+    <motion.section className="settings-screen admin-screen" role="dialog" aria-label="Управление Forever" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 340, damping: 36 }}>
+      <header className="settings-bar">
+        <button className="icon-btn round-glass" aria-label="Назад" onClick={onClose}><Icon name="back" /></button>
+        <h1 className="brand-italic">Управление</h1>
+      </header>
+      <div className="settings-scroll">
+        <p className="set-note admin-intro">Видно только тебе. {chat.partner.name} этого раздела не видит.</p>
+
+        <Block icon="✉️" title="Подарок" note="Обращение, письмо и подпись, которые она увидит при первом открытии.">
+          <GiftEditor onPreview={onPreviewGift} />
+        </Block>
+
+        <Block icon="💾" title="Резервная копия" note="Один ZIP-архив: переписка, «Память», «Планы», блоки «Наше» и все фото, видео и голосовые.">
+          <div className="admin-row">
+            <span>
+              <b>{status?.lastBackupAt ? `Последняя: ${when(status.lastBackupAt)}` : 'Копий ещё не было'}</b>
+              <small>Архив сохранится в «Загрузки». Оттуда — «Поделиться» → Файлы, Google Диск или Telegram.</small>
+            </span>
+          </div>
+          <button type="button" className="pill-btn" disabled={backing} onClick={() => void backup()}>
+            {backing ? 'Собираем архив…' : 'Скачать копию'}
+          </button>
+        </Block>
+
+        <Block icon="🌙" title="Пауза" note="Временно закрыть Forever. У неё вместо приложения будет спокойный экран «Forever отдыхает ♡». Ничего не удаляется.">
+          <label className="set-row">
+            <span>
+              <b>{chat.paused ? 'Forever на паузе' : 'Forever открыт'}</b>
+              <small>{chat.paused ? 'Ты по-прежнему всё видишь. Сними паузу, и у неё всё вернётся.' : 'Включи, если нужно что-то починить или спрятать.'}</small>
+            </span>
+            <input type="checkbox" className="set-switch" checked={chat.paused} onChange={(e) => void setPaused(e.target.checked).then(refresh, () => setError('Не получилось переключить паузу'))} />
+          </label>
+        </Block>
+
+        <Block icon="🔒" title="Личные ссылки" note="Если телефон потерялся или ссылка попала не туда — выдай новую. Старая сразу перестанет работать.">
+          {link ? (
+            <LinkResult link={link.url} onDone={() => (link.who === 'me' ? location.reload() : setLink(null))} />
+          ) : confirm ? (
+            <div className="admin-confirm">
+              <p>{confirm === 'partner' ? 'Её старая ссылка перестанет работать на всех устройствах. Новую нужно будет отправить ей.' : 'Твоя старая ссылка перестанет работать на других устройствах. Здесь ты останешься.'}</p>
+              <div className="admin-actions">
+                <button type="button" className="quiet-link" onClick={() => setConfirm(null)}>Отмена</button>
+                <button type="button" className="pill-btn small danger" onClick={() => void renew(confirm)}>Выдать новую</button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <button type="button" className="admin-line" onClick={() => setConfirm('partner')}>
+                <span><b>Новая ссылка для неё</b><small>{chat.partner.name}: выйти на всех её устройствах</small></span>
+                <Icon name="back" size={16} style={{ transform: 'rotate(180deg)' }} />
+              </button>
+              <button type="button" className="admin-line" onClick={() => setConfirm('me')}>
+                <span><b>Новая ссылка для себя</b><small>Выйти на всех других твоих устройствах</small></span>
+                <Icon name="back" size={16} style={{ transform: 'rotate(180deg)' }} />
+              </button>
+            </>
+          )}
+        </Block>
+
+        <Block icon="📊" title="Состояние">
+          {status ? (
+            <div className="admin-stats">
+              <span><b>{status.messages}</b><small>сообщений</small></span>
+              <span><b>{status.memories}</b><small>воспоминаний</small></span>
+              <span><b>{status.media}</b><small>файлов</small></span>
+              <div className="admin-meter" aria-label={`Занято ${size(used)} из 1 ГБ`}>
+                <i style={{ width: `${Math.min(100, (used / LIMIT_BYTES) * 100)}%` }} />
+              </div>
+              <small className="admin-meter-note">
+                {status.storage === 'supabase' ? `Хранилище: ${size(used)} из 1 ГБ бесплатного Supabase` : `На диске: ${size(used)}`}
+              </small>
+            </div>
+          ) : <p className="set-note in-card">Загружаем…</p>}
+        </Block>
+
+        {error && <p className="set-error" role="alert">{error}</p>}
+      </div>
+    </motion.section>
+  )
+}
+
+/** Экран для второго участника, пока владелец поставил Forever на паузу. */
+export function PausedScreen() {
+  return (
+    <div className="paused-screen" role="status">
+      <motion.div className="paused-moon" aria-hidden animate={{ y: [0, -6, 0] }} transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}>🌙</motion.div>
+      <h1 className="brand-italic">Forever отдыхает</h1>
+      <p>Скоро вернёмся. Всё, что здесь было, на месте ♡</p>
+    </div>
+  )
+}

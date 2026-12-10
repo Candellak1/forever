@@ -8,6 +8,7 @@ import { addMemory, removeMemory, useChat, type ChatMsg, type Memory } from '../
 import { Icon } from '../ui/Icons'
 import { GiftBox } from '../ui/Illustrations'
 import { PageHead } from './Sections'
+import { OurSection } from './Boxes'
 import './memory.css'
 
 // «Память»: общий скрапбук пары. Фото и короткие записи на полароидах, видны обоим.
@@ -280,6 +281,9 @@ export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
           <span>Добавить</span>
         </motion.button>
       </div>
+
+      <OurSection />
+      <h2 className="section-h">Воспоминания</h2>
 
       {items.length === 0 ? (
         <div className="memory-empty pane">

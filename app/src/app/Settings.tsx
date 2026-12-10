@@ -1,7 +1,8 @@
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Wordmark } from '../brand/Brand'
 import { preparePhoto } from '../chat/preparePhoto'
+import { AdminScreen } from './Admin'
 import { renameMe, setMyGender, setProfilePhoto, useChat, type Gender } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
@@ -228,9 +229,10 @@ function WallpaperPicker() {
   )
 }
 
-export function SettingsScreen({ onClose, focus }: { onClose: () => void; focus?: 'wallpaper' }) {
+export function SettingsScreen({ onClose, focus, onPreviewGift }: { onClose: () => void; focus?: 'wallpaper'; onPreviewGift: () => void }) {
   const prefs = usePrefs()
-  const { mode } = useChat()
+  const { mode, admin } = useChat()
+  const [managing, setManaging] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -277,12 +279,19 @@ export function SettingsScreen({ onClose, focus }: { onClose: () => void; focus?
 
         <Section title="Уведомления">{mode === 'server' ? <PushSettings /> : <p className="set-note in-card">Уведомления настраиваются, когда Forever открыт по личной ссылке.</p>}</Section>
 
+        {mode === 'server' && admin && (
+          <button type="button" className="settings-admin-entry" onClick={() => setManaging(true)}>
+            <Icon name="settings" size={16} /> Управление Forever
+          </button>
+        )}
+
         <footer className="settings-footer">
           <Wordmark size={30} />
           <span className="footer-tag">You. Me. Always.</span>
           <small>Сделано с любовью. Только для нас двоих.</small>
         </footer>
       </div>
+      <AnimatePresence>{managing && <AdminScreen key="admin" onClose={() => setManaging(false)} onPreviewGift={onPreviewGift} />}</AnimatePresence>
     </motion.section>
   )
 }

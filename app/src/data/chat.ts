@@ -48,6 +48,10 @@ export type ChatMsg = {
 // Общие «Память» и «Планы»: видны обоим, синхронизируются целиком.
 export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; mediaIds?: string[]; localUrls?: string[]; text: string; date: string; messageId?: string; createdAt: number }
 export type Plan = { id: string; author: string; title: string; date: string; note: string; createdAt: number }
+// Общие блоки «Наше»: памятные даты со счётчиком, фразы и общее фото. Видны и редактируются обоими.
+export type BoxKind = 'date' | 'phrase' | 'photo'
+export type Box = { id: string; kind: BoxKind; title: string; text: string; date?: string; mediaId?: string; localUrl?: string; featured: boolean; author: string; createdAt: number; updatedAt?: number }
+export type GiftLetter = { title: string; lead: string; letter: string[]; signature: string; photoMediaId?: string; updatedAt?: number }
 
 type MediaKind = 'voice' | 'circle'
 type Activity = { kind: MediaKind; phase: 'recording' | 'uploading' }
@@ -64,8 +68,12 @@ type State = {
   moods: Record<string, Mood | undefined>
   memories: Memory[]
   plans: Plan[]
+  boxes: Box[]
   connection: 'online' | 'connecting' | 'offline'
   authError?: string
+  admin: boolean
+  paused: boolean
+  gift: GiftLetter | null
 }
 
 const KEY_STORAGE = 'forever.key'
@@ -114,6 +122,23 @@ window.addEventListener('hashchange', () => {
     location.reload()
   }
 })
+// Письмо подарка кешируется на устройстве, чтобы сцена подарка открывалась без ожидания сервера.
+const GIFT_CACHE = 'forever.gift.letter'
+function cachedGift(): GiftLetter | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(GIFT_CACHE) ?? 'null')
+    return value && Array.isArray(value.letter) ? value : null
+  } catch {
+    return null
+  }
+}
+async function loadGift() {
+  const { gift } = await api<{ gift: GiftLetter | null }>('/api/gift')
+  set({ gift })
+  if (gift) safeSet(GIFT_CACHE, JSON.stringify(gift))
+  else try { localStorage.removeItem(GIFT_CACHE) } catch { /* нет хранилища */ }
+}
+
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36))
 
 let state: State = {
@@ -129,7 +154,11 @@ let state: State = {
   moods: {},
   memories: [],
   plans: [],
+  boxes: [],
   connection: key ? 'connecting' : 'online',
+  admin: false,
+  paused: false,
+  gift: cachedGift(),
 }
 const listeners = new Set<() => void>()
 function set(patch: Partial<State>) {
@@ -163,6 +192,7 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, { signal: AbortSignal.timeout?.(init.body instanceof Blob ? 90000 : 15000), ...init, headers: { 'x-forever-key': key ?? '', ...(init.body && !(init.body instanceof Blob) ? { 'content-type': 'application/json' } : {}), ...init.headers } })
   const data = await res.json().catch(() => null)
   if (res.status === 401) set({ authError: data?.error ?? 'Откройте свою личную ссылку ещё раз' })
+  if (res.status === 423) set({ paused: true })
   if (!res.ok) throw Object.assign(new Error(data?.error ?? 'Нет связи'), { status: res.status })
   if (data === null) throw new Error('Сервер пока недоступен')
   return data as T
@@ -242,7 +272,8 @@ function connect() {
     try {
       await openSession()
       await sync()
-      void api<{ memories: Memory[]; plans: Plan[] }>('/api/shared').then((d) => set({ memories: d.memories, plans: d.plans })).catch(() => undefined)
+      void api<{ memories: Memory[]; plans: Plan[]; boxes?: Box[] }>('/api/shared').then((d) => set({ memories: d.memories, plans: d.plans, boxes: d.boxes ?? [] })).catch(() => undefined)
+      void loadGift().catch(() => undefined)
       if (ws !== socket || socket.readyState !== WebSocket.OPEN) return
       retry = 0
       set({ connection: 'online' })
@@ -260,7 +291,8 @@ function connect() {
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
-    if (data.type === 'shared') set({ memories: data.memories ?? [], plans: data.plans ?? [] })
+    if (data.type === 'shared') set({ memories: data.memories ?? [], plans: data.plans ?? [], boxes: data.boxes ?? [] })
+    if (data.type === 'paused') set({ paused: data.on === true })
     if (data.type === 'profile' && data.member?.id) {
       if (data.member.id === state.me.id) set({ me: data.member })
       else if (data.member.id === state.partner.id) set({ partner: data.member })
@@ -285,6 +317,11 @@ function connect() {
     disconnectCall()
     set({ connection: 'offline', partnerTyping: false, partnerOnline: false, partnerActivity: null, partnerTouch: false })
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
+    // Пауза из админ-панели: тихо ждём и проверяем раз в полминуты.
+    if (e.code === 4423) {
+      set({ paused: true })
+      return window.setTimeout(connect, 30000)
+    }
     window.setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++))
   }
 }
@@ -316,8 +353,8 @@ async function bootServer() {
 }
 
 async function openSession() {
-  const { moods, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood> }>('/api/session', { method: 'POST', body: '{}' })
-  set({ ...session, moods: moods ?? {} })
+  const { moods, admin, paused, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood>; admin?: boolean; paused?: boolean }>('/api/session', { method: 'POST', body: '{}' })
+  set({ ...session, moods: moods ?? {}, admin: admin === true, paused: paused === true })
   if (!authReady) {
     for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
   }
@@ -648,7 +685,7 @@ const DEMO_SHARED = 'forever.demo.shared'
 function persistShared() {
   if (state.mode !== 'demo') return
   try {
-    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, localUrls, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined, localUrls: localUrls?.filter(url => url.startsWith('data:')) })), plans: state.plans }))
+    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, localUrls, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined, localUrls: localUrls?.filter(url => url.startsWith('data:')) })), plans: state.plans, boxes: state.boxes }))
   } catch {
     throw new Error('На этом устройстве закончилось место для демо-фото')
   }
@@ -775,8 +812,8 @@ function demoSeed(): ChatMsg[] {
 }
 function loadDemo() {
   try {
-    const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as { memories: Memory[]; plans: Plan[] } | null
-    if (shared) set({ memories: shared.memories ?? [], plans: shared.plans ?? [] })
+    const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as { memories: Memory[]; plans: Plan[]; boxes?: Box[] } | null
+    if (shared) set({ memories: shared.memories ?? [], plans: shared.plans ?? [], boxes: shared.boxes ?? [] })
     const names = JSON.parse(safeGet(DEMO_NAMES) ?? 'null') as { me?: string } | null
     if (names?.me) set({ me: { ...state.me, name: names.me } })
   } catch {
@@ -824,3 +861,68 @@ export function resetDemo() {
 
 if (state.mode === 'server') void bootServer()
 else loadDemo()
+
+
+// ——— Общие блоки «Наше» ———
+export async function saveBox(input: { id?: string; kind: BoxKind; title: string; text: string; date?: string; featured: boolean; photo?: Blob | null }) {
+  if (state.mode === 'demo') {
+    const existing = state.boxes.find((b) => b.id === input.id)
+    const localUrl = input.photo ? await toDataUrl(input.photo) : input.photo === null ? undefined : existing?.localUrl
+    const box: Box = { id: existing?.id ?? uid(), kind: input.kind, title: input.title, text: input.text, date: input.date, localUrl, featured: input.featured, author: existing?.author ?? state.me.id, createdAt: existing?.createdAt ?? Date.now(), updatedAt: Date.now() }
+    const rest = state.boxes.filter((b) => b.id !== box.id).map((b) => (box.featured && b.kind === box.kind ? { ...b, featured: false } : b))
+    set({ boxes: [...rest, box] })
+    return persistShared()
+  }
+  let mediaId: string | null | undefined
+  if (input.photo) mediaId = (await api<{ mediaId: string }>('/api/media', { method: 'POST', body: input.photo, headers: { 'content-type': input.photo.type.split(';')[0], 'x-forever-operation': uid() } })).mediaId
+  else if (input.photo === null) mediaId = null
+  const { box } = await api<{ box: Box }>('/api/boxes', { method: 'POST', body: JSON.stringify({ id: input.id, kind: input.kind, title: input.title, text: input.text, date: input.date, featured: input.featured, mediaId }) })
+  const rest = state.boxes.filter((b) => b.id !== box.id).map((b) => (box.featured && b.kind === box.kind ? { ...b, featured: false } : b))
+  set({ boxes: [...rest, box] })
+}
+
+export async function deleteBox(id: string) {
+  const previous = state.boxes
+  set({ boxes: state.boxes.filter((b) => b.id !== id) })
+  if (state.mode === 'demo') return persistShared()
+  try {
+    await api(`/api/boxes/${id}`, { method: 'DELETE' })
+  } catch (error) {
+    set({ boxes: previous })
+    throw error
+  }
+}
+
+// ——— Админ-панель владельца ———
+export type AdminStatus = { paused: boolean; messages: number; memories: number; media: number; mediaBytes: number; lastBackupAt: number | null; storage: 'supabase' | 'disk' }
+export const adminStatus = () => api<AdminStatus>('/api/admin/status')
+
+export async function saveGift(gift: { title: string; lead: string; letter: string[]; signature: string; photo?: Blob | null; photoMediaId?: string }) {
+  let photoMediaId = gift.photo === null ? undefined : gift.photoMediaId
+  if (gift.photo) photoMediaId = (await api<{ mediaId: string }>('/api/media', { method: 'POST', body: gift.photo, headers: { 'content-type': gift.photo.type.split(';')[0], 'x-forever-operation': uid() } })).mediaId
+  const { gift: saved } = await api<{ gift: GiftLetter }>('/api/admin/gift', { method: 'PUT', body: JSON.stringify({ title: gift.title, lead: gift.lead, letter: gift.letter, signature: gift.signature, photoMediaId }) })
+  set({ gift: saved })
+  safeSet(GIFT_CACHE, JSON.stringify(saved))
+  return saved
+}
+
+export async function setPaused(paused: boolean) {
+  await api('/api/admin/pause', { method: 'PUT', body: JSON.stringify({ paused }) })
+  set({ paused })
+}
+
+/** Новая личная ссылка. Для своей ссылки это устройство сразу переходит на новый ключ. */
+export async function renewLink(who: 'me' | 'partner') {
+  const { key: next } = await api<{ key: string }>('/api/admin/link', { method: 'POST', body: JSON.stringify({ who }) })
+  const link = `${location.origin}/#key=${next}`
+  if (who === 'me') {
+    safeSet(KEY_STORAGE, next)
+    try { sessionStorage.setItem(KEY_STORAGE, next) } catch { /* вкладка без хранилища */ }
+  }
+  return link
+}
+
+export async function backupLink() {
+  const { url } = await api<{ url: string }>('/api/admin/backup', { method: 'POST', body: '{}' })
+  return url
+}

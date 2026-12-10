@@ -333,3 +333,14 @@
     transform: scale(1);
   }
 }
+
+/* Фото в письме — маленький полароид, приклеенный к листу. */
+.letter-photo {
+  margin: 4px auto 14px;
+  width: min(62%, 220px);
+  padding: 7px 7px 20px;
+  background: #fffdfb;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(120, 50, 85, 0.1), 0 10px 22px rgba(120, 50, 85, 0.16);
+}
+.letter-photo img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 2px; }

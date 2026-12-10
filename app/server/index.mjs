@@ -1,7 +1,8 @@
 // Сервер Forever для двоих: личные ссылки, переписка, реакции, медиа и обновления через WebSocket.
 // Запуск: npm run setup (один раз), затем npm run build && npm run server.
 // Данные лежат в server/data (папка в .gitignore): ключи ссылок хранятся только в виде хеша.
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createZip } from './zip.mjs'
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
@@ -64,11 +65,16 @@ async function save() {
 }
 
 const sha = (s) => createHash('sha256').update(s).digest()
+// Ключ ссылки можно заменить из админ-панели: новый хеш хранится в базе и перекрывает исходный из конфигурации.
+const keyHashOf = (m) => db.keys?.[m.id] ?? m.keyHash
 function memberByKey(key) {
   if (typeof key !== 'string' || key.length < 16) return null
   const h = sha(key)
-  return config.members.find((m) => timingSafeEqual(Buffer.from(m.keyHash, 'hex'), h)) ?? null
+  return config.members.find((m) => timingSafeEqual(Buffer.from(keyHashOf(m), 'hex'), h)) ?? null
 }
+// Владелец Forever (тот, кто дарит) видит админ-панель. По умолчанию — первый профиль из npm run setup.
+const OWNER = process.env.FOREVER_OWNER ?? config.members.find((m) => m.owner === true)?.id ?? config.members[0].id
+const isOwner = (m) => m.id === OWNER
 // Имя можно поменять в настройках: замена хранится в базе, исходное — в закрытой конфигурации.
 const publicMember = (m) => ({
   id: m.id,
@@ -175,7 +181,130 @@ const routes = []
 const route = (method, pattern, handler) => routes.push({ method, pattern, handler })
 
 route('POST', /^\/api\/session$/, async (req, res, me) => {
-  send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)), moods: db.moods ?? {} })
+  send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)), moods: db.moods ?? {}, admin: isOwner(me), paused: Boolean(db.paused) })
+})
+
+// ——— Подарок: обращение и письмо хранятся только в базе, не в Git ———
+const GIFT_LIMITS = { title: 80, lead: 300, signature: 80, paragraph: 2000, paragraphs: 12 }
+route('GET', /^\/api\/gift$/, async (req, res) => send(res, 200, { gift: db.gift ?? null }))
+
+// ——— Общие блоки: даты со счётчиком, фразы, общее фото ———
+const BOX_KINDS = new Set(['date', 'phrase', 'photo'])
+route('POST', /^\/api\/boxes$/, async (req, res, me) => {
+  const body = await readJson(req, 8192)
+  if (!BOX_KINDS.has(body.kind)) return send(res, 400, { error: 'Неизвестный блок' })
+  const existing = typeof body.id === 'string' ? (db.boxes ?? []).find((b) => b.id === body.id) : undefined
+  if (body.id && !existing) return send(res, 404, { error: 'Блок не найден' })
+  let mediaId = existing?.mediaId
+  if (body.mediaId !== undefined) {
+    const media = typeof body.mediaId === 'string' && db.media[body.mediaId]
+    if (body.mediaId !== null && (!media || !media.type.startsWith('image/') || (media.owner !== me.id && body.mediaId !== existing?.mediaId))) {
+      return send(res, 400, { error: 'Фото не найдено' })
+    }
+    mediaId = body.mediaId ?? undefined
+  }
+  const box = {
+    id: existing?.id ?? randomUUID(),
+    kind: body.kind,
+    title: clean(body.title, 80),
+    text: clean(body.text, 600),
+    date: isoDate(body.date) ?? undefined,
+    mediaId,
+    featured: body.featured === true,
+    author: existing?.author ?? me.id,
+    createdAt: existing?.createdAt ?? Date.now(),
+    updatedAt: Date.now(),
+  }
+  if (box.kind === 'date' && !box.date) return send(res, 400, { error: 'Выбери дату' })
+  if (box.kind === 'phrase' && !box.text) return send(res, 400, { error: 'Напиши фразу' })
+  if (box.kind === 'photo' && !box.mediaId) return send(res, 400, { error: 'Добавь фото' })
+  let boxes = (db.boxes ?? []).filter((b) => b.id !== box.id)
+  // На главном показывается одна дата и одна фраза: новая отметка снимает прежнюю.
+  if (box.featured) boxes = boxes.map((b) => (b.kind === box.kind && b.featured ? { ...b, featured: false } : b))
+  db.boxes = [...boxes, box].slice(-60)
+  await save()
+  pushShared()
+  send(res, 200, { box })
+})
+route('DELETE', /^\/api\/boxes\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  if (!(db.boxes ?? []).some((b) => b.id === id)) return send(res, 404, { error: 'Не найдено' })
+  db.boxes = db.boxes.filter((b) => b.id !== id)
+  await save()
+  pushShared()
+  send(res, 200, { ok: true })
+})
+
+// ——— Админ-панель владельца ———
+const adminRoute = (method, pattern, handler) => route(method, pattern, async (req, res, me, ...rest) => {
+  if (!isOwner(me)) return send(res, 403, { error: 'Только для владельца' })
+  return handler(req, res, me, ...rest)
+})
+
+adminRoute('PUT', /^\/api\/admin\/gift$/, async (req, res, me) => {
+  const body = await readJson(req, 32 * 1024)
+  const letter = (Array.isArray(body.letter) ? body.letter : [])
+    .map((p) => clean(p, GIFT_LIMITS.paragraph)).filter(Boolean).slice(0, GIFT_LIMITS.paragraphs)
+  let photoMediaId
+  if (body.photoMediaId) {
+    const media = db.media[body.photoMediaId]
+    if (!media || media.owner !== me.id || !media.type.startsWith('image/')) return send(res, 400, { error: 'Фото не найдено' })
+    photoMediaId = body.photoMediaId
+  }
+  db.gift = {
+    title: clean(body.title, GIFT_LIMITS.title),
+    lead: clean(body.lead, GIFT_LIMITS.lead),
+    letter,
+    signature: clean(body.signature, GIFT_LIMITS.signature),
+    photoMediaId,
+    updatedAt: Date.now(),
+  }
+  await save()
+  send(res, 200, { gift: db.gift })
+})
+
+adminRoute('GET', /^\/api\/admin\/status$/, async (req, res) => {
+  const media = Object.values(db.media ?? {})
+  send(res, 200, {
+    paused: Boolean(db.paused),
+    messages: db.messages.filter((m) => !m.deleted).length,
+    memories: (db.memories ?? []).length,
+    media: media.length,
+    mediaBytes: media.reduce((sum, m) => {
+      if (Number.isFinite(m.size)) return sum + m.size
+      try { return sum + (hosted ? 0 : statSync(join(MEDIA, m.file)).size) } catch { return sum }
+    }, 0),
+    lastBackupAt: db.lastBackupAt ?? null,
+    storage: hosted ? 'supabase' : 'disk',
+  })
+})
+
+adminRoute('PUT', /^\/api\/admin\/pause$/, async (req, res) => {
+  const body = await readJson(req, 256)
+  db.paused = body.paused === true
+  await save()
+  broadcast({ type: 'paused', on: db.paused })
+  // Партнёр на паузе отключается: его приложение покажет спокойный экран и будет ждать.
+  if (db.paused) for (const ws of sockets) if (!isOwner(ws.member)) ws.close(4423, 'paused')
+  send(res, 200, { paused: db.paused })
+})
+
+// Новая личная ссылка: старая сразу перестаёт работать на всех устройствах.
+adminRoute('POST', /^\/api\/admin\/link$/, async (req, res, me) => {
+  const body = await readJson(req, 256)
+  const target = body.who === 'me' ? me : partnerOf(me)
+  const key = randomBytes(24).toString('base64url')
+  db.keys = { ...db.keys, [target.id]: createHash('sha256').update(key).digest('hex') }
+  await save()
+  for (const ws of sockets) if (ws.member.id === target.id) ws.close(4401, 'revoked')
+  send(res, 200, { key, who: target.id === me.id ? 'me' : 'partner' })
+})
+
+// Резервная копия: одноразовый токен на 5 минут, затем обычная загрузка ZIP-архива браузером.
+const backupTokens = new Map()
+adminRoute('POST', /^\/api\/admin\/backup$/, async (req, res, me) => {
+  const token = randomBytes(24).toString('base64url')
+  backupTokens.set(token, { member: me.id, until: Date.now() + 5 * 60_000 })
+  send(res, 200, { url: `/backup/${token}` })
 })
 
 route('POST', /^\/api\/profile$/, async (req, res, me) => {
@@ -212,7 +341,7 @@ route('PUT', /^\/api\/profile\/photo$/, async (req, res, me) => {
 
 // ——— Общие «Память» и «Планы» ———
 // Небольшие списки: при любом изменении обоим уходит свежая копия.
-const shared = () => ({ memories: db.memories ?? [], plans: db.plans ?? [] })
+const shared = () => ({ memories: db.memories ?? [], plans: db.plans ?? [], boxes: db.boxes ?? [] })
 const pushShared = () => broadcast({ type: 'shared', ...shared() })
 const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
 const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -531,7 +660,7 @@ route('POST', /^\/api\/media$/, async (req, res, me) => {
   const file = id + ext
   if (hosted) await hosted.putMedia(file, type, bytes)
   else writeFileSync(join(MEDIA, file), bytes)
-  db.media[id] = { type, owner: me.id, file, operation, digest }
+  db.media[id] = { type, owner: me.id, file, operation, digest, size: bytes.length }
   await save()
   send(res, 200, { mediaId: id })
 })
@@ -547,6 +676,7 @@ route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   const inChat = db.messages.some((msg) => msg.mediaId === id && !msg.deleted && !msg.hiddenFor?.includes(me.id))
   const inMemory = (db.memories ?? []).some((memory) => memory.mediaId === id || memory.mediaIds?.includes(id))
   const inProfile = Object.values(db.profiles ?? {}).some(profile => profile.avatarMediaId === id)
+    || db.gift?.photoMediaId === id || (db.boxes ?? []).some((box) => box.mediaId === id)
   if (!m || !(inChat || inMemory || inProfile)) {
     return send(res, 404, { error: 'Файл не найден' })
   }
@@ -578,12 +708,44 @@ function serveStatic(req, res, pathname) {
   createReadStream(file).pipe(res)
 }
 
+async function sendBackup(req, res, token) {
+  const entry = backupTokens.get(token)
+  backupTokens.delete(token)
+  if (!entry || entry.until < Date.now()) return send(res, 404, { error: 'Ссылка на копию устарела. Создай новую в админ-панели.' })
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
+  res.writeHead(200, {
+    'content-type': 'application/zip',
+    'content-disposition': `attachment; filename="forever-backup-${stamp}.zip"`,
+    'cache-control': 'private, no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  const zip = createZip(res)
+  try {
+    const { keys, ...data } = db
+    await zip.add('forever.json', Buffer.from(JSON.stringify({ exportedAt: Date.now(), members: config.members.map(publicMember), ...data }, null, 1)))
+    for (const [id, media] of Object.entries(db.media ?? {})) {
+      // Пропавший файл не ломает всю копию: его просто нет в архиве.
+      if (!hosted && !existsSync(join(MEDIA, media.file))) continue
+      const source = hosted ? await hosted.getMedia(media.file).catch(() => null) : { stream: createReadStream(join(MEDIA, media.file)) }
+      if (source) await zip.add(`media/${id}${extname(media.file)}`, source.stream)
+    }
+    await zip.finish()
+    db.lastBackupAt = Date.now()
+    queue = queue.then(() => save()).catch(() => undefined)
+  } catch (error) {
+    console.error('Резервная копия не собралась', error?.message)
+    res.destroy()
+  }
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://local')
   if (url.pathname === '/health' && req.method === 'GET') return send(res, 200, { ok: true })
+  if (url.pathname.startsWith('/backup/') && req.method === 'GET') return sendBackup(req, res, url.pathname.slice(8))
   if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname)
   const me = memberByKey(req.headers['x-forever-key'])
   if (!me) return send(res, 401, { error: 'Откройте свою личную ссылку ещё раз' })
+  if (db.paused && !isOwner(me) && url.pathname !== '/api/session') return send(res, 423, { error: 'Forever отдыхает', paused: true })
   for (const r of routes) {
     const m = req.method === r.method && url.pathname.match(r.pattern)
     if (!m) continue
@@ -743,6 +905,7 @@ wss.on('connection', (ws, req) => {
   const key = new URL(req.url ?? '', 'http://local').searchParams.get('key')
   const me = memberByKey(key)
   if (!me) return ws.close(4401, 'unauthorized')
+  if (db.paused && !isOwner(me)) return ws.close(4423, 'paused')
   ws.member = me
   sockets.add(ws)
   const partner = partnerOf(me)

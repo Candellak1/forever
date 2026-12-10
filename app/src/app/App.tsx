@@ -6,7 +6,8 @@ import { playGesture } from '../love/store'
 import { gestureById } from '../love/gestures'
 import { ChatView } from '../chat/ChatView'
 import { CallOverlay } from '../chat/CallOverlay'
-import { useChat } from '../data/chat'
+import { PausedScreen } from './Admin'
+import { setPaused, useChat } from '../data/chat'
 import { HomeScreen, TabBar, TouchToast, type TabId } from '../screens/Home'
 import { GiftFlow } from './flow/Gift'
 import { SplashScreen } from './flow/Welcome'
@@ -115,6 +116,8 @@ export function App() {
     return <InviteScreen expired={Boolean(chat.authError)} />
   }
 
+  if (chat.paused && !chat.admin) return <PausedScreen />
+
   if (stage === 'gift') return <GiftFlow onDone={finishGift} onSkip={finishGift} />
 
   return (
@@ -151,9 +154,12 @@ export function App() {
               </div>
             </>
           )}
-          <AnimatePresence>{settings && <SettingsScreen key="settings" focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} />}</AnimatePresence>
+          <AnimatePresence>{settings && <SettingsScreen key="settings" focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} onPreviewGift={() => { setSettings(false); setStage('gift') }} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
+          {chat.paused && chat.admin && (
+            <div className="paused-pill" role="status">🌙 Forever на паузе <button type="button" onClick={() => void setPaused(false)}>Снять</button></div>
+          )}
           <CallOverlay partner={chat.partner} onChat={() => { setSettings(false); setTab('chat') }} />
           {updateAvailable && stage === 'main' && (
             <button type="button" className="app-update pill-btn" onClick={reload}>Обновить Forever</button>

@@ -1,0 +1,113 @@
+/* ——— «Наше»: даты, фразы, общее фото ——— */
+.our { display: grid; gap: 10px; margin: 6px 0 4px; }
+.our-hint { margin: -2px 6px 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+
+.our-photo { justify-self: center; width: min(100%, 17rem); rotate: -1.5deg; }
+.our-photo .polaroid-photo { aspect-ratio: 4 / 3; }
+.our-photo-empty {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 18px 14px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 22px;
+  color: var(--word);
+  background: color-mix(in srgb, var(--tile) 55%, transparent);
+  font: inherit;
+}
+.our-photo-frame {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 74px;
+  margin-bottom: 6px;
+  border-radius: 4px;
+  rotate: -3deg;
+  color: var(--accent);
+  background: #fffdfb;
+  box-shadow: 0 2px 4px rgba(120, 50, 85, 0.08), 0 10px 20px rgba(120, 50, 85, 0.14);
+}
+.our-photo-empty small { color: var(--muted); font-size: 13px; }
+
+.our-dates {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  margin: 0 -2px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.our-dates::-webkit-scrollbar { display: none; }
+.box-date {
+  flex: 0 0 9.5rem;
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 20px;
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  scroll-snap-align: start;
+}
+.box-date.featured { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow); }
+.box-date-title { font-size: 13px; font-weight: 600; color: var(--word); }
+.box-date-count { font-size: 38px; line-height: 1.05; color: var(--accent); font-variant-numeric: tabular-nums; }
+.box-date-unit { font-size: 13px; color: var(--muted); margin-top: -2px; }
+.box-date-when { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.box-date-next { margin-top: 4px; padding: 2px 8px; border-radius: 10px; font-size: 11.5px; color: var(--word); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+.box-add {
+  flex: 0 0 7.5rem;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  min-height: 8.5rem;
+  border: 2px dashed color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 20px;
+  color: var(--word);
+  background: transparent;
+  font: 600 13px/1.2 var(--font-ui);
+}
+.box-add.wide { min-height: 3.5rem; grid-auto-flow: column; }
+
+.our-phrases { display: grid; gap: 10px; }
+.box-phrase {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px 12px 38px;
+  border: 0;
+  border-radius: 20px;
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+}
+.box-phrase.featured { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow); }
+.box-phrase-mark { position: absolute; left: 12px; top: 4px; font-size: 40px; line-height: 1; color: var(--accent); opacity: .7; }
+.box-phrase-text { font-size: 18px; line-height: 1.35; white-space: pre-wrap; }
+.box-phrase small { font-size: 12px; color: var(--muted); }
+
+.box-form .box-feature { padding: 6px 2px; }
+.box-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
+
+/* Счётчик на главном под аватарами. */
+.home-counter {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px auto 0;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--word);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font: 600 14px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.home-counter span { color: var(--accent); }
+.home-counter.empty { font-weight: 500; font-size: 13px; color: var(--muted); background: transparent; border: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent); }

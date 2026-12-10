@@ -1,0 +1,136 @@
+/* ——— Управление Forever (только у владельца) ——— */
+.admin-intro { margin-top: 6px; }
+.admin-block { margin-top: 20px; }
+.admin-block h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 6px 6px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--word);
+}
+.admin-card { display: grid; gap: 12px; padding: 14px; }
+.admin-form { display: grid; gap: 12px; }
+.admin-field { display: grid; gap: 5px; }
+.admin-field > span { font-size: 13px; font-weight: 600; color: var(--muted); }
+.admin-field > span small { font-weight: 400; opacity: .8; }
+.admin-field :is(input, textarea) {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 13px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--tile) 85%, transparent);
+  font: 16px/1.45 var(--font-ui);
+}
+.admin-field textarea { resize: vertical; min-height: 12rem; }
+.admin-field :is(input, textarea):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.admin-count { justify-self: end; font-size: 12px; color: var(--muted); }
+.admin-count.long { color: var(--accent); }
+.admin-photo { display: flex; align-items: center; gap: 12px; }
+.admin-photo img,
+.admin-photo-wait {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--pill);
+  box-shadow: var(--shadow);
+}
+.admin-photo > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.admin-row span, .admin-line span { display: grid; gap: 2px; text-align: left; }
+.admin-row small, .admin-line small { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.admin-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.admin-line + .admin-line { border-top: 1px solid var(--pane-line, var(--hairline)); }
+.admin-confirm p { margin: 0 0 10px; line-height: 1.4; }
+.pill-btn.danger { background: var(--error); color: #fff; }
+.admin-link code {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  font-size: 12.5px;
+  word-break: break-all;
+  user-select: all;
+}
+.admin-link .admin-actions { margin: 10px 0 4px; }
+.admin-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }
+.admin-stats > span { display: grid; gap: 2px; }
+.admin-stats b { font-size: 22px; color: var(--word); font-variant-numeric: tabular-nums; }
+.admin-stats small { font-size: 12px; color: var(--muted); }
+.admin-meter {
+  grid-column: 1 / -1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.admin-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--heart), var(--accent)); }
+.admin-meter-note { grid-column: 1 / -1; text-align: left; }
+
+.settings-admin-entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 22px auto 0;
+  padding: 10px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  font: 500 14px/1 var(--font-ui);
+}
+
+/* Пауза: спокойный экран у второго участника. */
+.paused-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 2rem;
+  text-align: center;
+  color: var(--ink);
+  background: radial-gradient(120% 80% at 50% 20%, var(--coat), var(--canvas));
+}
+.paused-moon { font-size: 56px; }
+.paused-screen h1 { margin: 0; font-size: 34px; font-weight: 400; color: var(--word); }
+.paused-screen p { margin: 0; max-width: 18rem; color: var(--muted); line-height: 1.45; }
+
+.paused-pill {
+  position: fixed;
+  z-index: 60;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+.paused-pill button { border: 0; border-radius: 999px; padding: 5px 10px; color: var(--button-ink); background: var(--button); font: 600 12.5px/1 var(--font-ui); }
