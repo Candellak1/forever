@@ -110,10 +110,12 @@ test('a completed call has one history record timed from the first connected eve
   send(caller, 'connected')
   t.mock.timers.tick(1000)
   send(callee, 'connected')
+  send(callee, 'camera', { enabled: true })
+  assert.deepEqual(caller.events.at(-1), { type: 'call', id, action: 'camera', enabled: true })
   t.mock.timers.tick(5000)
   send(callee, 'end')
   calls.remove(caller)
   assert.deepEqual(records, [{
-    id, kind: 'audio', caller: 'a', reason: 'ended', startedAt: started + 3000, endedAt: started + 9000,
+    id, kind: 'video', caller: 'a', reason: 'ended', startedAt: started + 3000, endedAt: started + 9000,
   }])
 })

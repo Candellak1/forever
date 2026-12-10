@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { acceptCall, acknowledgeIncomingCall, endCall, switchCallCamera, toggleCallTrack, useCall } from '../data/calls'
+import { createPortal } from 'react-dom'
+import { acceptCall, acknowledgeIncomingCall, endCall, switchCallCamera, toggleCallCamera, toggleCallMic, useCall } from '../data/calls'
 import type { Member } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { callDuration } from './time'
+import { switchAudioOutput } from './callAudioOutput'
 import { Phone } from './Calls'
 import './call.css'
 
@@ -79,7 +81,27 @@ export function CallOverlay({ partner }: { partner: Member }) {
   const call = useCall()
   const waiting = call?.phase === 'outgoing' || call?.phase === 'alerting'
   useRingtone(waiting ? 'outgoing' : call?.phase === 'incoming' && 'incoming')
-  return call && <CallDialog call={call} partner={partner} />
+  if (!call) return null
+  return call.phase === 'incoming'
+    ? createPortal(<IncomingCall partner={partner} video={call.kind === 'video'} />, document.body)
+    : <CallDialog call={call} partner={partner} />
+}
+
+function IncomingCall({ partner, video }: { partner: Member; video: boolean }) {
+  useEffect(acknowledgeIncomingCall, [])
+  return (
+    <section className="forever-incoming" aria-label="Входящий звонок">
+      <ProfileAvatar member={partner} className="forever-incoming-avatar" />
+      <div className="forever-incoming-details" role="status">
+        <b>{partner.name}</b>
+        <span>{video ? 'Входящий видеозвонок' : 'Входящий аудиозвонок'}</span>
+      </div>
+      <button type="button" className="forever-incoming-action decline" aria-label="Отклонить" onClick={endCall}>
+        <span className="hangup-icon"><Phone /></span>
+      </button>
+      <button type="button" className="forever-incoming-action answer" aria-label="Принять" onClick={acceptCall}><Phone /></button>
+    </section>
+  )
 }
 
 function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof useCall>>; partner: Member }) {
@@ -87,22 +109,19 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
   const audio = useRef<HTMLAudioElement>(null)
   const remoteVideo = useRef<HTMLVideoElement>(null)
   const localVideo = useRef<HTMLVideoElement>(null)
-  const [speakerMuted, setSpeakerMuted] = useState(false)
+  const [output, setOutput] = useState<'default' | 'speaker' | 'selected'>('default')
+  const [outputError, setOutputError] = useState('')
+  const [switchingOutput, setSwitchingOutput] = useState(false)
   const [soundBlocked, setSoundBlocked] = useState(false)
   const [seconds, setSeconds] = useState(0)
-  const video = call.kind === 'video'
-  const hasPreview = Boolean(video && call.local && call.phase !== 'ended')
-  const hasVideo = Boolean(video && call.startedAt && call.phase !== 'ended')
+  const hasPreview = Boolean(call.camera && call.local && call.phase !== 'ended')
+  const hasVideo = Boolean(call.remoteCamera && call.startedAt && call.phase !== 'ended')
 
   useEffect(() => {
     const element = dialog.current
     element?.showModal()
     return () => element?.close()
   }, [])
-
-  useEffect(() => {
-    if (call.phase === 'incoming') acknowledgeIncomingCall()
-  }, [call.phase])
 
   useEffect(() => {
     if (!call.startedAt || call.phase === 'ended') return
@@ -118,6 +137,7 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
     if (!element || !call.remote) return
     const stream = call.remote
     element.srcObject = stream
+    void switchAudioOutput(element, false).catch(() => undefined)
     const play = () => {
       if (!stream.getAudioTracks().length) return
       void element.play().then(() => setSoundBlocked(false), () => setSoundBlocked(true))
@@ -139,7 +159,20 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
 
   const waiting = call.phase === 'outgoing' || call.phase === 'alerting'
   const active = ['connecting', 'connected', 'reconnecting'].includes(call.phase)
-  const summary = call.phase === 'incoming' ? `${status[call.phase]} · ${video ? 'видео' : 'аудио'}` : status[call.phase]
+  const summary = status[call.phase]
+  const changeOutput = async () => {
+    const element = audio.current
+    if (!element || switchingOutput) return
+    setOutputError('')
+    setSwitchingOutput(true)
+    try {
+      setOutput(await switchAudioOutput(element, output === 'default'))
+    } catch (error) {
+      setOutputError(error instanceof Error && error.name === 'Error' ? error.message : 'Не удалось переключить звуковой выход')
+    } finally {
+      setSwitchingOutput(false)
+    }
+  }
   const clock = callDuration(seconds)
 
   return (
@@ -147,8 +180,11 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
       onCancel={event => { event.preventDefault(); endCall() }}>
       <div className="forever-call-stage">
         {hasVideo && <video ref={remoteVideo} className="forever-call-remote" autoPlay playsInline muted />}
-        {hasPreview && <video ref={localVideo} className={`forever-call-self ${call.front ? 'mirror' : ''}`}
-          autoPlay playsInline muted hidden={!call.camera || call.switching} />}
+        {hasPreview && <div className="forever-call-preview">
+          <video ref={localVideo} className={`forever-call-self ${call.front ? 'mirror' : ''}`} autoPlay playsInline muted />
+          <button type="button" className="forever-call-flip" disabled={call.switching}
+            aria-label="Сменить камеру" onClick={() => void switchCallCamera()}><Icon name="flipCamera" size={18} /></button>
+        </div>}
         <div className="forever-call-profile">
           <h2 id="call-partner">{partner.name}</h2>
           {(call.phase !== 'connected' || call.reason) && <p role="status">{call.reason ?? summary}</p>}
@@ -159,30 +195,25 @@ function CallDialog({ call, partner }: { call: NonNullable<ReturnType<typeof use
           <ProfileAvatar member={partner} className="forever-call-avatar" />
         </div>}
       </div>
-      <audio ref={audio} autoPlay muted={speakerMuted} />
+      <audio ref={audio} autoPlay />
       {soundBlocked && call.remote && <button className="forever-call-audio" onClick={() => {
         void audio.current?.play().then(() => setSoundBlocked(false), () => undefined)
       }}>Включить звук звонка</button>}
-      <div className="forever-call-controls">
-        {call.phase === 'incoming' &&
-          <button type="button" className="forever-call-control answer" aria-label="Принять" onClick={acceptCall}><Phone /></button>}
+      {outputError && call.phase !== 'ended' && <p className="forever-call-output-note" role="status">{outputError}</p>}
+      <div className={`forever-call-controls ${active ? 'full' : ''}`}>
         {active && <>
-          <button type="button" className="forever-call-control" aria-pressed={speakerMuted}
-            aria-label={speakerMuted ? 'Включить звук' : 'Выключить звук'}
-            onClick={() => setSpeakerMuted(value => !value)}><Icon name="speaker" />{speakerMuted && <Icon name="slash" className="control-slash" />}</button>
+          <button type="button" className="forever-call-control" aria-pressed={output === 'speaker'}
+            aria-label={output === 'default' ? 'Громкая связь' : 'Вернуть системный звук'}
+            disabled={!call.startedAt || switchingOutput} onClick={() => void changeOutput()}><Icon name="speaker" /></button>
           <button type="button" className="forever-call-control" aria-pressed={!call.mic} disabled={!call.local}
             aria-label={call.mic ? 'Выкл. микрофон' : 'Вкл. микрофон'}
-            onClick={() => toggleCallTrack('mic')}><Icon name="mic" />{!call.mic && <Icon name="slash" className="control-slash" />}</button>
-        </>}
-        {active && video && <>
-          <button type="button" className="forever-call-control" aria-pressed={!call.camera} disabled={!call.local || call.switching}
+            onClick={toggleCallMic}><Icon name="mic" />{!call.mic && <Icon name="slash" className="control-slash" />}</button>
+          <button type="button" className="forever-call-control camera" aria-pressed={call.camera} disabled={!call.startedAt || call.switching}
             aria-label={call.camera ? 'Выкл. камеру' : 'Вкл. камеру'}
-            onClick={() => toggleCallTrack('camera')}><Icon name="video" />{!call.camera && <Icon name="slash" className="control-slash" />}</button>
-          <button type="button" className="forever-call-control" disabled={!call.camera || !call.local || call.switching}
-            aria-label="Сменить камеру" onClick={() => void switchCallCamera()}><Icon name="flipCamera" /></button>
+            onClick={() => void toggleCallCamera()}><Icon name="video" />{!call.camera && <Icon name="slash" className="control-slash" />}</button>
         </>}
         <button type="button" className={`forever-call-control ${call.phase === 'ended' ? '' : 'hangup'}`}
-          aria-label={call.phase === 'incoming' ? 'Отклонить' : call.phase === 'ended' ? 'Закрыть' : waiting ? 'Отменить' : 'Завершить'}
+          aria-label={call.phase === 'ended' ? 'Закрыть' : waiting ? 'Отменить' : 'Завершить'}
           onClick={endCall}>
           {call.phase === 'ended' ? <Icon name="close" /> : <span className="hangup-icon"><Phone /></span>}
         </button>

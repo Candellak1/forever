@@ -5,6 +5,7 @@ export type CallSignal =
   | { action: 'invite'; kind: CallKind }
   | { action: 'ringing'; deviceId?: string }
   | { action: 'withdrawn' }
+  | { action: 'camera'; enabled: boolean }
   | { action: 'accept' | 'accepted' | 'decline' | 'connected' }
   | { action: 'offer' | 'answer'; sdp: string }
   | { action: 'ice'; candidate: RTCIceCandidateInit }
@@ -16,6 +17,7 @@ type View = {
   phase: Phase
   mic: boolean
   camera: boolean
+  remoteCamera: boolean
   switching?: boolean
   local?: MediaStream
   remote?: MediaStream
@@ -29,6 +31,7 @@ type Session = {
   send: (signal: CallSignal) => boolean
   media?: Promise<RTCPeerConnection | undefined>
   peer?: RTCPeerConnection
+  videoSender?: RTCRtpSender
   local?: MediaStream
   remote?: MediaStream
   candidates: RTCIceCandidateInit[]
@@ -66,7 +69,7 @@ export function useCall() {
 function open(id: string, kind: CallKind, outgoing: boolean, send: Session['send']) {
   const call: Session = { id, outgoing, send, candidates: [], signals: Promise.resolve() }
   session = call
-  publish({ kind, phase: outgoing ? 'outgoing' : 'incoming', front: true, mic: true, camera: kind === 'video' })
+  publish({ kind, phase: outgoing ? 'outgoing' : 'incoming', front: true, mic: true, camera: kind === 'video', remoteCamera: kind === 'video' })
   return call
 }
 
@@ -94,7 +97,7 @@ export function startCall(kind: CallKind, sendSignal: (id: string, signal: CallS
   if (session) return
   const id = crypto.randomUUID?.()
   if (!id || !supported()) {
-    publish({ kind, phase: 'ended', front: true, mic: false, camera: false, reason: 'Для звонков открой Forever по HTTPS в браузере с доступом к камере и микрофону' })
+    publish({ kind, phase: 'ended', front: true, mic: false, camera: false, remoteCamera: false, reason: 'Для звонков открой Forever по HTTPS в браузере с доступом к камере и микрофону' })
     return
   }
   const call = open(id, kind, true, signal => sendSignal(id, signal))
@@ -182,7 +185,12 @@ async function createPeer(call: Session, kind: CallKind) {
       call.timer = window.setTimeout(() => fail(call, 'Связь прервалась'), 12_000)
     }
   }
-  for (const track of local.getTracks()) peer.addTrack(track, local)
+  for (const track of local.getAudioTracks()) peer.addTrack(track, local)
+  // The offer reserves a video path even when the caller's camera is off.
+  // The callee attaches to the video transceiver created by that offer.
+  if (call.outgoing) {
+    call.videoSender = peer.addTransceiver(local.getVideoTracks()[0] ?? 'video', { streams: [local], direction: 'sendrecv' }).sender
+  }
   return peer
 }
 
@@ -204,8 +212,12 @@ export function receiveCallSignal(id: string, signal: CallSignal, sendSignal: (i
   if (signal.action === 'accepted' && (view?.phase === 'outgoing' || view?.phase === 'alerting')) {
     publish({ ...view, phase: 'connecting' })
   }
+  if (signal.action === 'camera') {
+    if (view) publish({ ...view, remoteCamera: signal.enabled })
+    return
+  }
   if (signal.action === 'end') {
-    close(call, signal.reason === 'answered-elsewhere' ? undefined : reasons[signal.reason ?? ''] ?? 'Звонок завершён')
+    close(call, view?.phase === 'incoming' || signal.reason === 'answered-elsewhere' ? undefined : reasons[signal.reason ?? ''] ?? 'Звонок завершён')
     return
   }
   call.signals = call.signals.then(async () => {
@@ -226,6 +238,13 @@ export function receiveCallSignal(id: string, signal: CallSignal, sendSignal: (i
       await peer.setRemoteDescription({ type: signal.action, sdp: signal.sdp })
       for (const candidate of call.candidates.splice(0)) await addIce(peer, candidate)
       if (signal.action === 'offer' && session === call) {
+        const video = peer.getTransceivers().find(item => item.receiver.track.kind === 'video' && item.mid !== null)
+        if (video && call.local) {
+          video.direction = 'sendrecv'
+          call.videoSender = video.sender
+          video.sender.setStreams(call.local)
+          await video.sender.replaceTrack(call.local.getVideoTracks()[0] ?? null)
+        }
         await peer.setLocalDescription(await peer.createAnswer())
         if (session === call && peer.localDescription) call.send({ action: 'answer', sdp: peer.localDescription.sdp })
       }
@@ -238,20 +257,67 @@ async function addIce(peer: RTCPeerConnection, candidate: RTCIceCandidateInit) {
   await peer.addIceCandidate(candidate).catch(() => undefined)
 }
 
-export function toggleCallTrack(kind: 'mic' | 'camera') {
-  if (!view || view.switching && kind === 'camera') return
-  const tracks = kind === 'mic' ? session?.local?.getAudioTracks() : session?.local?.getVideoTracks()
-  if (!tracks?.length) return
-  const enabled = !view[kind]
-  for (const track of tracks) track.enabled = enabled
-  publish({ ...view, [kind]: enabled })
+export function toggleCallMic() {
+  const track = session?.local?.getAudioTracks()[0]
+  if (!track || !view) return
+  track.enabled = !view.mic
+  publish({ ...view, mic: track.enabled })
+}
+
+export async function toggleCallCamera() {
+  const call = session
+  const current = view
+  const sender = call?.videoSender
+  const local = call?.local
+  if (!call || !current?.startedAt || current.switching || !sender || !local) return
+  publish({ ...current, switching: true, reason: undefined })
+  let track: MediaStreamTrack | undefined
+  try {
+    if (current.camera) {
+      const previous = sender.track
+      await sender.replaceTrack(null)
+      if (previous) {
+        previous.stop()
+        local.removeTrack(previous)
+      }
+    } else {
+      const direction = call.peer?.getTransceivers().find(item => item.sender === sender)?.currentDirection
+      if (direction !== 'sendrecv' && direction !== 'sendonly') {
+        if (session === call && view) publish({ ...view, switching: false, reason: 'Для видео обновите Forever на обоих устройствах' })
+        return
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: current.front ? 'user' : 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
+      })
+      track = stream.getVideoTracks()[0]
+      if (!track || session !== call) {
+        track?.stop()
+        return
+      }
+      await sender.replaceTrack(track)
+      if (session !== call) {
+        track.stop()
+        return
+      }
+      local.addTrack(track)
+    }
+    if (session === call && view) {
+      const enabled = !current.camera
+      call.send({ action: 'camera', enabled })
+      publish({ ...view, camera: enabled, switching: false })
+    }
+  } catch {
+    track?.stop()
+    if (session === call && view) publish({ ...view, switching: false, reason: 'Не удалось переключить камеру' })
+  }
 }
 
 export async function switchCallCamera() {
   const call = session
   const local = call?.local
   const current = view
-  const sender = call?.peer?.getSenders().find(item => item.track?.kind === 'video')
+  const sender = call?.videoSender
   const old = sender?.track
   if (!call || !local || !current?.camera || current.switching || !sender || !old) return
   publish({ ...current, switching: true, reason: undefined })
@@ -287,6 +353,9 @@ export async function switchCallCamera() {
     if (session === call) {
       restored = await attach(current.front, previousDevice).then(() => true, () => false)
     }
-    if (session === call && view) publish({ ...view, switching: false, camera: restored, reason: 'Не удалось сменить камеру' })
+    if (session === call && view) {
+      if (!restored) call.send({ action: 'camera', enabled: false })
+      publish({ ...view, switching: false, camera: restored, reason: 'Не удалось сменить камеру' })
+    }
   }
 }

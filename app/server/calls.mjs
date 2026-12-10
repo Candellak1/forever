@@ -80,6 +80,11 @@ export function createCalls(sockets, notify = () => {}, record = () => {}) {
 
     if (!call.callee) return
     const other = caller ? call.callee : call.caller
+    if (action === 'camera' && call.answer && typeof data.enabled === 'boolean') {
+      if (data.enabled) call.kind = 'video'
+      emit(other, id, action, { enabled: data.enabled })
+      return
+    }
     if (action === 'offer' || action === 'answer') {
       if (action === 'offer' ? !caller || call.offer : caller || !call.offer || call.answer) return
       if (typeof data.sdp !== 'string' || !data.sdp.startsWith('v=0') || data.sdp.length > 50_000) return
