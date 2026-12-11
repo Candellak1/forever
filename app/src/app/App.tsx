@@ -70,9 +70,9 @@ export function App() {
       const key = m.opId ?? m.id
       if (m.kind !== 'gesture' || m.deleted || m.createdAt < openedAt || playedGestures.current.has(key)) continue
       playedGestures.current.add(key)
-      playGesture(m.gesture, m.text, m.author === chat.me.id ? undefined : chat.partner.name, m.topic)
+      playGesture(m.gesture, m.text, m.author === chat.me.id ? undefined : chat.partner, m.topic)
     }
-  }, [chat.messages, chat.me.id, chat.partner.name, openedAt])
+  }, [chat.messages, chat.me.id, chat.partner, openedAt])
   const unread = chat.messages.filter((m) => !m.hidden && m.author !== chat.me.id && !m.readBy.includes(chat.me.id)).length
 
   const finishGift = useCallback(() => {

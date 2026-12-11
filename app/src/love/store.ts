@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { gestureById, type GestureId } from './gestures'
+import type { ProfileName } from '../data/nameCases'
 
 function createStore<T>(initial: T) {
   let value = initial
@@ -24,15 +25,15 @@ function createStore<T>(initial: T) {
 // ——— Сцена на весь экран ———
 // У отправителя сразу, у получателя — если сообщение пришло, пока приложение открыто.
 // Для «Открой, когда…» показываем только повод: само письмо открывается отдельно.
-export type Show = { key: number; id: GestureId; text: string; from?: string; topic?: string }
+export type Show = { key: number; id: GestureId; text: string; from?: ProfileName; topic?: string }
 export const showStore = createStore<Show | null>(null)
-export function playGesture(id: string | undefined, text: string, from?: string, topic?: string) {
+export function playGesture(id: string | undefined, text: string, from?: ProfileName, topic?: string) {
   showStore.set({ key: Date.now(), id: gestureById(id).id, text, from, topic })
 }
 export const closeGesture = () => showStore.set(null)
 
 // ——— Письмо «Открой, когда…» для чтения ———
-export type Reading = { id: string; topic: string; text: string; from?: string }
+export type Reading = { id: string; topic: string; text: string; from?: ProfileName }
 export const readingStore = createStore<Reading | null>(null)
 
 // ——— Закреплённые знаки (на этом устройстве) ———

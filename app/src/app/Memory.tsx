@@ -187,7 +187,10 @@ function Viewer({ m, onClose }: { m: Memory; onClose: () => void }) {
   const [error, setError] = useState('')
   const shots = shotsOf(m)
   const photo = shots.length > 0
-  const who = m.author === chat.me.id ? chat.me.name : chat.partner.name
+  const author = m.author === chat.me.id ? chat.me : chat.partner
+  const attribution = author.gender === 'f'
+    ? `добавила ${author.name}`
+    : author.gender === 'm' ? `добавил ${author.name}` : `Автор · ${author.name}`
   return createPortal(
     <motion.div className="memory-viewer" role="dialog" aria-label="Воспоминание" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.article className={`polaroid big ${photo ? '' : 'note'}`} onClick={(e) => e.stopPropagation()} initial={{ scale: 0.8, rotate: -4, y: 30 }} animate={{ scale: 1, rotate: 0, y: 0 }} exit={{ scale: 0.9, opacity: 0 }} transition={{ type: 'spring', stiffness: 220, damping: 20 }}>
@@ -199,7 +202,7 @@ function Viewer({ m, onClose }: { m: Memory; onClose: () => void }) {
         )}
         {photo && m.text && <p className="polaroid-caption">{m.text}</p>}
         <p className="polaroid-date">
-          {niceDate(m.date)} · добавил(а) {who}
+          {niceDate(m.date)} · {attribution}
         </p>
         {error && (
           <p className="set-error" role="alert">

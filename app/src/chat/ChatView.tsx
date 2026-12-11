@@ -15,7 +15,9 @@ import {
   togglePin,
   useChat,
   type ChatMsg,
+  type Member,
 } from '../data/chat'
+import { nameInCase } from '../data/nameCases'
 import { Icon } from '../ui/Icons'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { TypingHearts } from '../screens/Chat'
@@ -110,6 +112,11 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
 }
 
 type Sheet = { kind: 'delete' | 'details'; msg: ChatMsg } | null
+
+function replyCaption(partner: Member) {
+  const name = nameInCase(partner, 'dative')
+  return name ? `Ответ ${name}` : `Ответ · ${partner.name}`
+}
 
 export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => Promise<void>; onWallpaper?: () => void }) {
   useEffect(observeOpenChat, [])
@@ -429,7 +436,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
                   onReact={(e) => react(m, e)}
                   onRetry={() => m.opId && retrySend(m.opId)}
                   onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
-                  partnerName={partner.name}
+                  partner={partner}
                   onReply={() => {
                     setReplyTo(m)
                     setEditing(null)
@@ -465,7 +472,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
             <motion.div className="compose-ctx" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
               <Icon name={editing ? 'edit' : 'reply'} size={18} />
               <span>
-                <b>{editing ? 'Изменение' : `Ответ ${replyTo!.author === me.id ? 'себе' : partner.name}`}</b>
+                <b>{editing ? 'Изменение' : replyTo!.author === me.id ? 'Ответ себе' : replyCaption(partner)}</b>
                 <span>{messageLabel((editing ?? replyTo)!)}</span>
               </span>
               <button
@@ -879,7 +886,7 @@ function MessageRow(props: {
   onReact: (e: string) => void
   onRetry: () => void
   onQuote: () => void
-  partnerName: string
+  partner: Member
   onReply: () => void
   query?: string
   hit?: boolean
@@ -912,9 +919,9 @@ function MessageRow(props: {
   else if (m.mediaRemoved) body = <span className="text deleted">{removedLabel[m.kind] ?? 'Файл удалён'}, чтобы освободить место</span>
   else if (m.kind === 'voice') body = <VoiceBubble m={m} />
   else if (m.kind === 'file') body = <FileBubble message={m} />
-  else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partnerName} />
-  else if (m.kind === 'video') body = <VideoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partnerName} />
-  else if (m.kind === 'gesture') body = <GestureCard m={m} from={mine ? undefined : props.partnerName} />
+  else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />
+  else if (m.kind === 'video') body = <VideoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />
+  else if (m.kind === 'gesture') body = <GestureCard m={m} from={mine ? undefined : props.partner} />
   else if (m.kind === 'call') body = <CallHistory message={m} mine={mine} />
   else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
   else body = <span className="text">{props.query ? <Highlight text={m.text} query={props.query} /> : <EmojiText text={m.text} />}</span>

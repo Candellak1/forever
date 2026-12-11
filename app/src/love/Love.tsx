@@ -3,6 +3,7 @@ import { useBack } from '../app/back'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { sendMessage, useChat, type ChatMsg } from '../data/chat'
+import { senderCaption, type ProfileName } from '../data/nameCases'
 import { markSeen, useSeen } from '../data/seen'
 import { Icon } from '../ui/Icons'
 import { gestureById, gestures, openWhenTopics, type Gesture } from './gestures'
@@ -26,10 +27,11 @@ export function GestureOverlay() {
   const letter = show?.id === 'openwhen'
   const title = letter ? (show?.from ? 'Тебе письмо' : 'Письмо отправлено') : (g?.title ?? '')
   const phrase = letter ? `Открой, когда ${show?.topic ?? '…'}` : show?.text
+  const sender = show?.from ? senderCaption(show.from) : undefined
   return createPortal(
     <AnimatePresence>
       {show && g && (
-        <motion.div key={show.key} className="gesture-overlay" role="status" aria-label={`${title}${show.from ? `, от ${show.from}` : ''}`} onClick={closeGesture} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.45 } }}>
+        <motion.div key={show.key} className="gesture-overlay" role="status" aria-label={sender ? `${title}, ${sender}` : title} onClick={closeGesture} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.45 } }}>
           {!reduce && <div className="gesture-rays" aria-hidden />}
           {!reduce && <Shockwave />}
           {!reduce && <Burst glyphs={g.burst} />}
@@ -49,9 +51,9 @@ export function GestureOverlay() {
               {phrase}
             </motion.p>
           )}
-          {show.from && (
+          {sender && (
             <motion.p className="gesture-big-from" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2, duration: 0.5 }}>
-              от {show.from}
+              {sender}
             </motion.p>
           )}
         </motion.div>
@@ -290,7 +292,7 @@ export function FlameCard({ onSent }: { onSent?: () => void }) {
   const raf = useRef(0)
   const startAt = useRef(0)
   const last = [...chat.messages].reverse().find((m) => m.kind === 'gesture' && m.gesture === 'flame' && !m.deleted)
-  const lastWho = last ? (last.author === chat.me.id ? 'ты' : chat.partner.name) : ''
+  const lastSender = last?.author === chat.me.id ? 'от тебя' : senderCaption(chat.partner)
 
   const stop = () => {
     cancelAnimationFrame(raf.current)
@@ -354,7 +356,7 @@ export function FlameCard({ onSent }: { onSent?: () => void }) {
       <div className="flame-text">
         <b>Огонёк любви</b>
         <span>{hint || (charge > 0 ? 'Разгорается…' : 'Зажми и держи — огонёк вспыхнет у вас обоих')}</span>
-        {last && <small>Последний огонёк: {lastWho}, {new Date(last.createdAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>}
+        {last && <small>Последний огонёк · {lastSender} · {new Date(last.createdAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>}
       </div>
     </section>
   )
@@ -378,7 +380,7 @@ export function OpenWhenCard({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-function LetterRow({ m, from }: { m: ChatMsg; from?: string }) {
+function LetterRow({ m, from }: { m: ChatMsg; from?: ProfileName }) {
   const opened = useSeen('letter:' + m.id) || !from
   return (
     <button className={`letter-row ${opened ? 'opened' : 'sealed'}`} onClick={() => openLetter(m, from)}>
@@ -387,13 +389,13 @@ function LetterRow({ m, from }: { m: ChatMsg; from?: string }) {
       </span>
       <span>
         <b>Открой, когда {m.topic ?? '…'}</b>
-        <small>{from ? (opened ? 'Открыто' : 'Запечатано · от ' + from) : 'Ты отправил(а)'}</small>
+        <small>{from ? `${opened ? 'Открыто' : 'Запечатано'} · ${senderCaption(from)}` : 'Отправлено тобой'}</small>
       </span>
     </button>
   )
 }
 
-export function openLetter(m: ChatMsg, from?: string) {
+export function openLetter(m: ChatMsg, from?: ProfileName) {
   if (from) markSeen('letter:' + m.id)
   readingStore.set({ id: m.id, topic: m.topic ?? '…', text: m.text, from })
 }
@@ -434,7 +436,7 @@ export function OpenWhenSheet({ onClose, onSent }: { onClose: () => void; onSent
         <div className="letter-list">
           {forMe.length === 0 && <p className="profile-empty">Пока писем нет. Когда {chat.partner.name} запечатает письмо, оно появится здесь.</p>}
           {forMe.map((m) => (
-            <LetterRow key={m.id} m={m} from={chat.partner.name} />
+            <LetterRow key={m.id} m={m} from={chat.partner} />
           ))}
           {mine.length > 0 && <h3 className="profile-month">Твои письма</h3>}
           {mine.map((m) => (
@@ -483,7 +485,7 @@ export function LetterReader() {
           <motion.article className="letter-paper" onClick={(e) => e.stopPropagation()} initial={{ y: 60, opacity: 0, rotate: -2 }} animate={{ y: 0, opacity: 1, rotate: 0 }} transition={{ delay: reduce ? 0 : 0.9, type: 'spring', stiffness: 140, damping: 18 }}>
             <p className="letter-paper-topic brand-italic">Открой, когда {reading.topic}</p>
             <p className="letter-paper-text">{reading.text}</p>
-            {reading.from && <p className="letter-paper-from brand-italic">{reading.from} ♡</p>}
+            {reading.from && <p className="letter-paper-from brand-italic">{senderCaption(reading.from)} ♡</p>}
             <button className="quiet-link" onClick={() => readingStore.set(null)}>
               Закрыть
             </button>
@@ -496,7 +498,7 @@ export function LetterReader() {
 }
 
 // ——— Карточка знака в чате ———
-export function GestureCard({ m, from }: { m: ChatMsg; from?: string }) {
+export function GestureCard({ m, from }: { m: ChatMsg; from?: ProfileName }) {
   const g = gestureById(m.gesture)
   const down = useRef(0)
   const letter = g.id === 'openwhen'
