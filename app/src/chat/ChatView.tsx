@@ -36,6 +36,8 @@ import { usePrefs } from '../app/prefs'
 import { callDuration, dayLabel, lastSeenLabel, time } from './time'
 import './picker.css'
 
+const removedLabel: Partial<Record<ChatMsg['kind'], string>> = { photo: 'Фото удалено', video: 'Видео удалено', voice: 'Голосовое удалено', circle: 'Видеокружок удалён', file: 'Файл удалён' }
+
 function messageLabel(message: ChatMsg) {
   if (message.deleted) return 'Сообщение удалено'
   if (message.kind === 'voice') return 'Голосовое сообщение'
@@ -897,7 +899,7 @@ function MessageRow(props: {
   })
 
   // Фото и видео без подписи и цитаты показываются без рамки пузырька, время — поверх кадра.
-  const mediaOnly = !m.deleted && !props.reply && (m.kind === 'photo' || m.kind === 'video')
+  const mediaOnly = !m.deleted && !m.mediaRemoved && !props.reply && (m.kind === 'photo' || m.kind === 'video')
   const meta = (
     <span className="meta">
       {m.editedAt && !m.deleted && <span>изменено · </span>}
@@ -907,6 +909,7 @@ function MessageRow(props: {
   )
   let body: ReactNode
   if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
+  else if (m.mediaRemoved) body = <span className="text deleted">{removedLabel[m.kind] ?? 'Файл удалён'}, чтобы освободить место</span>
   else if (m.kind === 'voice') body = <VoiceBubble m={m} />
   else if (m.kind === 'file') body = <FileBubble message={m} />
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partnerName} />

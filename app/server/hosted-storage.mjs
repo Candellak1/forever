@@ -56,6 +56,10 @@ export function hostedStorage(env) {
       })
       await response.body?.cancel()
     },
+    async deleteMedia(file) {
+      const response = await request(`${bucketPath}/forever-media/${encodeURIComponent(file)}`, { method: 'DELETE' })
+      await response.body?.cancel()
+    },
     async getMedia(file) {
       const response = await request(`${bucketPath}/authenticated/forever-media/${encodeURIComponent(file)}`)
       return { size: response.headers.get('content-length'), stream: Readable.fromWeb(response.body) }

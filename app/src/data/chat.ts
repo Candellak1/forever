@@ -21,6 +21,8 @@ export type ChatMsg = {
   kind: MsgKind
   text: string
   mediaId?: string
+  /** Файл удалён владельцем в админ-панели, чтобы освободить место. */
+  mediaRemoved?: boolean
   localUrl?: string
   duration?: number
   callKind?: CallKind
@@ -886,7 +888,12 @@ export async function deleteBox(id: string) {
 }
 
 // ——— Админ-панель владельца ———
-export type AdminStatus = { paused: boolean; messages: number; memories: number; media: number; mediaBytes: number; lastBackupAt: number | null; storage: 'supabase' | 'disk' }
+export type AdminStatus = { paused: boolean; messages: number; memories: number; media: number; mediaBytes: number; lastBackupAt: number | null; autoBackupAt: number | null; autoBackups: number; storage: 'supabase' | 'disk' }
+export type FileUse = { type: 'message' | 'memory' | 'avatar' | 'gift' | 'box'; id?: string; kind?: MsgKind; author?: string; at?: number; name?: string }
+export type AdminFile = { id: string; type: string; size: number; owner: string; createdAt: number | null; uses: FileUse[] }
+export const adminFiles = () => api<{ files: AdminFile[] }>('/api/admin/files').then((r) => r.files)
+export const deleteAdminFile = (id: string) => api(`/api/admin/files/${id}`, { method: 'DELETE' })
+export const snapshotNow = () => api<{ autoBackupAt: number }>('/api/admin/snapshot', { method: 'POST', body: '{}' })
 export const adminStatus = () => api<AdminStatus>('/api/admin/status')
 
 export async function saveGift(gift: { title: string; lead: string; letter: string[]; signature: string; photo?: Blob | null; photoMediaId?: string }) {

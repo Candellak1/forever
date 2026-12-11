@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { preparePhoto } from '../chat/preparePhoto'
 import { useAttachment } from '../chat/useAttachment'
 import { deleteBox, saveBox, useChat, type Box, type BoxKind } from '../data/chat'
@@ -249,14 +249,81 @@ export function PhrasesSection() {
   )
 }
 
+/** Круглая дата сегодня: каждые 100 дней и годовщина. Для проверки — ?milestone=1. */
+export function milestoneToday(box: Box): string | null {
+  const n = daysSince(box.date!)
+  if (new URLSearchParams(location.search).get('milestone') === '1') return `Сегодня ${n} ${dayWord(n)} ♡`
+  if (n <= 0) return null
+  const start = new Date(box.date + 'T00:00:00')
+  const now = new Date(today0())
+  const years = now.getFullYear() - start.getFullYear()
+  if (years > 0 && now.getMonth() === start.getMonth() && now.getDate() === start.getDate()) {
+    return `Сегодня ${years} ${years === 1 ? 'год' : years < 5 ? 'года' : 'лет'} вместе ♡`
+  }
+  if (n % 100 === 0) return `Сегодня ${n.toLocaleString('ru-RU')} ${dayWord(n)} вместе ♡`
+  return null
+}
+
+const PARTICLES = Array.from({ length: 34 }, (_, i) => {
+  const angle = (-90 + (Math.random() - 0.5) * 150) * (Math.PI / 180)
+  const distance = 90 + Math.random() * 170
+  return {
+    dx: Math.cos(angle) * distance,
+    dy: Math.sin(angle) * distance,
+    rot: (Math.random() - 0.5) * 140,
+    delay: Math.random() * 0.35 + (i % 3) * 0.08,
+    size: 10 + Math.random() * 12,
+    kind: i % 5 === 0 ? 'spark' : 'heart',
+    hue: ['#f6a3c7', '#e8789f', '#ffd7a8', '#c9a2f2', '#ff8fb3'][i % 5],
+  }
+})
+
+/** Сердечки и искорки вылетают из счётчика и медленно опадают. */
+function Celebration({ burst }: { burst: number }) {
+  return (
+    <span key={burst} className="milestone-burst" aria-hidden>
+      {PARTICLES.map((p, i) => (
+        <span key={i} className={`milestone-bit ${p.kind}`}
+          style={{ '--dx': `${p.dx}px`, '--dy': `${p.dy}px`, '--rot': `${p.rot}deg`, '--size': `${p.size}px`, '--hue': p.hue, animationDelay: `${p.delay}s` } as React.CSSProperties}>
+          {p.kind === 'heart' ? '♥' : '✦'}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+const CELEBRATED = 'forever.milestone.seen'
+
 /** Строка-счётчик под аватарами на главном. Без даты — тихое приглашение её добавить. */
 export function HomeCounter() {
   const { boxes } = useChat()
   const [editing, setEditing] = useState<Draft | null>(null)
   const featured = boxes.find((b) => b.kind === 'date' && b.featured && b.date)
+  const milestone = featured ? milestoneToday(featured) : null
+  // Праздник проигрывается сам один раз за день на этом устройстве — когда уйдёт заставка. Касание повторяет его.
+  const [burst, setBurst] = useState(0)
+  const seenKey = featured && milestone ? `${featured.id}:${new Date(today0()).toISOString().slice(0, 10)}` : ''
+  useEffect(() => {
+    if (!seenKey) return
+    try {
+      if (localStorage.getItem(CELEBRATED) === seenKey && new URLSearchParams(location.search).get('milestone') !== '1') return
+    } catch { /* без хранилища праздник просто покажется ещё раз */ }
+    const timer = window.setInterval(() => {
+      if (document.querySelector('.splash-screen, .gift-screen, .settings-screen')) return
+      window.clearInterval(timer)
+      try { localStorage.setItem(CELEBRATED, seenKey) } catch { /* см. выше */ }
+      window.setTimeout(() => setBurst((b) => b + 1), 400)
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [seenKey])
   return (
     <>
-      {featured ? (
+      {featured && milestone ? (
+        <button type="button" className="home-counter milestone" onClick={() => setBurst((b) => b + 1)} aria-label={milestone}>
+          <span aria-hidden>✦</span> {milestone}
+          {burst > 0 && <Celebration burst={burst} />}
+        </button>
+      ) : featured ? (
         <button type="button" className="home-counter" onClick={() => setEditing(draftFor('date', featured))}>
           <span aria-hidden>♡</span> {counterLine(featured)}
         </button>

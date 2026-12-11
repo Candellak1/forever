@@ -111,3 +111,41 @@
 }
 .home-counter span { color: var(--accent); }
 .home-counter.empty { font-weight: 500; font-size: 13px; color: var(--muted); background: transparent; border: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* ——— Круглая дата: праздничный счётчик и сердечки ——— */
+.home-counter.milestone {
+  position: relative;
+  overflow: visible;
+  color: #7a3a58;
+  background: linear-gradient(110deg, #ffe1ec 0%, #ffd9b8 35%, #f7c6e0 55%, #ffe1ec 75%) 0 0 / 250% 100%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .7) inset, 0 6px 18px rgba(232, 120, 159, .35);
+  animation: milestone-shine 4s linear infinite;
+}
+:root[data-theme='dark'] .home-counter.milestone { color: #5a2340; }
+.home-counter.milestone > span:first-child { color: #d9648f; }
+@keyframes milestone-shine { to { background-position: -250% 0; } }
+.milestone-burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 5; }
+.milestone-bit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: var(--size);
+  line-height: 1;
+  color: var(--hue);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--hue) 60%, transparent);
+  opacity: 0;
+  translate: -50% -50%;
+  animation: milestone-fly 2.8s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+.milestone-bit.spark { color: #ffd27a; text-shadow: 0 0 10px rgba(255, 210, 122, .9); }
+@keyframes milestone-fly {
+  0% { opacity: 0; transform: translate(0, 0) scale(.3) rotate(0deg); }
+  12% { opacity: 1; }
+  45% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--rot)); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * 1.1), calc(var(--dy) + 140px)) scale(.8) rotate(calc(var(--rot) * 2)); }
+}
+.hero:has(.home-counter.milestone) { overflow: visible; }
+@media (prefers-reduced-motion: reduce) {
+  .home-counter.milestone { animation: none; }
+  .milestone-burst { display: none; }
+}

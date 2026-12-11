@@ -3,7 +3,7 @@
 // Данные лежат в server/data (папка в .gitignore): ключи ссылок хранятся только в виде хеша.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createZip } from './zip.mjs'
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -163,6 +163,85 @@ function view(msg, me) {
   return rest
 }
 
+// ——— Уборка файлов и автокопии ———
+// Файл нужен, пока на него ссылается живое сообщение (не удалённое и видимое хотя бы одному),
+// воспоминание, профиль, письмо подарка или блок «Наше».
+function mediaUses() {
+  const uses = new Map()
+  const add = (id, where) => { if (id) uses.set(id, [...(uses.get(id) ?? []), where]) }
+  const everyone = config.members.map((m) => m.id)
+  for (const m of db.messages) {
+    if (!m.mediaId || m.deleted || everyone.every((id) => m.hiddenFor?.includes(id))) continue
+    add(m.mediaId, { type: 'message', id: m.id, kind: m.kind, author: m.author, at: m.createdAt, name: m.kind === 'file' ? m.text : undefined })
+  }
+  for (const memory of db.memories ?? []) for (const id of new Set([memory.mediaId, ...(memory.mediaIds ?? [])])) add(id, { type: 'memory', id: memory.id, author: memory.author, at: memory.createdAt })
+  for (const [member, profile] of Object.entries(db.profiles ?? {})) add(profile.avatarMediaId, { type: 'avatar', author: member })
+  add(db.gift?.photoMediaId, { type: 'gift' })
+  for (const box of db.boxes ?? []) add(box.mediaId, { type: 'box', id: box.id, author: box.author, at: box.createdAt })
+  return uses
+}
+
+async function dropMediaFile(id) {
+  const media = db.media[id]
+  if (!media) return
+  try {
+    if (hosted) await hosted.deleteMedia(media.file)
+    else if (existsSync(join(MEDIA, media.file))) unlinkSync(join(MEDIA, media.file))
+  } catch (error) {
+    console.error('Не удалось удалить файл', error?.message)
+    return
+  }
+  delete db.media[id]
+}
+
+// Файлы без ссылок старше суток удаляются: сутки — запас для отправки, которая ждёт сети.
+const ORPHAN_AFTER = 24 * 3600_000
+async function pruneMedia() {
+  const uses = mediaUses()
+  const now = Date.now()
+  const orphans = Object.entries(db.media).filter(([id, m]) => !uses.has(id) && now - (m.createdAt ?? 0) > ORPHAN_AFTER).map(([id]) => id)
+  for (const id of orphans) await dropMediaFile(id)
+  if (orphans.length) await save()
+  return orphans.length
+}
+
+// Раз в две недели сервер сам сохраняет снимок данных (без файлов) рядом с медиа и хранит четыре последних.
+const AUTO_BACKUP_EVERY = 14 * 24 * 3600_000
+async function autoBackup(force = false) {
+  if (!force && Date.now() - (db.autoBackupAt ?? 0) < AUTO_BACKUP_EVERY) return
+  const { keys: _keys, push: _push, autoBackups: _list, ...data } = db
+  const name = `backup-${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}.json`
+  const bytes = Buffer.from(JSON.stringify({ exportedAt: Date.now(), members: config.members.map(publicMember), ...data }))
+  if (hosted) await hosted.putMedia('backups/' + name, 'application/json', bytes)
+  else {
+    mkdirSync(join(DATA, 'backups'), { recursive: true })
+    writeFileSync(join(DATA, 'backups', name), bytes)
+  }
+  const list = [...(db.autoBackups ?? []), { name, at: Date.now(), size: bytes.length }]
+  for (const old of list.slice(0, -4)) {
+    try {
+      if (hosted) await hosted.deleteMedia('backups/' + old.name)
+      else if (existsSync(join(DATA, 'backups', old.name))) unlinkSync(join(DATA, 'backups', old.name))
+    } catch { /* старый снимок уберём в следующий раз */ }
+  }
+  db.autoBackups = list.slice(-4)
+  db.autoBackupAt = Date.now()
+  await save()
+}
+
+function housekeeping() {
+  queue = queue.then(async () => {
+    if (refreshNeeded) {
+      db = await hosted.load()
+      refreshNeeded = false
+    }
+    await pruneMedia()
+    await autoBackup()
+  }).catch((error) => console.error('Уборка не удалась', error?.message))
+}
+setTimeout(housekeeping, 60_000)
+setInterval(housekeeping, 6 * 3600_000)
+
 // ——— HTTP ———
 function send(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -295,6 +374,8 @@ adminRoute('GET', /^\/api\/admin\/status$/, async (req, res) => {
       try { return sum + (hosted ? 0 : statSync(join(MEDIA, m.file)).size) } catch { return sum }
     }, 0),
     lastBackupAt: db.lastBackupAt ?? null,
+    autoBackupAt: db.autoBackupAt ?? null,
+    autoBackups: (db.autoBackups ?? []).length,
     storage: hosted ? 'supabase' : 'disk',
   })
 })
@@ -318,6 +399,59 @@ adminRoute('POST', /^\/api\/admin\/link$/, async (req, res, me) => {
   await save()
   for (const ws of sockets) if (ws.member.id === target.id) ws.close(4401, 'revoked')
   send(res, 200, { key, who: target.id === me.id ? 'me' : 'partner' })
+})
+
+// Самые тяжёлые файлы: где используются и сколько весят. Размер старых файлов узнаём один раз.
+adminRoute('GET', /^\/api\/admin\/files$/, async (req, res) => {
+  const uses = mediaUses()
+  let learned = false
+  for (const [id, media] of Object.entries(db.media)) {
+    if (Number.isFinite(media.size)) continue
+    try {
+      if (hosted) {
+        const { size, stream } = await hosted.getMedia(media.file)
+        stream.destroy()
+        media.size = Number(size) || 0
+      } else media.size = statSync(join(MEDIA, media.file)).size
+      learned = true
+    } catch { media.size = 0 }
+  }
+  if (learned) await save()
+  const files = Object.entries(db.media)
+    .map(([id, m]) => ({ id, type: m.type, size: m.size ?? 0, owner: m.owner, createdAt: m.createdAt ?? null, uses: uses.get(id) ?? [] }))
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 60)
+  send(res, 200, { files })
+})
+
+// Удаление файла, чтобы освободить место. Сообщение остаётся в переписке с пометкой, что файл удалён.
+adminRoute('DELETE', /^\/api\/admin\/files\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  if (!db.media[id]) return send(res, 404, { error: 'Файл не найден' })
+  for (const m of db.messages) {
+    if (m.mediaId !== id) continue
+    Object.assign(m, { mediaId: undefined, mediaRemoved: true })
+    touch(m)
+    broadcast('update', m)
+  }
+  db.memories = (db.memories ?? []).flatMap((memory) => {
+    const ids = [...new Set([memory.mediaId, ...(memory.mediaIds ?? [])])].filter((x) => x && x !== id)
+    if (!ids.length && !memory.text) return []
+    return [{ ...memory, mediaId: ids[0], mediaIds: ids.length > 1 ? ids : undefined }]
+  })
+  db.boxes = (db.boxes ?? []).filter((box) => box.mediaId !== id)
+  for (const profile of Object.values(db.profiles ?? {})) if (profile.avatarMediaId === id) profile.avatarMediaId = null
+  if (db.gift?.photoMediaId === id) db.gift = { ...db.gift, photoMediaId: undefined }
+  await dropMediaFile(id)
+  await save()
+  pushShared()
+  for (const member of config.members) broadcast({ type: 'profile', member: publicMember(member) })
+  send(res, 200, { ok: true })
+})
+
+// Снимок данных сейчас, вне расписания.
+adminRoute('POST', /^\/api\/admin\/snapshot$/, async (req, res) => {
+  await autoBackup(true)
+  send(res, 200, { autoBackupAt: db.autoBackupAt })
 })
 
 // Резервная копия: одноразовый токен на 5 минут, затем обычная загрузка ZIP-архива браузером.
@@ -565,9 +699,14 @@ route('DELETE', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =
   if (!m) return
   if (url.searchParams.get('scope') === 'all') {
     if (m.author !== me.id) return send(res, 403, { error: 'Удалить у обоих можно только своё сообщение' })
+    const mediaId = m.mediaId
     Object.assign(m, { deleted: true, text: '', mediaId: undefined, reactions: {}, pinned: false })
+    // Файл удалённого у обоих сообщения больше никому не нужен, если на него не ссылается «Память».
+    if (mediaId && !mediaUses().has(mediaId)) await dropMediaFile(mediaId)
   } else {
     m.hiddenFor = [...new Set([...(m.hiddenFor ?? []), me.id])]
+    const mediaId = m.mediaId
+    if (mediaId && !mediaUses().has(mediaId)) await dropMediaFile(mediaId)
   }
   touch(m)
   await save()
@@ -677,7 +816,7 @@ route('POST', /^\/api\/media$/, async (req, res, me) => {
   const file = id + ext
   if (hosted) await hosted.putMedia(file, type, bytes)
   else writeFileSync(join(MEDIA, file), bytes)
-  db.media[id] = { type, owner: me.id, file, operation, digest, size: bytes.length }
+  db.media[id] = { type, owner: me.id, file, operation, digest, size: bytes.length, createdAt: Date.now() }
   await save()
   send(res, 200, { mediaId: id })
 })
