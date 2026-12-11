@@ -436,3 +436,5 @@
   color: var(--muted);
   font-size: 14px;
 }
+/* Шапка и её меню «⋯» выше стеклянного закрепа. */
+.live .chat-head { z-index: 6; }

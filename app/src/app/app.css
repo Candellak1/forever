@@ -261,14 +261,34 @@
 }
 
 .invite-screen {
-  max-width: 424px;
-  margin: auto;
-  padding: clamp(72px, 16vh, 160px) 24px 28px;
-}
-.invite-screen form {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
   display: grid;
-  gap: 12px;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
 }
+.invite-sky { position: fixed; inset: 0; z-index: -1; }
+.invite-card {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(100%, 24rem);
+  padding: 30px 22px 24px;
+  border-radius: 30px;
+  text-align: center;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: var(--shadow);
+}
+.invite-card h1 { margin: 6px 0 0; font-size: 30px; font-weight: 400; color: var(--word); }
+.invite-card p { margin: 0; color: var(--muted); line-height: 1.45; }
+.invite-card > .pill-btn { width: 100%; margin-top: 6px; }
+.invite-screen form { display: grid; gap: 8px; width: 100%; margin-top: 6px; }
+.invite-screen form label { font-size: 13px; color: var(--muted); }
 .invite-screen input {
   min-height: 48px;
   padding: 10px 14px;
@@ -277,10 +297,15 @@
   background: var(--tile);
   color: var(--ink);
   font: inherit;
+  font-size: 16px;
 }
-.invite-screen input:focus-visible {
-  outline: 2px solid var(--focus);
-}
+.invite-screen input:focus-visible { outline: 2px solid var(--focus); }
+.install-steps { display: grid; gap: 10px; width: 100%; margin: 6px 0 2px; padding: 0; list-style: none; text-align: left; }
+.install-steps li { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: 18px; background: color-mix(in srgb, var(--tile) 70%, transparent); }
+.install-steps li > span { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; color: var(--button-ink); background: var(--button); font-weight: 600; }
+.install-steps div { display: grid; gap: 4px; justify-items: start; }
+.install-steps small { color: var(--muted); font-size: 13px; line-height: 1.35; }
+.invite-error { color: var(--error) !important; font-size: 14px; }
 
 .push-settings {
   margin-top: 20px;

@@ -236,7 +236,7 @@ export function AdminScreen({ onClose, onPreviewGift }: { onClose: () => void; o
 
         <Block icon="🔒" title="Личные ссылки" note="Если телефон потерялся или ссылка попала не туда — выдай новую. Старая сразу перестанет работать.">
           {link ? (
-            <LinkResult link={link.url} onDone={() => (link.who === 'me' ? location.reload() : setLink(null))} />
+            <LinkResult link={link.url} onDone={() => setLink(null)} />
           ) : confirm ? (
             <div className="admin-confirm">
               <p>{confirm === 'partner' ? 'Её старая ссылка перестанет работать на всех устройствах. Новую нужно будет отправить ей.' : 'Твоя старая ссылка перестанет работать на других устройствах. Здесь ты останешься.'}</p>

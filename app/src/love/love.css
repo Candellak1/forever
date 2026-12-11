@@ -36,10 +36,15 @@
   width: 74px;
 }
 .love-card-title {
+  max-width: 100%;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }
+.love-card { min-width: 0; }
+@media (max-width: 340px) { .love-card-title { font-size: 13px; } }
 .love-grid.compact .love-card {
   padding: 8px 4px 10px;
   font-size: 13px;

@@ -113,7 +113,9 @@ function takeKeyFromUrl() {
   return m[1]
 }
 
-const key = takeKeyFromUrl()
+// Ключ меняется, если владелец выдал себе новую ссылку из админ-панели.
+let key = takeKeyFromUrl()
+let rotatingKey = false
 
 // Личную ссылку открыли во вкладке, где приложение уже запущено: меняется только #, страница не перезагружается.
 window.addEventListener('hashchange', () => {
@@ -316,6 +318,8 @@ function connect() {
     window.clearTimeout(presenceHeartbeat)
     disconnectCall()
     set({ connection: 'offline', partnerTyping: false, partnerOnline: false, partnerActivity: null, partnerTouch: false })
+    // Старое соединение закрыто сервером после смены своей ссылки: renewLink переподключит с новым ключом.
+    if (e.code === 4401 && rotatingKey) return
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
     // Пауза из админ-панели: тихо ждём и проверяем раз в полминуты.
     if (e.code === 4423) {
@@ -907,14 +911,28 @@ export async function setPaused(paused: boolean) {
 
 /** Новая личная ссылка. Для своей ссылки это устройство сразу переходит на новый ключ. */
 export async function renewLink(who: 'me' | 'partner') {
-  const { key: next } = await api<{ key: string }>('/api/admin/link', { method: 'POST', body: JSON.stringify({ who }) })
+  if (who === 'me') rotatingKey = true
+  let next: string
+  try {
+    next = (await api<{ key: string }>('/api/admin/link', { method: 'POST', body: JSON.stringify({ who }) })).key
+  } catch (error) {
+    rotatingKey = false
+    connect()
+    throw error
+  }
   const link = `${location.origin}/#key=${next}`
   if (who === 'me') {
+    key = next
+    rotatingKey = false
+    window.setTimeout(connect, 300)
     safeSet(KEY_STORAGE, next)
     try { sessionStorage.setItem(KEY_STORAGE, next) } catch { /* вкладка без хранилища */ }
   }
   return link
 }
+
+/** Своя личная ссылка — чтобы перенести её в приложение на экране «Домой» на iPhone. */
+export const personalLink = () => (key ? `${location.origin}/#key=${key}` : '')
 
 export async function backupLink() {
   const { url } = await api<{ url: string }>('/api/admin/backup', { method: 'POST', body: '{}' })

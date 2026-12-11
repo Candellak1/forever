@@ -129,8 +129,11 @@ const mediaPreview = {
   gesture: 'Знак внимания ♡',
 }
 
+// Пока Forever на паузе, второму участнику уведомления не уходят: приложение у него всё равно закрыто.
+const mutedByPause = (memberId) => Boolean(db.paused) && memberId !== OWNER
+
 function notifyPartner(message, owner) {
-  if (!push || !subscriptions().some(entry => entry.owner === owner)) return
+  if (!push || mutedByPause(owner) || !subscriptions().some(entry => entry.owner === owner)) return
   const viewedOn = new Set()
   pendingPush.set(message.id, { owner, viewedOn })
   setTimeout(() => {
@@ -577,7 +580,7 @@ route('POST', /^\/api\/messages\/([\w-]+)\/react$/, async (req, res, me, url, [i
   if (!m) return
   if (m.deleted) return send(res, 409, { error: 'Сообщение удалено' })
   const { emoji } = await readJson(req)
-  if (typeof emoji !== 'string' || !emoji || emoji.length > 16) return send(res, 400, { error: 'Неверная реакция' })
+  if (typeof emoji !== 'string' || !emoji || emoji.length > 16 || /^[\w$]+$/.test(emoji)) return send(res, 400, { error: 'Неверная реакция' })
   // У каждого одна реакция на сообщение: та же снимается, другая заменяет прежнюю.
   const had = m.reactions[emoji]?.includes(me.id)
   for (const [e, who] of Object.entries(m.reactions)) {
@@ -735,7 +738,8 @@ async function sendBackup(req, res, token) {
   })
   const zip = createZip(res)
   try {
-    const { keys, ...data } = db
+    // Ключи ссылок и адреса push-подписок в копию не попадают.
+    const { keys: _keys, push: _push, ...data } = db
     await zip.add('forever.json', Buffer.from(JSON.stringify({ exportedAt: Date.now(), members: config.members.map(publicMember), ...data }, null, 1)))
     for (const [id, media] of Object.entries(db.media ?? {})) {
       // Пропавший файл не ломает всю копию: его просто нет в архиве.
@@ -824,7 +828,7 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 })
 const calls = createCalls(sockets, (callerId, call, visibleDevices) => {
   if (!push) return
   for (const entry of subscriptions()) {
-    if (entry.owner !== callerId && !visibleDevices.has(entry.id)) void sendPush(entry, { call })
+    if (entry.owner !== callerId && !visibleDevices.has(entry.id) && !mutedByPause(entry.owner)) void sendPush(entry, { call })
   }
 }, recordCall)
 const onlineMembers = new Map()
