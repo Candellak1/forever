@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { SOLID_HEART_PATH, SolidHeart } from '../brand/Brand'
+import { GlossyHeart, SOLID_HEART_PATH, SolidHeart } from '../brand/Brand'
 import './heart-sheet.css'
 
 // Сравнительный лист для сердца на главном (/?sheet=heart, можно &theme=dark).
@@ -13,33 +13,6 @@ function Face({ side, name, flash }: { side: 'a' | 'b'; name: string; flash?: bo
       </span>
       <figcaption>{name}</figcaption>
     </figure>
-  )
-}
-
-/** Объёмное сердце: градиент, блик и мягкое свечение изнутри. */
-export function GlossyHeart({ size = 60 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 60 60" width={size} height={size} aria-hidden className="glossy-heart">
-      <defs>
-        <radialGradient id="gh-fill" cx="38%" cy="30%" r="75%">
-          <stop offset="0" stopColor="#ffd3e6" />
-          <stop offset=".45" stopColor="#ec7fae" />
-          <stop offset="1" stopColor="#b84a80" />
-        </radialGradient>
-        <radialGradient id="gh-glow" cx="50%" cy="62%" r="45%">
-          <stop offset="0" stopColor="#fff2f8" stopOpacity=".75" />
-          <stop offset="1" stopColor="#fff2f8" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="gh-shine" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity=".9" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={SOLID_HEART_PATH} fill="url(#gh-fill)" />
-      <path d={SOLID_HEART_PATH} fill="url(#gh-glow)" />
-      <ellipse cx="18" cy="15" rx="8" ry="5" fill="url(#gh-shine)" transform="rotate(-28 18 15)" />
-      <circle cx="44" cy="14" r="2" fill="#fff" opacity=".7" />
-    </svg>
   )
 }
 

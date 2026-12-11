@@ -2,7 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SolidHeart, Wordmark } from '../brand/Brand'
+import { GlossyHeart, SOLID_HEART_PATH, SolidHeart, Wordmark } from '../brand/Brand'
 import { Sky } from '../app/Sky'
 import { dayTime, greeting } from '../app/season'
 import { HomeCounter, useHomePhrase } from '../app/Boxes'
@@ -174,14 +174,16 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
         onContextMenu={(e) => e.preventDefault()}
       >
         {active && !reduce && (
-          <span className="touch-ripples" aria-hidden>
-            <i />
-            <i />
-            <i />
+          <span className="touch-waves" aria-hidden>
+            {[0, 0.55, 1.1].map((delay) => (
+              <svg key={delay} viewBox="0 0 60 60" style={{ animationDelay: `${delay}s` }}>
+                <path d={SOLID_HEART_PATH} />
+              </svg>
+            ))}
           </span>
         )}
         <motion.span key={beats} className="hero-heart-beat" animate={beats ? { scale: [1, 1.35, 0.95, 1.12, 1] } : {}} transition={{ duration: 0.7 }}>
-          <SolidHeart size={46} />
+          <GlossyHeart size={56} />
         </motion.span>
         <AnimatePresence>
           {beats > 0 && !reduce && (

@@ -802,3 +802,23 @@ button.pulse-row:active {
 /* Счётчик дней — посередине между строчкой под девизом и низом плитки. */
 .hero:has(.home-counter) { padding-bottom: 18px; }
 .hero .home-counter { display: flex; width: fit-content; margin: 18px auto 0; }
+
+/* «Касание»: объёмное сердце и волны-сердечки на всю плитку — их видно вокруг пальца. */
+.hero.touching { overflow: hidden; }
+.hero-heart-beat {
+  filter: drop-shadow(0 6px 14px rgba(201, 111, 156, 0.55)) drop-shadow(0 0 18px rgba(255, 180, 215, 0.45));
+}
+.touch-waves { position: absolute; inset: 0; pointer-events: none; }
+.touch-waves svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  translate: -50% -50%;
+  overflow: visible;
+  animation: touch-wave 1.65s ease-out infinite;
+}
+.touch-waves path { fill: none; stroke: var(--heart); stroke-width: 2; vector-effect: non-scaling-stroke; }
+@keyframes touch-wave { from { scale: 0.9; opacity: 0.9; } to { scale: 5.2; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .touch-waves { display: none; } }
