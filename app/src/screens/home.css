@@ -798,3 +798,7 @@ button.pulse-row:active {
 :root[data-theme='dark'] .tabbar.glass .tab-pill {
   box-shadow: inset 0 1px 0 rgba(255, 230, 242, 0.14);
 }
+
+/* Счётчик дней — посередине между строчкой под девизом и низом плитки. */
+.hero:has(.home-counter) { padding-bottom: 18px; }
+.hero .home-counter { display: flex; width: fit-content; margin: 18px auto 0; }

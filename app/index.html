@@ -10,6 +10,15 @@
     <meta name="theme-color" content="#FFF4F7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#21161F" media="(prefers-color-scheme: dark)" />
     <title>forever.</title>
+    <script>
+      // Тема ставится до первого кадра, чтобы заставка сразу была в нужных цветах, без вспышки светлой темы.
+      try {
+        var saved = JSON.parse(localStorage.getItem('forever.prefs') || '{}').theme
+        var dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = dark ? '#21161F' : '#FFF4F7'; m.removeAttribute('media') })
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

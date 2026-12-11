@@ -49,6 +49,16 @@ let db = hosted
 let refreshNeeded = false
 let queue = Promise.resolve()
 
+// Памятная дата «Вместе» по умолчанию (решение владельца от 2026-12-11): добавляется один раз,
+// дальше её можно изменить или убрать в «Памяти».
+if (!db.boxesSeeded) {
+  if (!(db.boxes ?? []).some((box) => box.kind === 'date' && box.featured)) {
+    db.boxes = [...(db.boxes ?? []), { id: randomUUID(), kind: 'date', title: 'Вместе', text: '', date: '2024-02-24', featured: true, author: config.members[0].id, createdAt: Date.now() }]
+  }
+  db.boxesSeeded = true
+  await save().catch(() => undefined)
+}
+
 async function save() {
   if (hosted) {
     try {
@@ -80,8 +90,9 @@ const publicMember = (m) => ({
   id: m.id,
   name: db.profiles?.[m.id]?.name ?? m.name,
   avatarMediaId: db.profiles?.[m.id]?.avatarMediaId ?? null,
-  // Род для подписей вроде «был/была 5 минут назад». Выбирается в настройках профиля.
-  gender: db.profiles?.[m.id]?.gender ?? (m.gender === 'm' || m.gender === 'f' ? m.gender : null),
+  // Род для подписей «был/была 5 минут назад»: по решению владельца он — владелец, она — второй профиль.
+  // В закрытой конфигурации можно указать gender явно.
+  gender: m.gender === 'm' || m.gender === 'f' ? m.gender : isOwner(m) ? 'm' : 'f',
 })
 const partnerOf = (m) => config.members.find((x) => x.id !== m.id)
 
@@ -314,10 +325,6 @@ route('POST', /^\/api\/profile$/, async (req, res, me) => {
     const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 32) : ''
     if (!name) return send(res, 400, { error: 'Имя не может быть пустым' })
     patch.name = name
-  }
-  if (body?.gender !== undefined) {
-    if (body.gender !== 'm' && body.gender !== 'f' && body.gender !== null) return send(res, 400, { error: 'Неизвестное значение' })
-    patch.gender = body.gender
   }
   if (!Object.keys(patch).length) return send(res, 400, { error: 'Нечего сохранять' })
   db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], ...patch } }

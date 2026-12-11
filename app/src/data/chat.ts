@@ -660,19 +660,6 @@ export async function renameMe(name: string) {
   }
 }
 
-// «Он» или «она» — для подписей вроде «был/была 5 минут назад» у второго участника.
-export async function setMyGender(gender: Gender) {
-  const previous = state.me
-  set({ me: { ...state.me, gender } })
-  if (state.mode === 'demo') return
-  try {
-    await api('/api/profile', { method: 'POST', body: JSON.stringify({ gender }) })
-  } catch (error) {
-    set({ me: previous })
-    throw error
-  }
-}
-
 export async function setProfilePhoto(photo: Blob | null) {
   const mediaId = photo ? (await api<{ mediaId: string }>('/api/media', {
     method: 'POST', body: photo, headers: { 'content-type': photo.type },
