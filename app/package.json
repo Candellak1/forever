@@ -1,0 +1,40 @@
+{
+  "name": "forever-app",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build && node scripts/prepare-worker.mjs && node scripts/prepare-emoji.mjs",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "dev:lan": "vite --host",
+    "shots": "node scripts/shots.mjs",
+    "setup": "node server/setup.mjs",
+    "server": "node server/index.mjs",
+    "start": "npm run build && npm run server",
+    "phone": "node scripts/phone.mjs"
+  },
+  "dependencies": {
+    "@fontsource/lora": "^5.3.0",
+    "lottie-web": "^5.13.0",
+    "motion": "^14.14.0",
+    "qrcode-terminal": "^0.12.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "web-push": "3.6.7",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.0",
+    "emoji-datasource-apple": "^16.0.0",
+    "emojibase-data": "^18.0.0",
+    "oxlint": "^1.94.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}

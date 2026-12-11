@@ -1,0 +1,1108 @@
+// Сервер Forever для двоих: личные ссылки, переписка, реакции, медиа и обновления через WebSocket.
+// Запуск: npm run setup (один раз), затем npm run build && npm run server.
+// Данные лежат в server/data (папка в .gitignore): ключи ссылок хранятся только в виде хеша.
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createZip } from './zip.mjs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { dirname, extname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { WebSocketServer } from 'ws'
+import { pipeline } from 'node:stream/promises'
+import { hostedStorage } from './hosted-storage.mjs'
+import { createCalls } from './calls.mjs'
+import { createPush, pushEndpoint, readSubscription, subscriptionId } from './push.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const DATA = process.env.FOREVER_DATA ?? join(here, 'data')
+const DIST = join(here, '..', 'dist')
+const PORT = Number(process.env.PORT ?? 8787)
+const MEDIA = join(DATA, 'media')
+const DB_FILE = join(DATA, 'db.json')
+const CONFIG_FILE = join(DATA, 'config.json')
+
+const MAX_TEXT = 4000
+// Настроения из src/data/moods.ts.
+const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad'])
+const MAX_MEDIA = 25 * 1024 * 1024
+const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
+
+const hosted = hostedStorage(process.env)
+const push = createPush()
+const lastPushTest = new Map()
+const pendingPush = new Map()
+const pushAckDelay = 1200
+const inlineConfig = process.env.FOREVER_MEMBERS_JSON
+if (hosted ? !inlineConfig : !existsSync(CONFIG_FILE)) {
+  throw new Error(hosted ? 'Настрой FOREVER_MEMBERS_JSON' : 'Нет server/data/config.json. Сначала выполни npm run setup')
+}
+const config = JSON.parse(hosted ? inlineConfig : readFileSync(CONFIG_FILE, 'utf8'))
+if (config.members?.length !== 2 || new Set(config.members.map(m => m.id)).size !== 2 ||
+  config.members.some(m => typeof m.name !== 'string' || typeof m.id !== 'string' || !/^[a-f0-9]{64}$/.test(m.keyHash))) {
+  throw new Error('Нужны два профиля с именами, идентификаторами и хешами ключей')
+}
+if (!hosted) mkdirSync(MEDIA, { recursive: true })
+
+let db = hosted
+  ? await hosted.load()
+  : existsSync(DB_FILE) ? JSON.parse(readFileSync(DB_FILE, 'utf8')) : { seq: 0, messages: [], media: {} }
+let refreshNeeded = false
+let queue = Promise.resolve()
+
+// Памятная дата «Вместе» по умолчанию (решение владельца от 2026-12-11): добавляется один раз,
+// дальше её можно изменить или убрать в «Памяти».
+if (!db.boxesSeeded) {
+  if (!(db.boxes ?? []).some((box) => box.kind === 'date' && box.featured)) {
+    db.boxes = [...(db.boxes ?? []), { id: randomUUID(), kind: 'date', title: 'Вместе', text: '', date: '2024-02-24', featured: true, author: config.members[0].id, createdAt: Date.now() }]
+  }
+  db.boxesSeeded = true
+  await save().catch(() => undefined)
+}
+
+async function save() {
+  if (hosted) {
+    try {
+      await hosted.save(db)
+    } catch (error) {
+      refreshNeeded = true
+      throw error
+    }
+    return
+  }
+  const tmp = DB_FILE + '.tmp'
+  writeFileSync(tmp, JSON.stringify(db))
+  renameSync(tmp, DB_FILE)
+}
+
+const sha = (s) => createHash('sha256').update(s).digest()
+// Ключ ссылки можно заменить из админ-панели: новый хеш хранится в базе и перекрывает исходный из конфигурации.
+const keyHashOf = (m) => db.keys?.[m.id] ?? m.keyHash
+function memberByKey(key) {
+  if (typeof key !== 'string' || key.length < 16) return null
+  const h = sha(key)
+  return config.members.find((m) => timingSafeEqual(Buffer.from(keyHashOf(m), 'hex'), h)) ?? null
+}
+// Владелец Forever (тот, кто дарит) видит админ-панель. По умолчанию — первый профиль из npm run setup.
+const OWNER = process.env.FOREVER_OWNER ?? config.members.find((m) => m.owner === true)?.id ?? config.members[0].id
+const isOwner = (m) => m.id === OWNER
+// Имя можно поменять в настройках: замена хранится в базе, исходное — в закрытой конфигурации.
+const publicMember = (m) => ({
+  id: m.id,
+  name: db.profiles?.[m.id]?.name ?? m.name,
+  avatarMediaId: db.profiles?.[m.id]?.avatarMediaId ?? null,
+  // Род для подписей «был/была 5 минут назад»: по решению владельца он — владелец, она — второй профиль.
+  // В закрытой конфигурации можно указать gender явно.
+  gender: m.gender === 'm' || m.gender === 'f' ? m.gender : isOwner(m) ? 'm' : 'f',
+})
+const partnerOf = (m) => config.members.find((x) => x.id !== m.id)
+
+function subscriptions() {
+  return db.push ?? []
+}
+
+function forgetExpired(entry) {
+  queue = queue.then(async () => {
+    const previous = subscriptions()
+    // A user could have replaced the subscription while the request was in flight.
+    if (refreshNeeded || !previous.includes(entry)) return
+    db.push = previous.filter(item => item !== entry)
+    try {
+      await save()
+    } catch {
+      db.push = previous
+    }
+  }).catch(() => undefined)
+}
+
+async function sendPush(entry, payload) {
+  const status = await push.send(entry.subscription, payload)
+  if (status === 404 || status === 410) forgetExpired(entry)
+  return status
+}
+
+const mediaPreview = {
+  photo: 'Фото',
+  video: 'Видео',
+  voice: 'Голосовое сообщение',
+  circle: 'Видеокружок',
+  file: 'Файл',
+  gesture: 'Знак внимания ♡',
+}
+
+// Пока Forever на паузе, второму участнику уведомления не уходят: приложение у него всё равно закрыто.
+const mutedByPause = (memberId) => Boolean(db.paused) && memberId !== OWNER
+
+function notifyPartner(message, owner) {
+  if (!push || mutedByPause(owner) || !subscriptions().some(entry => entry.owner === owner)) return
+  const viewedOn = new Set()
+  pendingPush.set(message.id, { owner, viewedOn })
+  setTimeout(() => {
+    pendingPush.delete(message.id)
+    if (db.messages.find(item => item.id === message.id)?.deleted) return
+    const text = message.text.trim().replace(/\s+/gu, ' ')
+    const characters = Array.from(text)
+    const preview = message.kind === 'text'
+      ? characters.slice(0, 160).join('') + (characters.length > 160 ? '…' : '')
+      : mediaPreview[message.kind] ?? 'Новое сообщение'
+    for (const entry of subscriptions()) {
+      if (entry.owner === owner && !viewedOn.has(entry.id)) void sendPush(entry, { preview })
+    }
+  }, pushAckDelay)
+}
+
+// Каждое изменение получает новый seq: клиент догружает всё, что новее его последнего seq.
+function touch(msg) {
+  msg.seq = ++db.seq
+  return msg
+}
+
+/** Представление сообщения для конкретного участника (учёт «удалить у меня»). */
+function view(msg, me) {
+  if (msg.hiddenFor?.includes(me.id)) return { id: msg.id, seq: msg.seq, hidden: true }
+  const { hiddenFor, ...rest } = msg
+  return rest
+}
+
+// ——— Уборка файлов и автокопии ———
+// Файл нужен, пока на него ссылается живое сообщение (не удалённое и видимое хотя бы одному),
+// воспоминание, профиль, письмо подарка или блок «Наше».
+function mediaUses() {
+  const uses = new Map()
+  const add = (id, where) => { if (id) uses.set(id, [...(uses.get(id) ?? []), where]) }
+  const everyone = config.members.map((m) => m.id)
+  for (const m of db.messages) {
+    if (!m.mediaId || m.deleted || everyone.every((id) => m.hiddenFor?.includes(id))) continue
+    add(m.mediaId, { type: 'message', id: m.id, kind: m.kind, author: m.author, at: m.createdAt, name: m.kind === 'file' ? m.text : undefined })
+  }
+  for (const memory of db.memories ?? []) for (const id of new Set([memory.mediaId, ...(memory.mediaIds ?? [])])) add(id, { type: 'memory', id: memory.id, author: memory.author, at: memory.createdAt })
+  for (const [member, profile] of Object.entries(db.profiles ?? {})) add(profile.avatarMediaId, { type: 'avatar', author: member })
+  add(db.gift?.photoMediaId, { type: 'gift' })
+  for (const box of db.boxes ?? []) add(box.mediaId, { type: 'box', id: box.id, author: box.author, at: box.createdAt })
+  return uses
+}
+
+async function dropMediaFile(id) {
+  const media = db.media[id]
+  if (!media) return
+  try {
+    if (hosted) await hosted.deleteMedia(media.file)
+    else if (existsSync(join(MEDIA, media.file))) unlinkSync(join(MEDIA, media.file))
+  } catch (error) {
+    console.error('Не удалось удалить файл', error?.message)
+    return
+  }
+  delete db.media[id]
+}
+
+// Файлы без ссылок старше суток удаляются: сутки — запас для отправки, которая ждёт сети.
+const ORPHAN_AFTER = 24 * 3600_000
+async function pruneMedia() {
+  const uses = mediaUses()
+  const now = Date.now()
+  const orphans = Object.entries(db.media).filter(([id, m]) => !uses.has(id) && now - (m.createdAt ?? 0) > ORPHAN_AFTER).map(([id]) => id)
+  for (const id of orphans) await dropMediaFile(id)
+  if (orphans.length) await save()
+  return orphans.length
+}
+
+// Раз в две недели сервер сам сохраняет снимок данных (без файлов) рядом с медиа и хранит четыре последних.
+const AUTO_BACKUP_EVERY = 14 * 24 * 3600_000
+async function autoBackup(force = false) {
+  if (!force && Date.now() - (db.autoBackupAt ?? 0) < AUTO_BACKUP_EVERY) return
+  const { keys: _keys, push: _push, autoBackups: _list, ...data } = db
+  const name = `backup-${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}.json`
+  const bytes = Buffer.from(JSON.stringify({ exportedAt: Date.now(), members: config.members.map(publicMember), ...data }))
+  if (hosted) await hosted.putMedia('backups/' + name, 'application/json', bytes)
+  else {
+    mkdirSync(join(DATA, 'backups'), { recursive: true })
+    writeFileSync(join(DATA, 'backups', name), bytes)
+  }
+  const list = [...(db.autoBackups ?? []), { name, at: Date.now(), size: bytes.length }]
+  for (const old of list.slice(0, -4)) {
+    try {
+      if (hosted) await hosted.deleteMedia('backups/' + old.name)
+      else if (existsSync(join(DATA, 'backups', old.name))) unlinkSync(join(DATA, 'backups', old.name))
+    } catch { /* старый снимок уберём в следующий раз */ }
+  }
+  db.autoBackups = list.slice(-4)
+  db.autoBackupAt = Date.now()
+  await save()
+}
+
+function housekeeping() {
+  queue = queue.then(async () => {
+    if (refreshNeeded) {
+      db = await hosted.load()
+      refreshNeeded = false
+    }
+    await pruneMedia()
+    await autoBackup()
+  }).catch((error) => console.error('Уборка не удалась', error?.message))
+}
+setTimeout(housekeeping, 60_000)
+setInterval(housekeeping, 6 * 3600_000)
+
+// ——— HTTP ———
+function send(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+async function readJson(req, limit = 64 * 1024) {
+  let size = 0
+  const chunks = []
+  for await (const c of req) {
+    size += c.length
+    if (size > limit) throw Object.assign(new Error('too large'), { status: 413 })
+    chunks.push(c)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    throw Object.assign(new Error('bad json'), { status: 400 })
+  }
+}
+
+const sockets = new Set()
+function broadcast(event, msg) {
+  for (const ws of sockets) {
+    if (ws.readyState !== 1) continue
+    ws.send(JSON.stringify(msg ? { type: event, message: view(msg, ws.member) } : event))
+  }
+}
+
+const routes = []
+const route = (method, pattern, handler) => routes.push({ method, pattern, handler })
+
+route('POST', /^\/api\/session$/, async (req, res, me) => {
+  send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)), moods: db.moods ?? {}, admin: isOwner(me), paused: Boolean(db.paused) })
+})
+
+// ——— Подарок: обращение и письмо хранятся только в базе, не в Git ———
+const GIFT_LIMITS = { title: 80, lead: 300, signature: 80, paragraph: 2000, paragraphs: 12 }
+route('GET', /^\/api\/gift$/, async (req, res) => send(res, 200, { gift: db.gift ?? null }))
+
+// ——— Общие блоки: даты со счётчиком, фразы, общее фото ———
+const BOX_KINDS = new Set(['date', 'phrase', 'photo'])
+route('POST', /^\/api\/boxes$/, async (req, res, me) => {
+  const body = await readJson(req, 8192)
+  if (!BOX_KINDS.has(body.kind)) return send(res, 400, { error: 'Неизвестный блок' })
+  const existing = typeof body.id === 'string' ? (db.boxes ?? []).find((b) => b.id === body.id) : undefined
+  if (body.id && !existing) return send(res, 404, { error: 'Блок не найден' })
+  let mediaId = existing?.mediaId
+  if (body.mediaId !== undefined) {
+    const media = typeof body.mediaId === 'string' && db.media[body.mediaId]
+    if (body.mediaId !== null && (!media || !media.type.startsWith('image/') || (media.owner !== me.id && body.mediaId !== existing?.mediaId))) {
+      return send(res, 400, { error: 'Фото не найдено' })
+    }
+    mediaId = body.mediaId ?? undefined
+  }
+  const box = {
+    id: existing?.id ?? randomUUID(),
+    kind: body.kind,
+    title: clean(body.title, 80),
+    text: clean(body.text, 600),
+    date: isoDate(body.date) ?? undefined,
+    mediaId,
+    featured: body.featured === true,
+    author: existing?.author ?? me.id,
+    createdAt: existing?.createdAt ?? Date.now(),
+    updatedAt: Date.now(),
+  }
+  if (box.kind === 'date' && !box.date) return send(res, 400, { error: 'Выбери дату' })
+  if (box.kind === 'phrase' && !box.text) return send(res, 400, { error: 'Напиши фразу' })
+  if (box.kind === 'photo' && !box.mediaId) return send(res, 400, { error: 'Добавь фото' })
+  let boxes = (db.boxes ?? []).filter((b) => b.id !== box.id)
+  // На главном показывается одна дата и одна фраза: новая отметка снимает прежнюю.
+  if (box.featured) boxes = boxes.map((b) => (b.kind === box.kind && b.featured ? { ...b, featured: false } : b))
+  db.boxes = [...boxes, box].slice(-60)
+  await save()
+  pushShared()
+  send(res, 200, { box })
+})
+route('DELETE', /^\/api\/boxes\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  if (!(db.boxes ?? []).some((b) => b.id === id)) return send(res, 404, { error: 'Не найдено' })
+  db.boxes = db.boxes.filter((b) => b.id !== id)
+  await save()
+  pushShared()
+  send(res, 200, { ok: true })
+})
+
+// ——— Админ-панель владельца ———
+const adminRoute = (method, pattern, handler) => route(method, pattern, async (req, res, me, ...rest) => {
+  if (!isOwner(me)) return send(res, 403, { error: 'Только для владельца' })
+  return handler(req, res, me, ...rest)
+})
+
+adminRoute('PUT', /^\/api\/admin\/gift$/, async (req, res, me) => {
+  const body = await readJson(req, 32 * 1024)
+  const letter = (Array.isArray(body.letter) ? body.letter : [])
+    .map((p) => clean(p, GIFT_LIMITS.paragraph)).filter(Boolean).slice(0, GIFT_LIMITS.paragraphs)
+  let photoMediaId
+  if (body.photoMediaId) {
+    const media = db.media[body.photoMediaId]
+    if (!media || media.owner !== me.id || !media.type.startsWith('image/')) return send(res, 400, { error: 'Фото не найдено' })
+    photoMediaId = body.photoMediaId
+  }
+  db.gift = {
+    title: clean(body.title, GIFT_LIMITS.title),
+    lead: clean(body.lead, GIFT_LIMITS.lead),
+    letter,
+    signature: clean(body.signature, GIFT_LIMITS.signature),
+    photoMediaId,
+    updatedAt: Date.now(),
+  }
+  await save()
+  send(res, 200, { gift: db.gift })
+})
+
+// Сброс: подарок снова показывает письмо по умолчанию из приложения.
+adminRoute('DELETE', /^\/api\/admin\/gift$/, async (req, res) => {
+  db.gift = null
+  await save()
+  send(res, 200, { gift: null })
+})
+
+adminRoute('GET', /^\/api\/admin\/status$/, async (req, res) => {
+  const media = Object.values(db.media ?? {})
+  send(res, 200, {
+    paused: Boolean(db.paused),
+    messages: db.messages.filter((m) => !m.deleted).length,
+    memories: (db.memories ?? []).length,
+    media: media.length,
+    mediaBytes: media.reduce((sum, m) => {
+      if (Number.isFinite(m.size)) return sum + m.size
+      try { return sum + (hosted ? 0 : statSync(join(MEDIA, m.file)).size) } catch { return sum }
+    }, 0),
+    lastBackupAt: db.lastBackupAt ?? null,
+    autoBackupAt: db.autoBackupAt ?? null,
+    autoBackups: (db.autoBackups ?? []).length,
+    storage: hosted ? 'supabase' : 'disk',
+  })
+})
+
+adminRoute('PUT', /^\/api\/admin\/pause$/, async (req, res) => {
+  const body = await readJson(req, 256)
+  db.paused = body.paused === true
+  await save()
+  broadcast({ type: 'paused', on: db.paused })
+  // Партнёр на паузе отключается: его приложение покажет спокойный экран и будет ждать.
+  if (db.paused) for (const ws of sockets) if (!isOwner(ws.member)) ws.close(4423, 'paused')
+  send(res, 200, { paused: db.paused })
+})
+
+// Новая личная ссылка: старая сразу перестаёт работать на всех устройствах.
+adminRoute('POST', /^\/api\/admin\/link$/, async (req, res, me) => {
+  const body = await readJson(req, 256)
+  const target = body.who === 'me' ? me : partnerOf(me)
+  const key = randomBytes(24).toString('base64url')
+  db.keys = { ...db.keys, [target.id]: createHash('sha256').update(key).digest('hex') }
+  await save()
+  for (const ws of sockets) if (ws.member.id === target.id) ws.close(4401, 'revoked')
+  send(res, 200, { key, who: target.id === me.id ? 'me' : 'partner' })
+})
+
+// Самые тяжёлые файлы: где используются и сколько весят. Размер старых файлов узнаём один раз.
+adminRoute('GET', /^\/api\/admin\/files$/, async (req, res) => {
+  const uses = mediaUses()
+  let learned = false
+  for (const [id, media] of Object.entries(db.media)) {
+    if (Number.isFinite(media.size)) continue
+    try {
+      if (hosted) {
+        const { size, stream } = await hosted.getMedia(media.file)
+        stream.destroy()
+        media.size = Number(size) || 0
+      } else media.size = statSync(join(MEDIA, media.file)).size
+      learned = true
+    } catch { media.size = 0 }
+  }
+  if (learned) await save()
+  const files = Object.entries(db.media)
+    .map(([id, m]) => ({ id, type: m.type, size: m.size ?? 0, owner: m.owner, createdAt: m.createdAt ?? null, uses: uses.get(id) ?? [] }))
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 60)
+  send(res, 200, { files })
+})
+
+// Удаление файла, чтобы освободить место. Сообщение остаётся в переписке с пометкой, что файл удалён.
+adminRoute('DELETE', /^\/api\/admin\/files\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  if (!db.media[id]) return send(res, 404, { error: 'Файл не найден' })
+  for (const m of db.messages) {
+    if (m.mediaId !== id) continue
+    Object.assign(m, { mediaId: undefined, mediaRemoved: true })
+    touch(m)
+    broadcast('update', m)
+  }
+  db.memories = (db.memories ?? []).flatMap((memory) => {
+    const ids = [...new Set([memory.mediaId, ...(memory.mediaIds ?? [])])].filter((x) => x && x !== id)
+    if (!ids.length && !memory.text) return []
+    return [{ ...memory, mediaId: ids[0], mediaIds: ids.length > 1 ? ids : undefined }]
+  })
+  db.boxes = (db.boxes ?? []).filter((box) => box.mediaId !== id)
+  for (const profile of Object.values(db.profiles ?? {})) if (profile.avatarMediaId === id) profile.avatarMediaId = null
+  if (db.gift?.photoMediaId === id) db.gift = { ...db.gift, photoMediaId: undefined }
+  await dropMediaFile(id)
+  await save()
+  pushShared()
+  for (const member of config.members) broadcast({ type: 'profile', member: publicMember(member) })
+  send(res, 200, { ok: true })
+})
+
+// Снимок данных сейчас, вне расписания.
+adminRoute('POST', /^\/api\/admin\/snapshot$/, async (req, res) => {
+  await autoBackup(true)
+  send(res, 200, { autoBackupAt: db.autoBackupAt })
+})
+
+// Резервная копия: одноразовый токен на 5 минут, затем обычная загрузка ZIP-архива браузером.
+const backupTokens = new Map()
+adminRoute('POST', /^\/api\/admin\/backup$/, async (req, res, me) => {
+  const token = randomBytes(24).toString('base64url')
+  backupTokens.set(token, { member: me.id, until: Date.now() + 5 * 60_000 })
+  send(res, 200, { url: `/backup/${token}` })
+})
+
+route('POST', /^\/api\/profile$/, async (req, res, me) => {
+  const body = await readJson(req, 1024)
+  const patch = {}
+  if (body?.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 32) : ''
+    if (!name) return send(res, 400, { error: 'Имя не может быть пустым' })
+    patch.name = name
+  }
+  if (!Object.keys(patch).length) return send(res, 400, { error: 'Нечего сохранять' })
+  db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], ...patch } }
+  await save()
+  broadcast({ type: 'profile', member: publicMember(me) })
+  send(res, 200, { member: publicMember(me) })
+})
+
+route('PUT', /^\/api\/profile\/photo$/, async (req, res, me) => {
+  const { mediaId } = await readJson(req, 1024)
+  const media = typeof mediaId === 'string' && db.media[mediaId]
+  if (mediaId !== null && (!media || media.owner !== me.id || !media.type.startsWith('image/'))) {
+    return send(res, 400, { error: 'Фото профиля не найдено' })
+  }
+  db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], avatarMediaId: mediaId } }
+  await save()
+  const member = publicMember(me)
+  broadcast({ type: 'profile', member })
+  send(res, 200, { member })
+})
+
+// ——— Общие «Память» и «Планы» ———
+// Небольшие списки: при любом изменении обоим уходит свежая копия.
+const shared = () => ({ memories: db.memories ?? [], plans: db.plans ?? [], boxes: db.boxes ?? [] })
+const pushShared = () => broadcast({ type: 'shared', ...shared() })
+const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
+const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+route('GET', /^\/api\/shared$/, async (req, res) => send(res, 200, shared()))
+
+route('POST', /^\/api\/memories$/, async (req, res, me) => {
+  const body = await readJson(req, 8192)
+  const opId = String(body.opId ?? '')
+  if (!/^[\w-]{8,64}$/.test(opId)) return send(res, 400, { error: 'Нужен идентификатор операции' })
+  const existing = (db.memories ?? []).find((m) => m.opId === opId && m.author === me.id)
+  if (existing) return send(res, 200, { memory: existing })
+  // Несколько фото в одном воспоминании: первое — обложка (mediaId), все вместе — mediaIds.
+  const requested = [...new Set([...(Array.isArray(body.mediaIds) ? body.mediaIds : []), ...(body.mediaId ? [body.mediaId] : [])])]
+  if (requested.length > 10) return send(res, 400, { error: 'Не больше 10 фото' })
+  for (const id of requested) {
+    const media = typeof id === 'string' && db.media[id]
+    const fromChat = db.messages.some((m) => m.mediaId === id && !m.hiddenFor?.includes(me.id))
+    if (!media || !media.type.startsWith('image/') || (media.owner !== me.id && !fromChat)) return send(res, 400, { error: 'Фото не найдено' })
+  }
+  const ordered = requested
+  const mediaId = ordered[0]
+  const text = clean(body.text, 1000)
+  if (!mediaId && !text) return send(res, 400, { error: 'Добавь фото или пару слов' })
+  const memory = { id: randomUUID(), opId, author: me.id, mediaId, mediaIds: ordered.length > 1 ? ordered : undefined, text, date: isoDate(body.date) ?? new Date().toISOString().slice(0, 10), messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined, createdAt: Date.now() }
+  db.memories = [...(db.memories ?? []), memory]
+  await save()
+  pushShared()
+  send(res, 200, { memory })
+})
+
+route('DELETE', /^\/api\/memories\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  if (!(db.memories ?? []).some((m) => m.id === id)) return send(res, 404, { error: 'Не найдено' })
+  db.memories = db.memories.filter((m) => m.id !== id)
+  await save()
+  pushShared()
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/plans$/, async (req, res, me) => {
+  const body = await readJson(req, 4096)
+  const title = clean(body.title, 80)
+  const date = isoDate(body.date)
+  if (!title || !date) return send(res, 400, { error: 'Нужны название и дата' })
+  const plan = { id: randomUUID(), author: me.id, title, date, note: clean(body.note, 400), createdAt: Date.now() }
+  db.plans = [...(db.plans ?? []), plan]
+  await save()
+  pushShared()
+  send(res, 200, { plan })
+})
+
+route('PATCH', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  const plan = (db.plans ?? []).find((p) => p.id === id)
+  if (!plan) return send(res, 404, { error: 'Не найдено' })
+  const body = await readJson(req, 4096)
+  const title = clean(body.title, 80)
+  const date = isoDate(body.date)
+  if (!title || !date) return send(res, 400, { error: 'Нужны название и дата' })
+  db.plans = db.plans.map((p) => (p.id === id ? { ...p, title, date, note: clean(body.note, 400), editedAt: Date.now() } : p))
+  await save()
+  pushShared()
+  send(res, 200, { ok: true })
+})
+
+route('DELETE', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  if (!(db.plans ?? []).some((p) => p.id === id)) return send(res, 404, { error: 'Не найдено' })
+  db.plans = db.plans.filter((p) => p.id !== id)
+  await save()
+  pushShared()
+  send(res, 200, { ok: true })
+})
+
+// Настроение участника: одно на профиль, видно обоим. null убирает его.
+route('POST', /^\/api\/mood$/, async (req, res, me) => {
+  const body = await readJson(req, 1024)
+  const id = body?.id ?? null
+  if (id !== null && !MOOD_IDS.has(id)) return send(res, 400, { error: 'Такого настроения нет' })
+  const mood = id ? { id, at: Date.now() } : null
+  const moods = { ...db.moods }
+  if (mood) moods[me.id] = mood
+  else delete moods[me.id]
+  db.moods = moods
+  await save()
+  broadcast({ type: 'mood', from: me.id, mood })
+  send(res, 200, { mood })
+})
+
+route('GET', /^\/api\/push$/, async (req, res, me) => {
+  const ids = subscriptions().filter(entry => entry.owner === me.id).map(entry => entry.id)
+  send(res, 200, { publicKey: push?.publicKey ?? null, ids })
+})
+
+route('PUT', /^\/api\/push$/, async (req, res, me) => {
+  if (!push) return send(res, 503, { error: 'Уведомления пока недоступны на этом стенде' })
+  const subscription = readSubscription(await readJson(req, 4096))
+  if (!subscription) return send(res, 400, { error: 'Браузер выдал неподдерживаемую подписку' })
+  const id = subscriptionId(subscription.endpoint)
+  const others = subscriptions().filter(entry => entry.id !== id)
+  if (others.filter(entry => entry.owner === me.id).length >= 8) {
+    return send(res, 409, { error: 'Достигнут лимит устройств для уведомлений' })
+  }
+  db.push = [...others, { id, owner: me.id, subscription }]
+  await save()
+  send(res, 200, { id })
+})
+
+route('DELETE', /^\/api\/push$/, async (req, res, me) => {
+  const endpoint = pushEndpoint((await readJson(req, 4096))?.endpoint)
+  if (!endpoint) return send(res, 400, { error: 'Подписка отсутствует' })
+  const id = subscriptionId(endpoint)
+  const previous = subscriptions()
+  db.push = previous.filter(entry => entry.id !== id || entry.owner !== me.id)
+  if (db.push.length !== previous.length) await save()
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/push\/test$/, async (req, res, me) => {
+  if (!push) return send(res, 503, { error: 'Уведомления пока недоступны на этом стенде' })
+  const endpoint = pushEndpoint((await readJson(req, 4096))?.endpoint)
+  const id = endpoint && subscriptionId(endpoint)
+  const entry = subscriptions().find(item => item.id === id && item.owner === me.id)
+  if (!entry) return send(res, 404, { error: 'Включи уведомления на этом устройстве' })
+  if (Date.now() - (lastPushTest.get(me.id) ?? 0) < 15000) {
+    return send(res, 429, { error: 'Подожди 15 секунд перед повторной проверкой' })
+  }
+  lastPushTest.set(me.id, Date.now())
+  // The provider can take several seconds. Keep the chat queue available.
+  void sendPush(entry, { test: true }).then(status => send(res, 200, { accepted: status >= 200 && status < 300, status }))
+})
+
+route('GET', /^\/api\/messages$/, async (req, res, me, url) => {
+  const after = Number(url.searchParams.get('after') ?? 0)
+  const items = db.messages.filter((m) => m.seq > after).map((m) => view(m, me))
+  send(res, 200, { seq: db.seq, messages: items })
+})
+
+route('POST', /^\/api\/messages$/, async (req, res, me) => {
+  const body = await readJson(req)
+  const opId = String(body.opId ?? '')
+  if (!/^[\w-]{8,64}$/.test(opId)) return send(res, 400, { error: 'Нужен идентификатор операции' })
+  // Повтор той же операции возвращает уже сохранённое сообщение — без дубля.
+  const existing = db.messages.find((m) => m.opId === opId && m.author === me.id)
+  if (existing) return send(res, 200, { message: view(existing, me) })
+
+  const kind = ['voice', 'file', 'photo', 'video', 'circle', 'gesture'].includes(body.kind) ? body.kind : 'text'
+  const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
+  if (kind === 'text' && !text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
+  let media
+  const mediaPrefix = { file: 'application/octet-stream', voice: 'audio/', photo: 'image/', video: 'video/', circle: 'video/' }[kind]
+  if (mediaPrefix) {
+    media = db.media[body.mediaId]
+    if (!media || media.owner !== me.id || !media.type.startsWith(mediaPrefix)) {
+      return send(res, 400, { error: 'Файл не найден или не подходит к сообщению' })
+    }
+  }
+  const replyTo = db.messages.some((m) => m.id === body.replyTo) ? body.replyTo : undefined
+  const msg = touch({
+    id: randomUUID(),
+    opId,
+    author: me.id,
+    kind,
+    text,
+    mediaId: media ? body.mediaId : undefined,
+    duration: Number.isFinite(body.duration) ? Math.min(Math.max(0, body.duration), 600) : undefined,
+    wave: kind === 'voice' && typeof body.wave === 'string' && /^[0-9a-v]{1,64}$/.test(body.wave) ? body.wave : undefined,
+    shape: typeof body.shape === 'string' ? body.shape.slice(0, 16) : undefined,
+    gesture: typeof body.gesture === 'string' ? body.gesture.slice(0, 32) : undefined,
+    topic: kind === 'gesture' && typeof body.topic === 'string' ? body.topic.trim().slice(0, 60) || undefined : undefined,
+    replyTo,
+    createdAt: Date.now(),
+    reactions: {},
+    readBy: [me.id],
+  })
+  db.messages.push(msg)
+  await save()
+  broadcast('message', msg)
+  send(res, 200, { message: view(msg, me) })
+  notifyPartner(msg, partnerOf(me).id)
+})
+
+function findMsg(id, res) {
+  const m = db.messages.find((x) => x.id === id)
+  if (!m) send(res, 404, { error: 'Сообщение не найдено' })
+  return m
+}
+
+route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m) return
+  if (m.author !== me.id || m.kind !== 'text' || m.deleted) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
+  const body = await readJson(req)
+  const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
+  if (!text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
+  m.text = text
+  m.editedAt = Date.now()
+  touch(m)
+  await save()
+  broadcast('update', m)
+  send(res, 200, { message: view(m, me) })
+})
+
+route('DELETE', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m) return
+  if (url.searchParams.get('scope') === 'all') {
+    if (m.author !== me.id) return send(res, 403, { error: 'Удалить у обоих можно только своё сообщение' })
+    const mediaId = m.mediaId
+    Object.assign(m, { deleted: true, text: '', mediaId: undefined, reactions: {}, pinned: false })
+    // Файл удалённого у обоих сообщения больше никому не нужен, если на него не ссылается «Память».
+    if (mediaId && !mediaUses().has(mediaId)) await dropMediaFile(mediaId)
+  } else {
+    m.hiddenFor = [...new Set([...(m.hiddenFor ?? []), me.id])]
+    const mediaId = m.mediaId
+    if (mediaId && !mediaUses().has(mediaId)) await dropMediaFile(mediaId)
+  }
+  touch(m)
+  await save()
+  broadcast('update', m)
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/messages\/([\w-]+)\/react$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m) return
+  if (m.deleted) return send(res, 409, { error: 'Сообщение удалено' })
+  const { emoji } = await readJson(req)
+  if (typeof emoji !== 'string' || !emoji || emoji.length > 16 || /^[\w$]+$/.test(emoji)) return send(res, 400, { error: 'Неверная реакция' })
+  // У каждого одна реакция на сообщение: та же снимается, другая заменяет прежнюю.
+  const had = m.reactions[emoji]?.includes(me.id)
+  for (const [e, who] of Object.entries(m.reactions)) {
+    m.reactions[e] = who.filter((x) => x !== me.id)
+    if (!m.reactions[e].length) delete m.reactions[e]
+  }
+  if (!had) m.reactions[emoji] = [...(m.reactions[emoji] ?? []), me.id]
+  touch(m)
+  await save()
+  broadcast('update', m)
+  send(res, 200, { message: view(m, me) })
+})
+
+// «Прослушано»: получатель включил голосовое. Отправитель видит сердечко вместо галочек.
+route('POST', /^\/api\/messages\/([\w-]+)\/heard$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m) return
+  if (m.kind !== 'voice' || m.author === me.id) return send(res, 400, { error: 'Отметить можно только чужое голосовое' })
+  if (!m.heardBy?.includes(me.id)) {
+    m.heardBy = [...(m.heardBy ?? []), me.id]
+    touch(m)
+    await save()
+    broadcast('update', m)
+  }
+  send(res, 200, { message: view(m, me) })
+})
+
+route('POST', /^\/api\/messages\/([\w-]+)\/pin$/, async (req, res, me, url, [id]) => {
+  const m = findMsg(id, res)
+  if (!m) return
+  if (m.deleted) return send(res, 409, { error: 'Сообщение удалено' })
+  const pin = !m.pinned
+  const changed = []
+  // Закреплённое сообщение одно: новое закрепление снимает предыдущее.
+  if (pin)
+    for (const other of db.messages)
+      if (other.pinned) {
+        other.pinned = false
+        touch(other)
+        changed.push(other)
+      }
+  m.pinned = pin
+  touch(m)
+  await save()
+  for (const other of changed) broadcast('update', other)
+  broadcast('update', m)
+  send(res, 200, { message: view(m, me) })
+})
+
+route('POST', /^\/api\/read$/, async (req, res, me) => {
+  const { upTo } = await readJson(req)
+  const changed = []
+  for (const m of db.messages)
+    if (m.seq <= upTo && m.author !== me.id && !m.readBy.includes(me.id)) {
+      m.readBy.push(me.id)
+      touch(m)
+      changed.push(m)
+    }
+  if (changed.length) await save()
+  for (const m of changed) broadcast('update', m)
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/media$/, async (req, res, me) => {
+  const type = String(req.headers['content-type'] ?? '').split(';')[0].trim()
+  if (!Object.hasOwn(MEDIA_TYPES, type)) return send(res, 415, { error: 'Этот формат не поддерживается' })
+  const ext = MEDIA_TYPES[type]
+  if (Number(req.headers['content-length']) > MAX_MEDIA) return send(res, 413, { error: 'Файл слишком большой' })
+  const operation = req.headers['x-forever-operation']
+  if (operation !== undefined && (typeof operation !== 'string' || !/^[\w-]{8,64}$/.test(operation))) {
+    return send(res, 400, { error: 'Неверный идентификатор загрузки' })
+  }
+  let size = 0
+  const chunks = []
+  for await (const c of req) {
+    size += c.length
+    if (size > MAX_MEDIA) return send(res, 413, { error: 'Файл слишком большой' })
+    chunks.push(c)
+  }
+  const bytes = Buffer.concat(chunks)
+  if (!bytes.length) return send(res, 400, { error: 'Пустой файл' })
+  if (type.startsWith('image/') && !isImage(type, bytes)) return send(res, 415, { error: 'Не удалось прочитать фото' })
+  const digest = operation && sha(bytes).toString('hex')
+  if (operation) {
+    const existing = Object.entries(db.media).find(([, media]) => media.owner === me.id && media.operation === operation)
+    if (existing) {
+      const [mediaId, media] = existing
+      return media.type === type && media.digest === digest
+        ? send(res, 200, { mediaId })
+        : send(res, 409, { error: 'Файл этой попытки уже сохранён' })
+    }
+  }
+  const id = operation ? sha(JSON.stringify([me.id, operation, type, digest])).toString('hex') : randomUUID()
+  const file = id + ext
+  if (hosted) await hosted.putMedia(file, type, bytes)
+  else writeFileSync(join(MEDIA, file), bytes)
+  db.media[id] = { type, owner: me.id, file, operation, digest, size: bytes.length, createdAt: Date.now() }
+  await save()
+  send(res, 200, { mediaId: id })
+})
+
+function isImage(type, bytes) {
+  if (type === 'image/jpeg') return bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+  if (type === 'image/png') return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  return bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+}
+
+route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
+  const m = db.media[id]
+  const inChat = db.messages.some((msg) => msg.mediaId === id && !msg.deleted && !msg.hiddenFor?.includes(me.id))
+  const inMemory = (db.memories ?? []).some((memory) => memory.mediaId === id || memory.mediaIds?.includes(id))
+  const inProfile = Object.values(db.profiles ?? {}).some(profile => profile.avatarMediaId === id)
+    || db.gift?.photoMediaId === id || (db.boxes ?? []).some((box) => box.mediaId === id)
+  if (!m || !(inChat || inMemory || inProfile)) {
+    return send(res, 404, { error: 'Файл не найден' })
+  }
+  const path = join(MEDIA, m.file)
+  const media = hosted ? await hosted.getMedia(m.file) : { size: statSync(path).size, stream: createReadStream(path) }
+  res.writeHead(200, {
+    'content-type': m.type, ...(media.size == null ? {} : { 'content-length': media.size }),
+    'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+  })
+  // Release the request queue once the private download has started.
+  void pipeline(media.stream, res).catch(() => res.destroy())
+})
+
+// ——— Статика (собранный клиент) ———
+const STATIC_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' }
+function serveStatic(req, res, pathname) {
+  const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '')
+  let file = join(DIST, safe)
+  if (!file.startsWith(DIST) || !existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html')
+  if (!existsSync(file)) return send(res, 503, { error: 'Клиент не собран: npm run build' })
+  const immutable = file.includes(`${join(DIST, 'assets')}`) || file.includes(`${join(DIST, 'emoji')}`)
+  res.writeHead(200, {
+    'content-type': STATIC_TYPES[extname(file)] ?? 'application/octet-stream',
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-robots-tag': 'noindex, nofollow',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+  })
+  createReadStream(file).pipe(res)
+}
+
+async function sendBackup(req, res, token) {
+  const entry = backupTokens.get(token)
+  backupTokens.delete(token)
+  if (!entry || entry.until < Date.now()) return send(res, 404, { error: 'Ссылка на копию устарела. Создай новую в админ-панели.' })
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
+  res.writeHead(200, {
+    'content-type': 'application/zip',
+    'content-disposition': `attachment; filename="forever-backup-${stamp}.zip"`,
+    'cache-control': 'private, no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  const zip = createZip(res)
+  try {
+    // Ключи ссылок и адреса push-подписок в копию не попадают.
+    const { keys: _keys, push: _push, ...data } = db
+    await zip.add('forever.json', Buffer.from(JSON.stringify({ exportedAt: Date.now(), members: config.members.map(publicMember), ...data }, null, 1)))
+    for (const [id, media] of Object.entries(db.media ?? {})) {
+      // Пропавший файл не ломает всю копию: его просто нет в архиве.
+      if (!hosted && !existsSync(join(MEDIA, media.file))) continue
+      const source = hosted ? await hosted.getMedia(media.file).catch(() => null) : { stream: createReadStream(join(MEDIA, media.file)) }
+      if (source) await zip.add(`media/${id}${extname(media.file)}`, source.stream)
+    }
+    await zip.finish()
+    db.lastBackupAt = Date.now()
+    queue = queue.then(() => save()).catch(() => undefined)
+  } catch (error) {
+    console.error('Резервная копия не собралась', error?.message)
+    res.destroy()
+  }
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://local')
+  if (url.pathname === '/health' && req.method === 'GET') return send(res, 200, { ok: true })
+  if (url.pathname.startsWith('/backup/') && req.method === 'GET') return sendBackup(req, res, url.pathname.slice(8))
+  if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname)
+  const me = memberByKey(req.headers['x-forever-key'])
+  if (!me) return send(res, 401, { error: 'Откройте свою личную ссылку ещё раз' })
+  if (db.paused && !isOwner(me) && url.pathname !== '/api/session') return send(res, 423, { error: 'Forever отдыхает', paused: true })
+  for (const r of routes) {
+    const m = req.method === r.method && url.pathname.match(r.pattern)
+    if (!m) continue
+    const handle = async () => {
+      let previous
+      try {
+        if (refreshNeeded) {
+          db = await hosted.load()
+          refreshNeeded = false
+          for (const ws of sockets) ws.close(1012, 'refresh')
+        }
+        if (req.method !== 'GET') previous = structuredClone(db)
+        await r.handler(req, res, me, url, m.slice(1))
+      } catch (error) {
+        if (previous) db = previous
+        console.error(req.method, r.pattern.source, error.status ?? (hosted ? 503 : 500))
+        if (res.headersSent) return res.destroy()
+        send(res, error.status ?? (hosted ? 503 : 500), { error: 'Не получилось. Попробуйте ещё раз.' })
+      }
+    }
+    if (!hosted && req.method === 'GET') return handle()
+    const result = queue.then(handle)
+    queue = result.catch(() => {})
+    return result
+  }
+  send(res, 404, { error: 'Не найдено' })
+})
+
+function recordCall(call, attempts = 3) {
+  queue = queue.then(async () => {
+    if (refreshNeeded) {
+      db = await hosted.load()
+      refreshNeeded = false
+    }
+    const opId = 'call-' + call.id
+    if (db.messages.some(message => message.kind === 'call' && message.author === call.caller && message.opId === opId)) return
+    const duration = call.startedAt === undefined ? undefined : Math.max(0, Math.floor((call.endedAt - call.startedAt) / 1000))
+    const outcome = duration !== undefined ? 'answered' : call.reason === 'declined' ? 'declined'
+      : call.reason === 'ended' ? 'cancelled' : 'missed'
+    const text = call.kind === 'video' ? 'Видеозвонок' : 'Аудиозвонок'
+    const message = {
+      id: randomUUID(), opId, seq: db.seq + 1, kind: 'call', author: call.caller, text,
+      callKind: call.kind, outcome, duration, createdAt: call.endedAt, reactions: {}, readBy: [call.caller],
+    }
+    const previous = db
+    db = { ...db, seq: message.seq, messages: [...db.messages, message] }
+    try {
+      await save()
+    } catch (error) {
+      db = previous
+      throw error
+    }
+    broadcast('message', message)
+  }).catch(() => {
+    if (attempts > 1) setTimeout(() => recordCall(call, attempts - 1), 1500)
+    else console.error('Не удалось сохранить вызов')
+  })
+}
+
+// ——— WebSocket: обновления чата и кратковременные статусы ———
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 })
+const calls = createCalls(sockets, (callerId, call, visibleDevices) => {
+  if (!push) return
+  for (const entry of subscriptions()) {
+    if (entry.owner !== callerId && !visibleDevices.has(entry.id) && !mutedByPause(entry.owner)) void sendPush(entry, { call })
+  }
+}, recordCall)
+const onlineMembers = new Map()
+const lastPresenceSignal = new Map()
+const recentLastSeen = new Map()
+const PRESENCE_LEASE_MS = 30_000
+const PRESENCE_GRACE_MS = 4000
+const TYPING_IDLE_MS = 2500
+
+function presenceEvent(memberId) {
+  const on = onlineMembers.has(memberId)
+  const lastSeenAt = Math.max(recentLastSeen.get(memberId) ?? 0, db.lastSeen?.[memberId] ?? 0)
+  return { type: 'presence', from: memberId, on, lastSeenAt: on ? null : lastSeenAt || null }
+}
+
+function sendPartnerStatus(memberId, status) {
+  const event = JSON.stringify({ from: memberId, ...status })
+  for (const socket of sockets) {
+    if (socket.member.id !== memberId && socket.readyState === 1) socket.send(event)
+  }
+}
+
+function hasActiveSocket(memberId, timer) {
+  return [...sockets].some(socket => socket.member.id === memberId && socket[timer])
+}
+
+function saveLastSeen(memberId, at, attempts = 3) {
+  queue = queue.then(async () => {
+    if (refreshNeeded) {
+      db = await hosted.load()
+      refreshNeeded = false
+    }
+    if ((db.lastSeen?.[memberId] ?? 0) >= at) return
+    const previous = db.lastSeen
+    db.lastSeen = { ...previous, [memberId]: at }
+    try {
+      await save()
+    } catch (error) {
+      db.lastSeen = previous
+      throw error
+    }
+  }).catch(() => {
+    if (attempts > 1) setTimeout(() => saveLastSeen(memberId, at, attempts - 1), 2000)
+    else console.error('Не удалось сохранить время последнего визита')
+  })
+}
+
+function setPresence(socket, visible, at = Date.now()) {
+  const { id } = socket.member
+  const wasActive = Boolean(socket.presenceTimer)
+  if (visible || wasActive) lastPresenceSignal.set(id, Math.max(at, lastPresenceSignal.get(id) ?? 0))
+  clearTimeout(socket.presenceTimer)
+  socket.presenceTimer = visible
+    ? setTimeout(() => setPresence(socket, false, at), PRESENCE_LEASE_MS)
+    : undefined
+  if (visible) {
+    const wasOnline = onlineMembers.has(id)
+    clearTimeout(onlineMembers.get(id))
+    onlineMembers.set(id, null)
+    if (!wasOnline) sendPartnerStatus(id, presenceEvent(id))
+  } else if (wasActive && !hasActiveSocket(id, 'presenceTimer')) {
+    onlineMembers.set(id, setTimeout(() => {
+      onlineMembers.delete(id)
+      const lastSeenAt = lastPresenceSignal.get(id)
+      lastPresenceSignal.delete(id)
+      recentLastSeen.set(id, lastSeenAt)
+      sendPartnerStatus(id, presenceEvent(id))
+      saveLastSeen(id, lastSeenAt)
+    }, PRESENCE_GRACE_MS))
+  }
+}
+
+function setTyping(socket, typing) {
+  const { id } = socket.member
+  const wasTyping = hasActiveSocket(id, 'typingTimer')
+  clearTimeout(socket.typingTimer)
+  socket.typingTimer = typing ? setTimeout(() => setTyping(socket, false), TYPING_IDLE_MS) : undefined
+  const isTyping = hasActiveSocket(id, 'typingTimer')
+  if (isTyping !== wasTyping) sendPartnerStatus(id, { type: 'typing', on: isTyping })
+}
+
+// «Касание»: пока один держит сердце, у второго на экране оно бьётся. Ничего не сохраняется.
+// Клиент повторяет сигнал раз в секунду, без повтора касание гаснет само у получателя.
+function relayTouch(socket, on) {
+  const now = Date.now()
+  if (on && now - (socket.lastTouch ?? 0) < 300) return
+  socket.lastTouch = on ? now : 0
+  sendPartnerStatus(socket.member.id, { type: 'touch', on })
+}
+
+wss.on('connection', (ws, req) => {
+  const key = new URL(req.url ?? '', 'http://local').searchParams.get('key')
+  const me = memberByKey(key)
+  if (!me) return ws.close(4401, 'unauthorized')
+  if (db.paused && !isOwner(me)) return ws.close(4423, 'paused')
+  ws.member = me
+  sockets.add(ws)
+  const partner = partnerOf(me)
+  ws.send(JSON.stringify(presenceEvent(partner.id)))
+  if (hasActiveSocket(partner.id, 'typingTimer')) ws.send(JSON.stringify({ type: 'typing', from: partner.id, on: true }))
+  ws.on('message', (raw) => {
+    try {
+      const data = JSON.parse(String(raw))
+      if (data.type === 'call') return calls.receive(ws, data)
+      if (data.type === 'push-seen') {
+        const pending = pendingPush.get(data.messageId)
+        if (pending?.owner === me.id && subscriptions().some(entry => entry.owner === me.id && entry.id === data.subscriptionId)) {
+          pending.viewedOn.add(data.subscriptionId)
+        }
+      }
+      if (data.type === 'presence') {
+        setPresence(ws, data.on === true)
+        if (data.on === true) calls.show(ws)
+        else {
+          setTyping(ws, false)
+          calls.hide(ws)
+        }
+      }
+      if (data.type === 'typing') setTyping(ws, data.on === true)
+      if (data.type === 'touch') relayTouch(ws, data.on === true)
+      if (data.type === 'recording')
+        for (const other of sockets) if (other.member.id !== me.id && other.readyState === 1) other.send(JSON.stringify({ type: 'recording', from: me.id, on: !!data.on,
+          kind: data.kind === 'circle' ? 'circle' : 'voice',
+          phase: data.phase === 'uploading' ? 'uploading' : 'recording',
+        }))
+    } catch {
+      /* игнорируем мусор */
+    }
+  })
+  ws.on('close', () => {
+    setPresence(ws, false)
+    setTyping(ws, false)
+    sockets.delete(ws)
+    calls.remove(ws)
+  })
+})
+
+server.listen({ port: PORT, host: process.env.FOREVER_HOST }, () => console.log(`forever. сервер: http://localhost:${PORT}`))

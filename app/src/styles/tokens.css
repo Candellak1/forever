@@ -1,0 +1,78 @@
+/* Токены тем forever. Значения — из DESIGN.md (замеры макетов и рабочие контрастные пары). */
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --canvas: #fff4f7;
+  --coat: #fdedf4;
+  --surface: #f4e0e8;
+  --panel: #f3d5e3;
+  --tile: #fff8fb;
+  --tint: #ecaec6;
+  --love: #eac0d5;
+  --accent: #c36b8b;
+  --ink: #482b3c;
+  --muted: #70475c;
+  --word: #9a4a72;
+  --button: #834463;
+  --button-ink: #ffffff;
+  --bubble-in: #fff8fb;
+  --bubble-in-ink: #482b3c;
+  --bubble-out: #f3d0e0;
+  --bubble-out-ink: #482b3c;
+  --focus: #783653;
+  --error: #8f2846;
+  --ok: #32624e;
+  --loop: #bb6893;
+  --heart: #df91b3;
+  --heart-solid: #c96f9c;
+  --avatar-a: #e7b5cf;
+  --avatar-b: #ecc0d5;
+  --hairline: rgba(72, 43, 60, 0.1);
+  --shadow: 0 1px 2px rgba(150, 70, 110, 0.06), 0 8px 24px rgba(150, 70, 110, 0.08);
+  --glass: rgba(255, 246, 250, 0.62);
+  --glass-edge: rgba(255, 255, 255, 0.75);
+  --chat-bg: #f9e8ef;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #21161f;
+  --coat: #2a1c27;
+  --surface: #392732;
+  --panel: #3a2734;
+  --tile: #392732;
+  --tint: #78415f;
+  --love: #5c3550;
+  --accent: #ea8cb6;
+  --ink: #fde7f0;
+  --muted: #d6b2c7;
+  --word: #f5c4de;
+  --button: #ea8cb6;
+  --button-ink: #21161f;
+  --bubble-in: #392732;
+  --bubble-in-ink: #fde7f0;
+  --bubble-out: #78415f;
+  --bubble-out-ink: #fde7f0;
+  --focus: #ffbadd;
+  --error: #ffb5c3;
+  --ok: #a7dabd;
+  --loop: #e8a1c5;
+  --heart: #d688b1;
+  --heart-solid: #d688b1;
+  --avatar-a: #6a3c58;
+  --avatar-b: #744463;
+  --hairline: rgba(253, 231, 240, 0.1);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.25);
+  --glass: rgba(48, 31, 44, 0.6);
+  --glass-edge: rgba(255, 220, 238, 0.14);
+  --chat-bg: linear-gradient(160deg, #24162e, #51334f);
+}
+
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Inter, system-ui, sans-serif;
+  --font-brand: Georgia, Lora, 'Times New Roman', serif;
+  --spring: cubic-bezier(0.22, 0.62, 0.3, 1);
+  --r-bubble: 18px;
+  --r-card: 22px;
+  --r-button: 16px;
+}

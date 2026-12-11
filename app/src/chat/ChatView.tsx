@@ -1,0 +1,1063 @@
+import { Calls, Phone } from './Calls'
+import { useBack } from '../app/back'
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  deleteMessage,
+  dialPartner,
+  editMessage,
+  markRead,
+  observeOpenChat,
+  retrySend,
+  sendMessage,
+  signalTyping,
+  toggleReaction,
+  togglePin,
+  useChat,
+  type ChatMsg,
+  type Member,
+} from '../data/chat'
+import { nameInCase } from '../data/nameCases'
+import { Icon } from '../ui/Icons'
+import { ProfileAvatar } from '../ui/ProfileAvatar'
+import { TypingHearts } from '../screens/Chat'
+import { CircleBubble, CircleComposer } from './Circle'
+import { VoiceBubble, VoiceButton } from './Voice'
+import { PhotoBubble, VideoBubble } from './Attachment'
+import { MessageReactions, ReactionPicker, QUICK_REACTIONS } from './Reactions'
+import '../screens/chat.css'
+import './live.css'
+import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
+import { ChatProfile } from './Profile'
+import { Emoji, EmojiText, isJumbo } from './appleEmoji'
+import { GestureCard, LoveSheet } from '../love/Love'
+import type { QuickCircle } from './Circle'
+import { EffectLayer, effectFor, type EffectKind } from './Effects'
+import { ChatWallpaper } from '../app/Wallpaper'
+import { usePrefs } from '../app/prefs'
+import { callDuration, dayLabel, lastSeenLabel, time } from './time'
+import './picker.css'
+
+const removedLabel: Partial<Record<ChatMsg['kind'], string>> = { photo: 'Фото удалено', video: 'Видео удалено', voice: 'Голосовое удалено', circle: 'Видеокружок удалён', file: 'Файл удалён' }
+
+function messageLabel(message: ChatMsg) {
+  if (message.deleted) return 'Сообщение удалено'
+  if (message.kind === 'voice') return 'Голосовое сообщение'
+  if (message.kind === 'photo') return 'Фото'
+  if (message.kind === 'video') return 'Видео'
+  if (message.kind === 'circle') return 'Видеокружок'
+  return message.text || 'Сообщение'
+}
+
+function LastSeen({ at, gender }: { at: number; gender?: 'm' | 'f' | null }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    let timer: number
+    const update = () => {
+      const current = Date.now()
+      setNow(current)
+      const elapsed = Math.max(0, current - at)
+      const untilMinute = 60_000 - (elapsed < 6 * 3600_000 ? elapsed : current) % 60_000
+      timer = window.setTimeout(update, untilMinute)
+    }
+    update()
+    return () => window.clearTimeout(timer)
+  }, [at])
+  return <span>{lastSeenLabel(at, now, gender)}</span>
+}
+
+function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
+  if (m.status === 'queued')
+    return (
+      <span className="st" aria-label="Ожидает сети">
+        <Icon name="clock" size={13} />
+      </span>
+    )
+  if (m.status === 'sending')
+    return (
+      <span className="st sending" aria-label="Отправляется">
+        <Icon name="clock" size={13} />
+      </span>
+    )
+  if (m.status === 'error') return null
+  // Голосовое: сердечко — когда собеседник его прослушал, до этого галочки.
+  if (m.kind === 'voice') {
+    if (m.heardBy?.includes(partnerId))
+      return (
+        <span className="st read heard" aria-label="Прослушано">
+          <svg viewBox="0 0 60 60" width="14" height="14" aria-hidden>
+            <path d="M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z" fill="currentColor" />
+          </svg>
+        </span>
+      )
+    return (
+      <span className="st" aria-label={m.readBy.includes(partnerId) ? 'Прочитано, ещё не прослушано' : 'Отправлено'}>
+        <Icon name={m.readBy.includes(partnerId) ? 'checks' : 'check'} size={14} />
+      </span>
+    )
+  }
+  if (m.readBy.includes(partnerId))
+    return (
+      <span className="st read" aria-label="Прочитано">
+        <svg viewBox="0 0 60 60" width="13" height="13" aria-hidden>
+          <path d="M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z" fill="currentColor" />
+        </svg>
+      </span>
+    )
+  return (
+    <span className="st" aria-label="Отправлено">
+      <Icon name="check" size={14} />
+    </span>
+  )
+}
+
+type Sheet = { kind: 'delete' | 'details'; msg: ChatMsg } | null
+
+function replyCaption(partner: Member) {
+  const name = nameInCase(partner, 'dative')
+  return name ? `Ответ ${name}` : `Ответ · ${partner.name}`
+}
+
+export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => Promise<void>; onWallpaper?: () => void }) {
+  useEffect(observeOpenChat, [])
+  useEffect(() => () => signalTyping(false), [])
+  const chat = useChat()
+  const { me, partner } = chat
+  const visible = useMemo(() => chat.messages.filter((m) => !m.hidden), [chat.messages])
+  const pinned = visible.find((m) => m.pinned && !m.deleted)
+
+  const [draft, setDraft] = useState('')
+  const [replyTo, setReplyTo] = useState<ChatMsg | null>(null)
+  const [editing, setEditing] = useState<ChatMsg | null>(null)
+  const [menuFor, setMenuFor] = useState<ChatMsg | null>(null)
+  const [selecting, setSelecting] = useState<Set<string> | null>(null)
+  const [sheet, setSheet] = useState<Sheet>(null)
+  const [toast, setToast] = useState('')
+  const [items, setItems] = useState<Item[]>([])
+  const [busy, setBusy] = useState(false)
+  const [panel, setPanel] = useState<'emoji' | 'media' | null>(null)
+  const [circle, setCircle] = useState<false | 'studio' | 'quick'>(false)
+  const quickCircle = useRef<QuickCircle | null>(null)
+  const circleHold = useRef<{ x: number; y: number; timer: number; on: boolean; locked: boolean } | null>(null)
+  const [profile, setProfile] = useState(false)
+  const [loveOpen, setLoveOpen] = useState(false)
+  // Поиск по переписке: совпадения сверху вниз, «вверх» ведёт к более ранним.
+  const [search, setSearch] = useState<string | null>(null)
+  const [hitIndex, setHitIndex] = useState(0)
+  const query = search?.trim().toLowerCase() ?? ''
+  const hits = useMemo(
+    () => (query.length >= 2 ? visible.filter((m) => !m.deleted && m.text && (m.kind === 'text' || (m.kind === 'gesture' && m.gesture !== 'openwhen')) && m.text.toLowerCase().includes(query)).map((m) => m.id) : []),
+    [visible, query],
+  )
+  const hitId = hits.length ? hits[hits.length - 1 - Math.min(hitIndex, hits.length - 1)] : undefined
+  useEffect(() => {
+    if (hitId) document.getElementById(`m-${hitId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [hitId])
+  const prefs = usePrefs()
+  // Свежие сообщения (появившиеся после открытия чата) появляются с анимацией и могут запустить эффект.
+  const [openedAt] = useState(() => Date.now() - 1500)
+  const [effect, setEffect] = useState<{ kind: EffectKind; id: number } | null>(null)
+  const played = useRef(new Set<string>())
+  useEffect(() => {
+    if (!prefs.effects) return
+    for (const m of visible) {
+      const key = m.opId ?? m.id
+      if (m.createdAt < openedAt || m.kind !== 'text' || m.deleted || played.current.has(key)) continue
+      played.current.add(key)
+      const kind = effectFor(m.text)
+      if (kind) setEffect({ kind, id: Date.now() })
+    }
+  }, [visible, openedAt, prefs.effects])
+
+  // Кнопка «Назад» закрывает верхний уровень чата: меню, шторки, панели, поиск, выбор, профиль.
+  useBack(Boolean(menuFor), () => setMenuFor(null))
+  useBack(Boolean(sheet), () => setSheet(null))
+  useBack(Boolean(panel), () => setPanel(null))
+  useBack(search !== null, () => setSearch(null))
+  useBack(Boolean(selecting), () => setSelecting(null))
+  useBack(profile, () => setProfile(false))
+  useBack(loveOpen, () => setLoveOpen(false))
+
+  const updateDraft = (value: string) => {
+    if (value === draft) return
+    setDraft(value)
+    signalTyping(Boolean(value))
+  }
+
+  const historyRef = useRef<HTMLElement>(null)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLElement>(null)
+  // Высота нижней панели: переписка прокручивается под ней, последнее сообщение не прячется.
+  useEffect(() => {
+    const footer = footerRef.current
+    const shell = shellRef.current
+    if (!footer || !shell) return
+    const update = () => {
+      const el = historyRef.current
+      const atBottom = el ? el.scrollHeight - el.scrollTop - el.clientHeight < 40 : false
+      shell.style.setProperty('--composer-h', `${footer.offsetHeight}px`)
+      if (el && atBottom) el.scrollTop = el.scrollHeight
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(footer)
+    return () => observer.disconnect()
+  }, [])
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const nearBottom = useRef(true)
+  const [showDown, setShowDown] = useState(false)
+
+  // Держим прокрутку внизу, если человек и так читал последние сообщения.
+  useLayoutEffect(() => {
+    const el = historyRef.current
+    if (el && nearBottom.current) el.scrollTop = el.scrollHeight
+  }, [visible.length, chat.partnerTyping])
+  useEffect(() => {
+    markRead()
+  }, [visible.length])
+
+  const onScroll = () => {
+    const el = historyRef.current
+    if (!el) return
+    nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    setShowDown(!nearBottom.current)
+  }
+  const toBottom = () => historyRef.current?.scrollTo({ top: historyRef.current.scrollHeight, behavior: 'smooth' })
+
+  const flash = (t: string) => {
+    setToast(t)
+    window.setTimeout(() => setToast(''), 1800)
+  }
+
+  const submit = () => {
+    const text = draft.trim()
+    if (busy) return
+    if (!editing && items.length) {
+      nearBottom.current = true
+      for (const item of items) sendMessage({ kind: item.kind, blob: item.blob, text: item.name, duration: item.duration, replyTo: replyTo?.id })
+      setItems([])
+      setReplyTo(null)
+      setPanel(null)
+    }
+    if (!text) return
+    if (editing) {
+      void editMessage(editing.id, text)
+      setEditing(null)
+    } else {
+      nearBottom.current = true
+      sendMessage({ kind: 'text', text, replyTo: replyTo?.id })
+      setReplyTo(null)
+    }
+    setDraft('')
+    signalTyping(false)
+    inputRef.current?.focus()
+  }
+
+  const react = (m: ChatMsg, emoji: string) => {
+    void toggleReaction(m.id, emoji).catch(() => flash('Не удалось изменить реакцию'))
+  }
+
+  const byId = (id?: string) => (id ? chat.messages.find((m) => m.id === id) : undefined)
+  const scrollToMsg = (id: string) => document.getElementById(`m-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
+  const menuActions = (m: ChatMsg) => {
+    const mine = m.author === me.id
+    const list: { icon: Parameters<typeof Icon>[0]['name']; label: string; run: () => void; danger?: boolean }[] = [
+      { icon: 'reply', label: 'Ответить', run: () => (setReplyTo(m), setEditing(null), inputRef.current?.focus()) },
+      { icon: 'bookmark', label: m.pinned ? 'Открепить' : 'Закрепить', run: () => void togglePin(m.id) },
+    ]
+    if (mine && m.kind === 'text') list.push({ icon: 'edit', label: 'Изменить', run: () => (setEditing(m), setReplyTo(null), setDraft(m.text), inputRef.current?.focus()) })
+    if (m.text) list.push({ icon: 'copy', label: 'Копировать', run: () => void copy(m.text) })
+    list.push({ icon: 'love', label: 'Сохранить в Память', run: () => void onSaveToMemory?.(m).then(() => flash('Сохранено в Память ♡'), () => flash('Не получилось сохранить в Память')) })
+    list.push({ icon: 'check', label: 'Выбрать', run: () => setSelecting(new Set([m.id])) })
+    list.push({ icon: 'clock', label: 'Подробнее', run: () => setSheet({ kind: 'details', msg: m }) })
+    list.push({ icon: 'trash', label: 'Удалить', run: () => setSheet({ kind: 'delete', msg: m }), danger: true })
+    return list
+  }
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      flash('Скопировано')
+    } catch {
+      flash('Не удалось скопировать')
+    }
+  }
+
+  const activity = chat.partnerActivity
+  const activityText = activity
+    ? `${activity.phase === 'recording' ? 'записывает' : 'отправляет'} ${activity.kind === 'circle' ? 'видеосообщение' : 'голосовое'}`
+    : chat.partnerTyping ? 'печатает' : ''
+  const status =
+    chat.authError ??
+    (chat.connection === 'offline' ? 'нет связи — отправим позже' : chat.connection === 'connecting' ? 'подключаемся…' : chat.partnerOnline ? 'в сети' : '')
+
+  const statusLine = activityText ? (
+    <span className="typing-line">
+      {activityText} <TypingHearts />
+    </span>
+  ) : !status && chat.partnerLastSeen ? (
+    <LastSeen at={chat.partnerLastSeen} gender={chat.partner.gender} />
+  ) : (
+    <span>{status || ' '}</span>
+  )
+
+  let lastDay = ''
+  return (
+    <div className="chat-shell live" ref={shellRef}>
+      <ChatWallpaper />
+      <EffectLayer effect={effect} onDone={() => setEffect(null)} />
+
+      <header className="chat-head">
+        {search !== null ? (
+          <div className="chat-search">
+            <label className="chat-search-field">
+              <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="8" cy="8" r="6"/><path d="m16.5 16.5-4.3-4.3"/></svg>
+              <span className="sr-only">Поиск по переписке</span>
+              <input
+                autoFocus
+                type="search"
+                value={search}
+                placeholder="Поиск по переписке"
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setHitIndex(0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setHitIndex((i) => (hits.length ? (i + 1) % hits.length : 0))
+                  if (e.key === 'Escape') setSearch(null)
+                }}
+              />
+            </label>
+            <span className="chat-search-count" aria-live="polite">
+              {query.length < 2 ? '' : hits.length ? `${Math.min(hitIndex, hits.length - 1) + 1} из ${hits.length}` : 'Нет'}
+            </span>
+            <button className="icon-btn" aria-label="Раньше" disabled={hits.length < 2} onClick={() => setHitIndex((i) => Math.min(hits.length - 1, i + 1))}>
+              <Icon name="back" size={20} style={{ transform: 'rotate(90deg)' }} />
+            </button>
+            <button className="icon-btn" aria-label="Позже" disabled={hitIndex === 0} onClick={() => setHitIndex((i) => Math.max(0, i - 1))}>
+              <Icon name="back" size={20} style={{ transform: 'rotate(-90deg)' }} />
+            </button>
+            <button className="chat-search-done" onClick={() => setSearch(null)}>
+              Готово
+            </button>
+          </div>
+        ) : selecting ? (
+          <>
+            <button className="icon-btn" aria-label="Отменить выбор" onClick={() => setSelecting(null)}>
+              <Icon name="close" />
+            </button>
+            <div className="who">
+              <b>Выбрано: {selecting.size}</b>
+            </div>
+            <button
+              className="icon-btn"
+              aria-label="Копировать выбранное"
+              onClick={() => {
+                void copy(visible.filter((m) => selecting.has(m.id) && m.text).map((m) => m.text).join('\n'))
+                setSelecting(null)
+              }}
+            >
+              <Icon name="copy" />
+            </button>
+            <button
+              className="icon-btn"
+              aria-label="Удалить выбранное у меня"
+              disabled={!selecting.size}
+              onClick={() => {
+                selecting.forEach((id) => void deleteMessage(id, 'me'))
+                setSelecting(null)
+                flash('Удалено у вас')
+              }}
+            >
+              <Icon name="trash" />
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="icon-btn" aria-label="Назад" onClick={onBack}>
+              <Icon name="back" />
+            </button>
+            <button className="who-btn" aria-label={`Профиль: ${partner.name}`} onClick={() => setProfile(true)}>
+            <ProfileAvatar member={partner} className="head-avatar" />
+            <div className="who">
+              <b>{partner.name}</b>
+              {statusLine}
+            </div>
+            </button>
+            <Calls onDial={dialPartner} onSearch={() => { setSearch(''); setHitIndex(0) }} onWallpaper={onWallpaper} />
+          </>
+        )}
+      </header>
+
+      <div className="chat-main">
+        <AnimatePresence>
+          {pinned && (
+            <motion.button className="pinned-bar" onClick={() => scrollToMsg(pinned.id)} initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -40, opacity: 0 }}>
+              <Icon name="bookmark" size={18} />
+              <span>
+                <b>Закреплено</b>
+                <span>{messageLabel(pinned)}</span>
+              </span>
+            </motion.button>
+          )}
+        </AnimatePresence>
+
+        <main ref={historyRef} className="history" aria-label="Переписка" aria-live="polite" onScroll={onScroll}>
+          {visible.map((m, i) => {
+            const day = dayLabel(m.createdAt)
+            const showDay = day !== lastDay
+            lastDay = day
+            const prev = visible[i - 1]
+            const next = visible[i + 1]
+            const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000 && dayLabel(x.createdAt) === day
+            return (
+              <motion.div
+                key={m.opId ?? m.id}
+                id={`m-${m.id}`}
+                className={m.author === me.id ? 'row-wrap out' : 'row-wrap in'}
+                initial={m.createdAt >= openedAt ? (m.author === me.id ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
+                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              >
+                {showDay && <div className="day-pill">{day}</div>}
+                <MessageRow
+                  m={m}
+                  mine={m.author === me.id}
+                  first={showDay || !near(prev)}
+                  last={!near(next)}
+                  partnerId={partner.id}
+                  meId={me.id}
+                  reply={byId(m.replyTo)}
+                  replyAuthor={(id) => (id === me.id ? 'Вы' : partner.name)}
+                  selected={selecting?.has(m.id)}
+                  onTap={selecting ? () => setSelecting((s) => toggleSet(s!, m.id)) : undefined}
+                  onLong={() => !selecting && !m.deleted && setMenuFor(m)}
+                  onReact={(e) => react(m, e)}
+                  onRetry={() => m.opId && retrySend(m.opId)}
+                  onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
+                  partner={partner}
+                  onReply={() => {
+                    setReplyTo(m)
+                    setEditing(null)
+                    inputRef.current?.focus()
+                  }}
+                  query={search ? query : undefined}
+                  hit={m.id === hitId}
+                />
+              </motion.div>
+            )
+          })}
+          {activityText && (
+            <div className="row in">
+              <div className="bubble in v-tail first last typing-bubble" aria-hidden>
+                <TypingHearts />
+              </div>
+            </div>
+          )}
+        </main>
+
+        <AnimatePresence>
+          {showDown && (
+            <motion.button className="to-new" aria-label="К новым сообщениям" onClick={toBottom} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
+              <Icon name="back" size={20} style={{ transform: 'rotate(-90deg)' }} />
+            </motion.button>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <footer className="composer-wrap" ref={footerRef}>
+        <AnimatePresence>
+          {(replyTo || editing) && (
+            <motion.div className="compose-ctx" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
+              <Icon name={editing ? 'edit' : 'reply'} size={18} />
+              <span>
+                <b>{editing ? 'Изменение' : replyTo!.author === me.id ? 'Ответ себе' : replyCaption(partner)}</b>
+                <span>{messageLabel((editing ?? replyTo)!)}</span>
+              </span>
+              <button
+                className="icon-btn"
+                aria-label="Отменить"
+                onClick={() => {
+                  if (editing) {
+                    setDraft('')
+                    signalTyping(false)
+                  }
+                  setEditing(null)
+                  setReplyTo(null)
+                }}
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+          <>
+          <div className="composer">
+            <div className="message-tile">
+            <AnimatePresence initial={false}>
+              {!editing && (items.length > 0 || busy) && (
+                <motion.div className="thumbs" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
+                  <div className="thumbs-row">
+                    <AnimatePresence initial={false}>
+                      {items.map((item) => (
+                        <motion.div key={items.indexOf(item) + ':' + item.blob.size} layout initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
+                          <Thumbnail item={item} remove={() => setItems(list => list.filter(entry => entry !== item))} />
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                    {busy && <div className="thumb thumb-busy" role="status"><span>Готовим…</span></div>}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <div className="tile-row">
+            <button className="icon-btn attach-btn" aria-label="Вложения" disabled={Boolean(editing)} onClick={() => setPanel(panel === 'media' ? null : 'media')}>
+              <Icon name="clip" />
+              {!!items.length && <b>{items.length}</b>}
+            </button>
+            <label className="field">
+              <span className="sr-only">Сообщение</span>
+              <textarea
+                ref={inputRef}
+                onFocus={() => setPanel(null)}
+                rows={1}
+                value={draft}
+                placeholder="Сообщение"
+                onChange={(e) => updateDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  // На компьютере Enter отправляет, Shift+Enter — новая строка. На телефоне Enter — новая строка.
+                  if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) {
+                    e.preventDefault()
+                    submit()
+                  }
+                }}
+              />
+            </label>
+            {!editing && (
+              <button className="icon-btn love-shortcut" aria-label="Знаки внимания" onClick={() => { setPanel(null); setLoveOpen(true) }}>
+                <Icon name="love" />
+              </button>
+            )}
+            <button className="icon-btn" aria-label={panel === 'emoji' ? 'Клавиатура' : 'Эмодзи'} onClick={() => {
+              if (panel === 'emoji') inputRef.current?.focus()
+              else setPanel('emoji')
+            }}>{panel === 'emoji' ? '⌨' : <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 14q4 5 8 0M9 8v2m6-2v2"/></svg>}</button>
+            </div>
+            </div>
+            <AnimatePresence mode="popLayout" initial={false}>
+              {draft.trim() || items.length || busy ? (
+                <motion.button key="send" disabled={busy} className="round-btn" aria-label={editing ? 'Сохранить изменение' : 'Отправить'} onClick={submit} initial={{ scale: 0.4, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.4 }}>
+                  <Icon name={editing ? 'check' : 'send'} />
+                </motion.button>
+              ) : (
+                <motion.div key="media" className="media-btns" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
+                  <button
+                    className="icon-btn"
+                    aria-label="Видеокружок"
+                    disabled={Boolean(editing)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return
+                      e.preventDefault()
+                      // Экран кружка открывается модальным окном, поэтому за пальцем следим на уровне окна.
+                      const hold = { x: e.clientX, y: e.clientY, on: false, locked: false, timer: 0 }
+                      const end = () => {
+                        window.removeEventListener('pointermove', move)
+                        window.removeEventListener('pointerup', up)
+                        window.removeEventListener('pointercancel', cancel)
+                        window.clearTimeout(hold.timer)
+                        circleHold.current = null
+                      }
+                      const move = (ev: PointerEvent) => {
+                        if (!hold.on || hold.locked) return
+                        if (hold.x - ev.clientX > 80) {
+                          end()
+                          quickCircle.current?.cancel()
+                        } else if (hold.y - ev.clientY > 70) {
+                          hold.locked = true
+                          quickCircle.current?.lock()
+                        }
+                      }
+                      const up = () => {
+                        end()
+                        if (!hold.on) {
+                          setPanel(null)
+                          setCircle('studio')
+                        } else if (!hold.locked) quickCircle.current?.send()
+                      }
+                      const cancel = () => {
+                        end()
+                        if (hold.on && !hold.locked) quickCircle.current?.cancel()
+                      }
+                      window.addEventListener('pointermove', move)
+                      window.addEventListener('pointerup', up)
+                      window.addEventListener('pointercancel', cancel)
+                      // Зажатие — сразу круглый кружок с фронтальной камеры.
+                      hold.timer = window.setTimeout(() => {
+                        hold.on = true
+                        navigator.vibrate?.(15)
+                        setPanel(null)
+                        setCircle('quick')
+                      }, 300)
+                      circleHold.current = hold
+                    }}
+                    onClick={(e) => {
+                      // Клавиатура: Enter/пробел открывают обычный экран кружка.
+                      if (e.detail === 0) {
+                        setPanel(null)
+                        setCircle('studio')
+                      }
+                    }}
+                  >
+                    <Icon name="camera" />
+                  </button>
+                  <VoiceButton onStart={() => setPanel(null)} onError={flash} onSend={(blob, duration, wave) => {
+                    nearBottom.current = true
+                    sendMessage({ kind: 'voice', blob, duration, wave, replyTo: replyTo?.id })
+                    setReplyTo(null)
+                  }} />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+          {panel === 'media' && !editing && <AttachMenu busy={busy} onBusy={setBusy} error={flash}
+            add={item => setItems(list => [...list, item])} />}
+          {panel === 'emoji' && <EmojiPicker insert={value => {
+            const field = inputRef.current
+            if (!field) return
+            let start = field.selectionStart
+            if (!value && start === field.selectionEnd) {
+              const parts = Array.from(new Intl.Segmenter().segment(draft.slice(0, start)))
+              start = parts.at(-1)?.index ?? 0
+            }
+            const next = draft.slice(0, start) + value + draft.slice(field.selectionEnd)
+            updateDraft(next)
+            requestAnimationFrame(() => field.setSelectionRange(start + value.length, start + value.length))
+          }} />}
+          </>
+      </footer>
+      <AnimatePresence>{loveOpen && <LoveSheet key="love" onClose={() => setLoveOpen(false)} onSent={() => (nearBottom.current = true)} />}</AnimatePresence>
+      <AnimatePresence>
+        {profile && (
+          <ChatProfile
+            key="profile"
+            name={partner.name}
+            avatarMediaId={partner.avatarMediaId}
+            status={statusLine}
+            messages={visible.filter((m) => !m.deleted)}
+            meId={me.id}
+            onClose={() => setProfile(false)}
+            onShow={(id) => {
+              setProfile(false)
+              window.setTimeout(() => scrollToMsg(id), 320)
+            }}
+          />
+        )}
+      </AnimatePresence>
+      {circle && (
+        <CircleComposer quick={circle === 'quick'} control={quickCircle} onClose={() => setCircle(false)} onSend={(blob, duration, shape) => {
+          nearBottom.current = true
+          sendMessage({ kind: 'circle', blob, duration, shape, replyTo: replyTo?.id })
+          setReplyTo(null)
+          setCircle(false)
+        }} />
+      )}
+
+      <AnimatePresence>
+        {menuFor && (
+          <MessageMenu
+            key="menu"
+            m={menuFor}
+            mine={menuFor.author === me.id}
+            myReaction={Object.entries(menuFor.reactions).find(([, w]) => w.includes(me.id))?.[0]}
+            actions={menuActions(menuFor)}
+            onReact={(e) => (react(menuFor, e), setMenuFor(null))}
+            onClose={() => setMenuFor(null)}
+          />
+        )}
+        {sheet && (
+          <BottomSheet key="sheet" onClose={() => setSheet(null)}>
+            {sheet.kind === 'delete' ? (
+              <div className="sheet-actions">
+                <p className="sheet-title">Удалить сообщение?</p>
+                <button
+                  onClick={() => {
+                    void deleteMessage(sheet.msg.id, 'me')
+                    setSheet(null)
+                  }}
+                >
+                  Удалить у меня
+                </button>
+                {sheet.msg.author === me.id && (
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      void deleteMessage(sheet.msg.id, 'all')
+                      setSheet(null)
+                    }}
+                  >
+                    Удалить у нас обоих
+                  </button>
+                )}
+                <button className="quiet" onClick={() => setSheet(null)}>
+                  Отмена
+                </button>
+              </div>
+            ) : (
+              <dl className="details">
+                <p className="sheet-title">Подробнее</p>
+                <div>
+                  <dt>Отправлено</dt>
+                  <dd>{new Date(sheet.msg.createdAt).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</dd>
+                </div>
+                {sheet.msg.editedAt && (
+                  <div>
+                    <dt>Изменено</dt>
+                    <dd>{new Date(sheet.msg.editedAt).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>{sheet.msg.author === me.id ? 'Прочитано' : 'Автор'}</dt>
+                  <dd>{sheet.msg.author === me.id ? (sheet.msg.readBy.includes(partner.id) ? 'Да ♡' : 'Ещё нет') : partner.name}</dd>
+                </div>
+              </dl>
+            )}
+          </BottomSheet>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {toast && (
+          <motion.div className="toast" role="status" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }}>
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+const toggleSet = (s: Set<string>, id: string) => {
+  const n = new Set(s)
+  if (n.has(id)) n.delete(id)
+  else n.add(id)
+  return n
+}
+
+// Нажатие или удержание — меню, свайп вправо — ответ, двойное касание — ❤️.
+const SWIPE_REPLY = 56
+function useBubbleGestures({ onMenu, onTap, onReply, onDouble }: { onMenu?: () => void; onTap?: () => void; onReply?: () => void; onDouble?: () => void }) {
+  const timer = useRef(0)
+  const tapTimer = useRef(0)
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const fired = useRef(false)
+  const moved = useRef(false)
+  const [shift, setShift] = useState(0)
+  const swiping = useRef(false)
+  const armed = useRef(false)
+  // После свайпа или долгого нажатия обычное нажатие не срабатывает (кружок не начинает играть).
+  const swallowClick = useRef(false)
+  useEffect(() => () => {
+    window.clearTimeout(timer.current)
+    window.clearTimeout(tapTimer.current)
+  }, [])
+  const openMenu = () => {
+    window.clearTimeout(tapTimer.current)
+    tapTimer.current = 0
+    onMenu?.()
+  }
+  const reset = () => {
+    swiping.current = false
+    armed.current = false
+    setShift(0)
+  }
+  return {
+    shift,
+    handlers: {
+      onPointerDown: (e: React.PointerEvent) => {
+        if (e.button !== 0 || !e.isPrimary) return
+        fired.current = false
+        moved.current = false
+        swallowClick.current = false
+        start.current = { x: e.clientX, y: e.clientY }
+        if (onMenu) timer.current = window.setTimeout(() => {
+          fired.current = true
+          navigator.vibrate?.(12)
+          openMenu()
+        }, 430)
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        const from = start.current
+        if (!from) return
+        const dx = e.clientX - from.x
+        const dy = e.clientY - from.y
+        if (Math.hypot(dx, dy) > 8) {
+          window.clearTimeout(timer.current)
+          moved.current = true
+        }
+        if (!onReply || fired.current) return
+        if (!swiping.current && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) swiping.current = true
+        if (!swiping.current) return
+        const next = Math.max(0, Math.min(90, dx * 0.7))
+        if (next >= SWIPE_REPLY && !armed.current) {
+          armed.current = true
+          navigator.vibrate?.(10)
+        } else if (next < SWIPE_REPLY) armed.current = false
+        setShift(next)
+      },
+      onPointerUp: () => {
+        window.clearTimeout(timer.current)
+        start.current = null
+        if (swiping.current) {
+          if (armed.current) onReply?.()
+          swallowClick.current = true
+          reset()
+          return
+        }
+        if (fired.current) {
+          swallowClick.current = true
+          return
+        }
+        if (!moved.current) onTap?.()
+      },
+      onPointerCancel: () => {
+        window.clearTimeout(timer.current)
+        start.current = null
+        reset()
+      },
+      onContextMenu: (e: React.MouseEvent) => {
+        e.preventDefault()
+        window.clearTimeout(timer.current)
+        if (fired.current) return
+        fired.current = true
+        openMenu()
+      },
+      onClick: (e: React.MouseEvent) => {
+        if (!onMenu || moved.current || (e.target as Element).closest('button, a, input, video, audio')) return
+        if (!onDouble) openMenu()
+        else if (tapTimer.current) {
+          window.clearTimeout(tapTimer.current)
+          tapTimer.current = 0
+          onDouble()
+        } else tapTimer.current = window.setTimeout(openMenu, 300)
+      },
+      onClickCapture: (e: React.MouseEvent) => {
+        if (!swallowClick.current) return
+        swallowClick.current = false
+        e.stopPropagation()
+        e.preventDefault()
+      },
+    },
+  }
+}
+
+function Highlight({ text, query }: { text: string; query?: string }) {
+  const q = query?.trim()
+  if (!q) return <>{text}</>
+  const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'))
+  return <>{parts.map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</>
+}
+
+const callOutcomes = { declined: 'Отклонён', cancelled: 'Отменён', missed: 'Без ответа' }
+
+function CallHistory({ message, mine }: { message: ChatMsg; mine: boolean }) {
+  const direction = mine ? 'Исходящий' : 'Входящий'
+  const result = message.outcome === 'answered' ? callDuration(message.duration ?? 0)
+    : callOutcomes[message.outcome ?? 'missed']
+  return <div className="chat-call-entry">
+    <span className="chat-call-icon" aria-hidden>{message.callKind === 'video' ? <Icon name="video" size={20} /> : <Phone />}</span>
+    <div><b>{message.text}</b><small>{direction} · {result}</small></div>
+  </div>
+}
+
+function MessageRow(props: {
+  m: ChatMsg
+  mine: boolean
+  first: boolean
+  last: boolean
+  partnerId: string
+  meId: string
+  reply?: ChatMsg
+  replyAuthor: (id: string) => string
+  selected?: boolean
+  onTap?: () => void
+  onLong: () => void
+  onReact: (e: string) => void
+  onRetry: () => void
+  onQuote: () => void
+  partner: Member
+  onReply: () => void
+  query?: string
+  hit?: boolean
+}) {
+  const { m, mine } = props
+  const [heartReplay, setHeartReplay] = useState(0)
+  const side = mine ? 'out' : 'in'
+  const tappable = !m.deleted && ['text', 'gesture', 'file', 'voice', 'circle'].includes(m.kind)
+  const { shift, handlers: press } = useBubbleGestures({
+    onMenu: props.selected === undefined && !m.deleted ? props.onLong : undefined,
+    onTap: props.onTap,
+    onReply: m.deleted ? undefined : props.onReply,
+    onDouble: tappable ? () => {
+      if (m.reactions['❤️']?.includes(props.meId)) setHeartReplay(count => count + 1)
+      else props.onReact('❤️')
+    } : undefined,
+  })
+
+  // Фото и видео без подписи и цитаты показываются без рамки пузырька, время — поверх кадра.
+  const mediaOnly = !m.deleted && !m.mediaRemoved && !props.reply && (m.kind === 'photo' || m.kind === 'video')
+  const meta = (
+    <span className="meta">
+      {m.editedAt && !m.deleted && <span>изменено · </span>}
+      {time(m.createdAt)}
+      {mine && <ReadMark m={m} partnerId={props.partnerId} />}
+    </span>
+  )
+  let body: ReactNode
+  if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
+  else if (m.mediaRemoved) body = <span className="text deleted">{removedLabel[m.kind] ?? 'Файл удалён'}, чтобы освободить место</span>
+  else if (m.kind === 'voice') body = <VoiceBubble m={m} />
+  else if (m.kind === 'file') body = <FileBubble message={m} />
+  else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />
+  else if (m.kind === 'video') body = <VideoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />
+  else if (m.kind === 'gesture') body = <GestureCard m={m} from={mine ? undefined : props.partner} />
+  else if (m.kind === 'call') body = <CallHistory message={m} mine={mine} />
+  else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
+  else body = <span className="text">{props.query ? <Highlight text={m.text} query={props.query} /> : <EmojiText text={m.text} />}</span>
+
+  return (
+    <motion.div
+      className={`row ${side} ${props.selected ? 'selected' : ''}`}
+      layout="position"
+      initial={m.status === 'sending' || m.status === 'queued' ? { opacity: 0, y: 14, scale: 0.96 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+    >
+      {props.selected !== undefined && (
+        <svg className={`select-heart ${props.selected ? 'on' : ''}`} viewBox="0 0 24 24" aria-hidden>
+          <path d="M12 20.2C9.1 18.4 3 14.3 3 9a4.6 4.6 0 0 1 9-1.3A4.6 4.6 0 0 1 21 9c0 5.3-6.1 9.4-9 11.2Z" />
+        </svg>
+      )}
+      {shift > 0 && (
+        <span className={`swipe-reply ${shift >= SWIPE_REPLY ? 'armed' : ''}`} style={{ opacity: Math.min(1, shift / SWIPE_REPLY) }} aria-hidden>
+          <Icon name="reply" size={18} />
+        </span>
+      )}
+      <div
+        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${mediaOnly ? 'media-only' : ''} ${props.hit ? 'search-hit' : ''} ${m.kind === 'text' && !m.deleted && !props.reply && isJumbo(m.text) ? 'jumbo' : ''}`}
+        style={shift ? { transform: `translateX(${shift}px)`, transition: 'none' } : undefined}
+        {...press}
+      >
+        {props.reply && !m.deleted && (
+          <button className="reply-quote" onClick={(e) => (e.stopPropagation(), props.onQuote())}>
+            <b>{props.replyAuthor(props.reply.author)}</b>
+            <span>{messageLabel(props.reply)}</span>
+          </button>
+        )}
+        {mediaOnly ? <div className="media-frame">{body}{meta}</div> : <>{body}{meta}</>}
+        <MessageReactions reactions={m.reactions} meId={props.meId} heartReplay={heartReplay} onReact={props.onReact} />
+      </div>
+      {m.status === 'error' && (
+        <button className="retry" onClick={props.onRetry}>
+          Не отправлено · Повторить
+        </button>
+      )}
+    </motion.div>
+  )
+}
+
+function MessageMenu({
+  m,
+  mine,
+  myReaction,
+  actions,
+  onReact,
+  onClose,
+}: {
+  m: ChatMsg
+  mine: boolean
+  myReaction?: string
+  actions: { icon: Parameters<typeof Icon>[0]['name']; label: string; run: () => void; danger?: boolean }[]
+  onReact: (e: string) => void
+  onClose: () => void
+}) {
+  const [all, setAll] = useState(false)
+  const pressedInMenu = useRef(false)
+  return (
+    <motion.div
+      className="menu-layer"
+      onPointerDownCapture={() => { pressedInMenu.current = true }}
+      onPointerCancelCapture={() => { pressedInMenu.current = false }}
+      onClickCapture={event => {
+        const pressed = pressedInMenu.current
+        pressedInMenu.current = false
+        // Releasing the long press can send a click to the newly opened menu.
+        if (event.detail > 0 && !pressed) event.stopPropagation()
+      }}
+      onClick={onClose}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className={`menu-col ${mine ? 'out' : 'in'}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Действия с сообщением">
+        <motion.div className="reaction-bar" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 30 }}>
+          {QUICK_REACTIONS.map((r, i) => (
+            <motion.button
+              key={r}
+              className={`r ${myReaction === r ? 'on' : ''}`}
+              aria-label={`Поставить ${r}`}
+              aria-pressed={myReaction === r}
+              onClick={() => onReact(r)}
+              initial={{ scale: 0.2, y: 10 }}
+              animate={{ scale: 1, y: 0 }}
+              transition={{ delay: 0.03 * i, type: 'spring', stiffness: 600, damping: 20 }}
+              whileTap={{ scale: 1.35 }}
+            >
+              <Emoji ch={r} size={26} />
+            </motion.button>
+          ))}
+          <button className={`r more ${all ? 'open' : ''}`} aria-label="Все реакции" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+            <Icon name="back" size={18} style={{ transform: 'rotate(-90deg)' }} />
+          </button>
+        </motion.div>
+        <AnimatePresence>{all && <ReactionPicker onPick={onReact} selected={myReaction} />}</AnimatePresence>
+        <motion.div className="menu-preview" initial={{ scale: 0.96 }} animate={{ scale: 1.02 }}>
+          <div className={`bubble ${mine ? 'out' : 'in'} v-tail first last`}>
+            <span className="text">{messageLabel(m)}</span>
+          </div>
+        </motion.div>
+        {!all && (
+          <motion.ul className="action-list" initial={{ y: -8, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>
+            {actions.map((a) => (
+              <li key={a.label}>
+                <button
+                  className={a.danger ? 'danger' : ''}
+                  onClick={() => {
+                    onClose()
+                    a.run()
+                  }}
+                >
+                  {a.label}
+                  <Icon name={a.icon} size={20} />
+                </button>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </div>
+    </motion.div>
+  )
+}
+
+function BottomSheet({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  return (
+    <motion.div className="sheet-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <motion.section className="sheet-panel" onClick={(e) => e.stopPropagation()} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 380, damping: 36 }}>
+        <div className="sheet-grip" aria-hidden />
+        {children}
+      </motion.section>
+    </motion.div>
+  )
+}
+

@@ -1,0 +1,299 @@
+.attachment-dialog {
+  width: min(calc(100% - 24px), 420px);
+  max-height: calc(100dvh - 24px);
+  padding: 18px;
+  color: var(--ink);
+  background: var(--tile);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.attachment-dialog::backdrop { background: rgb(33 22 31 / .52); backdrop-filter: blur(7px); }
+.attachment-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.attachment-head h2 { margin: 0; font-size: 19px; }
+.attachment-dialog .icon-btn { min-width: 44px; min-height: 44px; }
+.attachment-preview { display: block; width: 100%; max-height: 62dvh; object-fit: contain; border-radius: 16px; background: var(--surface); }
+.attachment-status { margin: 14px 0; color: var(--muted); font-size: 14px; }
+.attachment-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.attachment-actions .pill-btn { width: auto; min-height: 44px; }
+.attachment-actions button:disabled { opacity: .58; cursor: default; }
+.attachment-secondary, .attachment-inline { padding: 8px 10px; background: transparent; color: inherit; border: 0; border-radius: 10px; font-size: 14px; }
+.attachment-secondary { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.photo-bubble { position: relative; display: block; border: 0; padding: 0; background: transparent; max-width: 100%; cursor: zoom-in; }
+.photo-bubble img,
+.photo-bubble video { display: block; max-width: min(264px, 70vw, 100%); max-height: 340px; min-width: 120px; min-height: 90px; object-fit: cover; border-radius: 13px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.photo-bubble:focus-visible, .attachment-dialog button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+.camera-stage { position: relative; width: min(100%, 300px); margin: 0 auto; }
+.video-frame { position: relative; aspect-ratio: 1; width: 100%; }
+.video-frame-defs { position: absolute; pointer-events: none; }
+.video-frame-content { width: 100%; height: 100%; background: #31202d; }
+.video-frame-content video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.video-frame-content video[data-mirrored='true'] { transform: scaleX(-1); }
+.camera-clock { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; background: #31202d; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.camera-shapes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.camera-shapes button { display: grid; justify-items: center; gap: 3px; padding: 5px 2px; min-height: 48px; color: var(--ink); background: var(--surface); border: 1px solid transparent; border-radius: 12px; font-size: 13px; }
+.camera-shapes button[aria-pressed='true'] { background: var(--love); border-color: var(--focus); }
+.camera-shapes svg { fill: currentColor; }
+.circle-bubble { width: min(180px, 100%); position: relative; }
+.circle-bubble button { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; position: relative; }
+.circle-bubble button > svg { display: block; width: 100%; height: auto; }
+.circle-play { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: 44px; height: 44px; transform: translate(-50%, -50%); color: var(--button-ink); background: var(--button); border-radius: 50%; }
+.circle-time { display: block; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.circle-toggle, .circle-bubble button.circle-toggle {
+  display: block;
+  width: auto;
+  min-height: 44px;
+  margin: 4px auto;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+/* Светящаяся полоса прогресса по контуру формы и ореол непросмотренного кружка */
+.shape-progress,
+.shape-halo,
+.circle-bubble button > svg.shape-progress,
+.circle-bubble button > svg.shape-halo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.shape-progress path,
+.shape-halo path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.shape-progress {
+  filter: drop-shadow(0 0 4px rgba(255, 196, 224, 0.75));
+}
+.shape-progress .glow {
+  stroke: rgba(255, 190, 222, 0.35);
+  stroke-width: 0.03;
+}
+.shape-progress .line {
+  stroke: rgba(255, 242, 248, 0.85);
+  stroke-width: 0.011;
+}
+.shape-halo {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--heart) 80%, transparent));
+}
+.shape-halo path {
+  stroke: var(--heart);
+  stroke-width: 0.014;
+  animation: halo-pulse 2.4s ease-in-out infinite;
+}
+@keyframes halo-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shape-halo path {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+/* Фигурный кружок без подложки пузырька, в том числе в стекле */
+.glass .live .bubble.bubble:is(.in, .out):has(.circle-bubble),
+.live .bubble:has(.circle-bubble) {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Подсказка быстрого кружка */
+.quick-hint {
+  position: absolute;
+  z-index: 3;
+  left: 12px;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.quick-hint b {
+  display: inline-block;
+  color: var(--accent);
+}
+.quick-hint span:first-child b {
+  animation: nudge-left 1.2s ease-in-out infinite;
+}
+.quick-hint span:last-child b {
+  animation: nudge-up 1.4s ease-in-out infinite;
+}
+
+.st.heard svg {
+  animation: heard-pop 0.5s var(--spring);
+}
+@keyframes heard-pop {
+  0% {
+    transform: scale(0.3);
+  }
+  60% {
+    transform: scale(1.4);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.circle-bubble video {
+  pointer-events: none;
+}
+
+/* Перемотка кружка на паузе */
+.shape-scrub,
+.circle-bubble button > svg.shape-scrub {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.scrub-track,
+.scrub-done {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 0.014;
+}
+.scrub-track {
+  stroke: rgba(255, 255, 255, 0.4);
+}
+.scrub-done {
+  stroke: rgba(255, 255, 255, 0.95);
+}
+.scrub-knob {
+  fill: #fff;
+  pointer-events: all;
+  cursor: grab;
+  touch-action: none;
+  filter: drop-shadow(0 0 0.01px rgba(0, 0, 0, 0.4));
+}
+.shape-scrub {
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.35));
+}
+.scrub-knob {
+  stroke: transparent;
+  stroke-width: 0.07;
+}
+/* Полоска выезжает по контуру и замыкается */
+.scrub-track {
+  animation: scrub-draw 0.5s ease-out both;
+}
+@keyframes scrub-draw {
+  from {
+    stroke-dashoffset: var(--len, 4);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ——— Фото и видео без рамки пузырька ——— */
+.live .bubble.media-only,
+.glass .live .bubble.bubble.media-only:is(.in, .out),
+.bubble.media-only {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.bubble.media-only::before,
+.bubble.media-only::after { display: none !important; }
+.media-frame { position: relative; width: fit-content; }
+.bubble.media-only .photo-bubble :is(img, video) {
+  border-radius: 18px;
+  box-shadow: 0 6px 18px rgb(40 18 34 / .14);
+}
+/* Время и галочки — тёмной таблеткой поверх кадра. */
+.bubble.media-only .media-frame > .meta {
+  position: absolute;
+  top: auto;
+  right: 7px;
+  bottom: 7px;
+  float: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 12px;
+  background: rgb(20 10 18 / .42);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+.bubble.media-only .media-frame > .meta :is(svg, .st) { color: #fff; }
+
+.video-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 3.1rem;
+  height: 3.1rem;
+  padding-left: 3px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(20 10 18 / .38);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgb(255 255 255 / .28);
+  box-sizing: border-box;
+}
+.video-length {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: rgb(20 10 18 / .42);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.media-wait {
+  display: block;
+  width: min(220px, 60vw);
+  aspect-ratio: 4 / 5;
+  border-radius: 18px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--ink) 7%, transparent) 30%, color-mix(in srgb, var(--ink) 14%, transparent) 50%, color-mix(in srgb, var(--ink) 7%, transparent) 70%) 0 0 / 250% 100%;
+  animation: media-wait 1.4s linear infinite;
+}
+@keyframes media-wait { to { background-position: -250% 0; } }
+@media (prefers-reduced-motion: reduce) { .media-wait { animation: none; } }

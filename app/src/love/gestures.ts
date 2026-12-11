@@ -1,0 +1,40 @@
+// Каталог знаков внимания (DESIGN.md → «Язык любви»). Состав уточнён владельцем 2026-12-07.
+export type GestureId =
+  | 'hug' | 'kiss' | 'heartbeat' | 'hands' | 'tulip' | 'night' | 'sun' | 'letter' | 'butterflies' | 'blanket' | 'cheer' | 'proud' | 'forever'
+  | 'teddy' | 'surprise' | 'magic'
+  | 'flame' | 'openwhen'
+
+export type Gesture = { id: GestureId; title: string; phrase: string; burst: string[] }
+
+export const gestures: Gesture[] = [
+  { id: 'hug', title: 'Обнимашки', phrase: 'Крепко-крепко обнимаю', burst: ['🤗', '💞', '🧸'] },
+  { id: 'kiss', title: 'Поцелуй', phrase: 'Целую тебя', burst: ['💋', '😘', '💕'] },
+  { id: 'heartbeat', title: 'Сердцебиение', phrase: 'Моё сердце бьётся для тебя', burst: ['💗', '💓', '❤️'] },
+  { id: 'hands', title: 'Держу за руку', phrase: 'Держу тебя за руку', burst: ['🫶', '💞', '✨'] },
+  { id: 'tulip', title: 'Цветочек', phrase: 'Это тебе', burst: ['🌷', '🌸', '💐'] },
+  { id: 'sun', title: 'Моё солнышко', phrase: 'Ты моё солнышко', burst: ['☀️', '🌼', '💛'] },
+  { id: 'letter', title: 'Признание', phrase: 'Я тебя люблю', burst: ['💌', '💕', '❤️'] },
+  { id: 'butterflies', title: 'Бабочки', phrase: 'Бабочки в животе от тебя', burst: ['🦋', '💜', '✨'] },
+  { id: 'blanket', title: 'Пледик', phrase: 'Укутываю тебя в пледик', burst: ['☁️', '💗', '✨'] },
+  { id: 'cheer', title: 'Ты справишься', phrase: 'Ты справишься, я в тебя верю', burst: ['💪', '⭐', '💗'] },
+  { id: 'proud', title: 'Горжусь тобой', phrase: 'Я так тобой горжусь', burst: ['🏅', '🌟', '💛'] },
+  { id: 'forever', title: 'Навсегда', phrase: 'Ты и я. Навсегда', burst: ['♾️', '💗', '✨'] },
+]
+
+// Убранные из каталога знаки: остаются только для старых сообщений в истории.
+const retired: Gesture[] = [
+  { id: 'teddy', title: 'Мишутка', phrase: '', burst: ['🧸', '💗', '✨'] },
+  { id: 'surprise', title: 'Сюрприз', phrase: '', burst: ['🎁', '🎉', '✨'] },
+  { id: 'magic', title: 'Волшебство', phrase: '', burst: ['✨', '💫', '⭐'] },
+  { id: 'night', title: 'Сладких снов', phrase: '', burst: ['🌙', '⭐', '💤'] },
+]
+
+// Особенное: не в общем каталоге, у каждого своё место в «Любви».
+export const specials: Gesture[] = [
+  { id: 'flame', title: 'Огонёк любви', phrase: 'Наш огонёк горит', burst: ['🔥', '💗', '✨'] },
+  { id: 'openwhen', title: 'Открой, когда…', phrase: '', burst: ['💌', '✨', '💗'] },
+]
+
+export const openWhenTopics = ['грустно', 'скучаешь', 'не спится', 'хочется обнять', 'устала', 'нужна поддержка', 'хочется улыбнуться']
+
+export const gestureById = (id?: string) => [...gestures, ...specials, ...retired].find((g) => g.id === id) ?? gestures[0]

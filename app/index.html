@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/forever.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/forever-180.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#FFF4F7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#21161F" media="(prefers-color-scheme: dark)" />
+    <title>forever.</title>
+    <script>
+      // Тема ставится до первого кадра, чтобы заставка сразу была в нужных цветах, без вспышки светлой темы.
+      try {
+        var saved = JSON.parse(localStorage.getItem('forever.prefs') || '{}').theme
+        var dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = dark ? '#21161F' : '#FFF4F7'; m.removeAttribute('media') })
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

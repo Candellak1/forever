@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: forever-staging
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    rootDir: app
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run server
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: FOREVER_HOST
+        value: "0.0.0.0"
+      - key: VITE_REQUIRE_INVITE
+        value: "1"
+      - key: FOREVER_STORAGE
+        value: supabase
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: FOREVER_MEMBERS_JSON
+        sync: false
+      - key: FOREVER_PUSH_SECRET
+        generateValue: true
