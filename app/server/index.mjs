@@ -273,6 +273,13 @@ adminRoute('PUT', /^\/api\/admin\/gift$/, async (req, res, me) => {
   send(res, 200, { gift: db.gift })
 })
 
+// Сброс: подарок снова показывает письмо по умолчанию из приложения.
+adminRoute('DELETE', /^\/api\/admin\/gift$/, async (req, res) => {
+  db.gift = null
+  await save()
+  send(res, 200, { gift: null })
+})
+
 adminRoute('GET', /^\/api\/admin\/status$/, async (req, res) => {
   const media = Object.values(db.media ?? {})
   send(res, 200, {

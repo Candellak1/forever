@@ -3,6 +3,7 @@ import { InfinityMark, Wordmark } from '../brand/Brand'
 import { ChatScreen, type BubbleVariant } from '../screens/Chat'
 import { HomeScreen, type NavVariant } from '../screens/Home'
 import { ReactionMenuScreen, ShapesScreen } from '../screens/Extras'
+import { HeartSheet } from './HeartSheet'
 import './gallery.css'
 
 type Frame = { q: string; caption: string }
@@ -120,6 +121,7 @@ export function Gallery() {
 
   const glass = p.get('glass') === '1'
   const sheet = p.get('sheet')
+  if (sheet === 'heart') return <HeartSheet />
   if (sheet && sheets[sheet]) return <SheetView id={sheet} />
   switch (p.get('screen')) {
     case 'home':

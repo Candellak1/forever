@@ -894,6 +894,12 @@ export async function saveGift(gift: { title: string; lead: string; letter: stri
   return saved
 }
 
+export async function resetGift() {
+  await api('/api/admin/gift', { method: 'DELETE' })
+  set({ gift: null })
+  try { localStorage.removeItem(GIFT_CACHE) } catch { /* нет хранилища */ }
+}
+
 export async function setPaused(paused: boolean) {
   await api('/api/admin/pause', { method: 'PUT', body: JSON.stringify({ paused }) })
   set({ paused })

@@ -2,9 +2,10 @@ import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { preparePhoto } from '../chat/preparePhoto'
 import { useAttachment } from '../chat/useAttachment'
-import { adminStatus, backupLink, renewLink, saveGift, setPaused, useChat, type AdminStatus } from '../data/chat'
+import { adminStatus, backupLink, renewLink, resetGift, saveGift, setPaused, useChat, type AdminStatus } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { useBack } from './back'
+import { giftLetter } from './giftLetter'
 import './admin.css'
 
 // Управление Forever — только у владельца (тот, кто дарит). Сервер проверяет это сам,
@@ -31,10 +32,13 @@ function GiftPhoto({ mediaId }: { mediaId: string }) {
 
 function GiftEditor({ onPreview }: { onPreview: () => void }) {
   const { gift } = useChat()
-  const [title, setTitle] = useState(gift?.title ?? '')
-  const [lead, setLead] = useState(gift?.lead ?? '')
-  const [letter, setLetter] = useState(gift?.letter.join('\n\n') ?? '')
-  const [signature, setSignature] = useState(gift?.signature ?? '')
+  // Без письма из админки редактор показывает письмо по умолчанию — его и видит она.
+  const shown = gift?.letter.length ? gift : giftLetter
+  const [title, setTitle] = useState(shown.title)
+  const [lead, setLead] = useState(shown.lead)
+  const [letter, setLetter] = useState(shown.letter.join('\n\n'))
+  const [signature, setSignature] = useState(shown.signature)
+  const [confirmReset, setConfirmReset] = useState(false)
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null)
   const [photoId, setPhotoId] = useState(gift?.photoMediaId)
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
@@ -105,10 +109,31 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
         <button type="button" className="pill-btn" disabled={state === 'saving'} onClick={() => void save()}>
           {state === 'saving' ? 'Сохраняем…' : state === 'saved' ? 'Сохранено ♡' : 'Сохранить письмо'}
         </button>
-        <button type="button" className="pill-btn ghost" disabled={!gift?.letter.length} onClick={onPreview}>
+        <button type="button" className="pill-btn ghost" onClick={onPreview}>
           <Icon name="play" size={16} /> Посмотреть, как увидит она
         </button>
       </div>
+      {gift?.letter.length ? (
+        confirmReset ? (
+          <div className="admin-confirm">
+            <p>Вернуть письмо по умолчанию? Текст из админки удалится.</p>
+            <div className="admin-actions">
+              <button type="button" className="quiet-link" onClick={() => setConfirmReset(false)}>Отмена</button>
+              <button type="button" className="pill-btn small" onClick={() => void resetGift().then(() => {
+                setTitle(giftLetter.title)
+                setLead(giftLetter.lead)
+                setLetter(giftLetter.letter.join('\n\n'))
+                setSignature(giftLetter.signature)
+                setPhoto(null)
+                setPhotoId(undefined)
+                setConfirmReset(false)
+              }, () => setError('Не получилось сбросить'))}>Сбросить</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="quiet-link" onClick={() => setConfirmReset(true)}>Сбросить на письмо по умолчанию</button>
+        )
+      ) : <p className="set-note">Сейчас показывается письмо по умолчанию.</p>}
       <p className="set-note">Письмо хранится только на сервере Forever и открывается по личным ссылкам. В Git его нет.</p>
     </div>
   )
