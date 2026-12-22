@@ -1,5 +1,6 @@
 import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { DraftPhoto } from './DraftPhoto'
 import { preparePhoto } from '../chat/preparePhoto'
 import { useAttachment } from '../chat/useAttachment'
 import { adminFiles, adminStatus, backupLink, deleteAdminFile, renewLink, resetGift, saveGift, setPaused, snapshotNow, useChat, type AdminFile, type AdminStatus } from '../data/chat'
@@ -40,7 +41,7 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
   const [letter, setLetter] = useState(shown.letter.join('\n\n'))
   const [signature, setSignature] = useState(shown.signature)
   const [confirmReset, setConfirmReset] = useState(false)
-  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null)
+  const [photo, setPhoto] = useState<Blob | null>(null)
   const [photoId, setPhotoId] = useState(gift?.photoMediaId)
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [error, setError] = useState('')
@@ -53,7 +54,7 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
     if (!paragraphs.length) return setError('Напиши хотя бы один абзац письма')
     setState('saving')
     try {
-      const saved = await saveGift({ title: title.trim(), lead: lead.trim(), letter: paragraphs, signature: signature.trim(), photo: photo?.blob ?? (photoId ? undefined : null), photoMediaId: photoId })
+      const saved = await saveGift({ title: title.trim(), lead: lead.trim(), letter: paragraphs, signature: signature.trim(), photo: photo ?? (photoId ? undefined : null), photoMediaId: photoId })
       setPhoto(null)
       setPhotoId(saved.photoMediaId)
       setState('saved')
@@ -86,7 +87,7 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
         <input value={signature} maxLength={80} placeholder="Твой Серёжа" onChange={(e) => setSignature(e.target.value)} />
       </label>
       <div className="admin-photo">
-        {photo ? <img src={photo.url} alt="Фото в письме" /> : photoId ? <GiftPhoto mediaId={photoId} /> : null}
+        {photo ? <DraftPhoto blob={photo} alt="Фото в письме" /> : photoId ? <GiftPhoto mediaId={photoId} /> : null}
         <div>
           <button type="button" className="pill-btn small ghost" onClick={() => input.current?.click()}>
             {photo || photoId ? 'Другое фото' : 'Добавить фото в письмо'}
@@ -99,7 +100,7 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
           if (!file) return
           try {
             const blob = await preparePhoto(file, 1400)
-            setPhoto({ blob, url: URL.createObjectURL(blob) })
+            setPhoto(blob)
           } catch {
             setError('Не удалось открыть фото')
           }

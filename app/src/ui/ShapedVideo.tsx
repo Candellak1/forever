@@ -115,7 +115,7 @@ export function ShapedVideo({
 
 // Мягко светящаяся полоса по контуру формы: прогресс записи или просмотра (0..1).
 // read вызывается на каждом кадре, поэтому React не перерисовывается.
-export function ShapeProgress({ shape, read, className = '' }: { shape: CircleShape; read: () => number; className?: string }) {
+export function ShapeProgress({ shape, read, paused = false, className = '' }: { shape: CircleShape; read: () => number; paused?: boolean; className?: string }) {
   const lines = useRef<SVGPathElement[]>([])
   const reader = useRef(read)
   useEffect(() => {
@@ -128,11 +128,11 @@ export function ShapeProgress({ shape, read, className = '' }: { shape: CircleSh
     const draw = () => {
       const p = Math.max(0, Math.min(1, reader.current()))
       for (const line of lines.current) line?.setAttribute('stroke-dasharray', `${p * total} ${total + 1}`)
-      frame = requestAnimationFrame(draw)
+      if (!paused) frame = requestAnimationFrame(draw)
     }
-    frame = requestAnimationFrame(draw)
+    draw()
     return () => cancelAnimationFrame(frame)
-  }, [])
+  }, [paused, shape])
   const d = shapeOutline[shape] ?? shapeOutline.circle
   return (
     <svg className={`shape-progress ${className}`} viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden>

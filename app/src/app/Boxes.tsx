@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
+import { DraftPhoto } from './DraftPhoto'
 import { preparePhoto } from '../chat/preparePhoto'
 import { useAttachment } from '../chat/useAttachment'
 import { deleteBox, saveBox, useChat, type Box, type BoxKind } from '../data/chat'
@@ -76,7 +77,7 @@ export function BoxEditor({ start, onClose }: { start: Draft; onClose: () => voi
   const chat = useChat()
   const existing = chat.boxes.find((b) => b.id === start.id)
   const [draft, setDraft] = useState(start)
-  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null)
+  const [photo, setPhoto] = useState<Blob | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
@@ -89,7 +90,7 @@ export function BoxEditor({ start, onClose }: { start: Draft; onClose: () => voi
     setBusy(true)
     setError('')
     try {
-      await saveBox({ id: draft.id, kind: draft.kind, title: draft.title.trim(), text: draft.text.trim(), date: draft.kind === 'date' ? draft.date : undefined, featured: draft.featured, photo: photo?.blob })
+      await saveBox({ id: draft.id, kind: draft.kind, title: draft.title.trim(), text: draft.text.trim(), date: draft.kind === 'date' ? draft.date : undefined, featured: draft.featured, photo: photo ?? undefined })
       onClose()
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'Не получилось сохранить')
@@ -102,7 +103,7 @@ export function BoxEditor({ start, onClose }: { start: Draft; onClose: () => voi
       <div className="memory-form box-form">
         {draft.kind === 'photo' && (
           <button type="button" className={`memory-pick ${photo || existing ? 'has' : ''}`} onClick={() => input.current?.click()}>
-            {photo ? <img src={photo.url} alt="Выбранное фото" /> : existing ? <BoxPhoto box={existing} /> : (
+            {photo ? <DraftPhoto blob={photo} alt="Выбранное фото" /> : existing ? <BoxPhoto box={existing} /> : (
               <span><Icon name="camera" size={28} />Выбрать фото<small>ваше любимое общее фото</small></span>
             )}
           </button>
@@ -113,7 +114,7 @@ export function BoxEditor({ start, onClose }: { start: Draft; onClose: () => voi
           if (!file) return
           try {
             const blob = await preparePhoto(file)
-            setPhoto({ blob, url: URL.createObjectURL(blob) })
+            setPhoto(blob)
           } catch {
             setError('Не удалось открыть фото')
           }

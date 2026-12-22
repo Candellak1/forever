@@ -27,7 +27,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
   const [shape, setShape] = useState<CircleShape>('circle')
   const [facing, setFacing] = useState<'user' | 'environment'>('user')
   const [switching, setSwitching] = useState(false)
-  const release = useRef<(() => void) | null>(null)
+  const recording = useRef<ReturnType<typeof circleStream> | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [stream, setStream] = useState<MediaStream | null>(null)
   const [phase, setPhase] = useState<'camera' | 'recording' | 'review'>('camera')
@@ -45,6 +45,11 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
   const review = useObjectUrl(result)
   const cameraActive = phase !== 'review'
   const mirrored = facing === 'user' && typeof HTMLCanvasElement.prototype.captureStream === 'function'
+
+  function releaseRecording() {
+    recording.current?.release()
+    recording.current = null
+  }
 
   useEffect(() => {
     if (!cameraActive) return
@@ -79,7 +84,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
         if (active.state !== 'inactive') active.stop()
         recorder.current = null
       }
-      release.current?.()
+      releaseRecording()
       if (acquired) stopTracks(acquired)
     }
   }, [attempt, cameraActive])
@@ -121,18 +126,22 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
     const stopWhenHidden = () => {
       if (document.hidden) stop()
     }
+    document.addEventListener('visibilitychange', stopWhenHidden)
+    return () => {
+      signalRecording('circle', false)
+      document.removeEventListener('visibilitychange', stopWhenHidden)
+    }
+  }, [phase])
+
+  useEffect(() => {
+    if (phase !== 'recording' || paused) return
     const timer = window.setInterval(() => {
       const elapsed = ((pauseAt.current || performance.now()) - elapsedFrom.current) / 1000
       setSeconds(Math.min(maxSeconds, elapsed))
       if (elapsed >= maxSeconds) stop()
     }, 100)
-    document.addEventListener('visibilitychange', stopWhenHidden)
-    return () => {
-      signalRecording('circle', false)
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', stopWhenHidden)
-    }
-  }, [phase])
+    return () => window.clearInterval(timer)
+  }, [phase, paused])
 
   function togglePause() {
     const active = recorder.current
@@ -146,6 +155,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       pauseAt.current = performance.now()
       setSeconds((pauseAt.current - elapsedFrom.current) / 1000)
     }
+    recording.current?.setPaused(Boolean(pauseAt.current))
     setPaused(Boolean(pauseAt.current))
   }
 
@@ -227,7 +237,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
     let instance: MediaRecorder
     try {
       const output = circleStream(previewRef.current, stream)
-      release.current = output.release
+      recording.current = output
       instance = new MediaRecorder(output.stream, { ...(mimeType && { mimeType }), videoBitsPerSecond: 1_600_000, audioBitsPerSecond: 96_000 })
       const parts: Blob[] = []
       let size = 0
@@ -244,7 +254,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       instance.onstop = () => {
         signalRecording('circle', false)
         recorder.current = null
-        release.current?.()
+        releaseRecording()
         setTorch(false)
         stopTracks(stream)
         setStream(null)
@@ -267,7 +277,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       setSeconds(0)
       setPhase('recording')
     } catch {
-      release.current?.()
+      releaseRecording()
       recorder.current = null
       setError('Запись недоступна в этом браузере. Попробуй открыть ссылку в другом браузере.')
     }
@@ -297,7 +307,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
           <VideoFrame shape={shape}><video data-mirrored={mirrored || undefined} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
         ) : <CirclePlayer shape={shape} src={review} label="Предпросмотр записи" />}
         {phase === 'recording' &&
-          <ShapeProgress shape={shape} read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
+          <ShapeProgress shape={shape} paused={paused} read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
       </div>
       {notice && <div role="status">{notice}</div>}
       {phase === 'camera' && (

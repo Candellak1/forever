@@ -1,5 +1,6 @@
+import { coverPage } from '../coverage'
 import { motion, useReducedMotion } from 'motion/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LOOP_PATH, MARK_HEART_PATH } from '../../brand/Brand'
 import './flow.css'
 
@@ -22,6 +23,10 @@ export function SplashScreen({ onDone, first = false }: { onDone: () => void; fi
   const overlayRef = useRef<SVGSVGElement>(null)
   const [leaving, setLeaving] = useState(false)
   const [flight, setFlight] = useState<Flight | null>(null)
+
+  useLayoutEffect(() => {
+    if (!leaving) return coverPage()
+  }, [leaving])
 
   const leave = useCallback(() => {
     if (leaving) return

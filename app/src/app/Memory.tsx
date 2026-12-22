@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useBack } from './back'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { DraftPhoto } from './DraftPhoto'
 import { preparePhoto } from '../chat/preparePhoto'
 import { useAttachment } from '../chat/useAttachment'
 import { addMemory, removeMemory, useChat, type ChatMsg, type Memory } from '../data/chat'
@@ -101,7 +102,8 @@ const MAX_SHOTS = 10
 
 function AddMemory({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
-  const [photos, setPhotos] = useState<{ blob: Blob; url: string }[]>([])
+  const nextId = useRef(0)
+  const [photos, setPhotos] = useState<{ id: number; blob: Blob }[]>([])
   const [text, setText] = useState('')
   const [date, setDate] = useState(today())
   const [busy, setBusy] = useState(false)
@@ -111,20 +113,21 @@ function AddMemory({ onClose }: { onClose: () => void }) {
     setError('')
     const room = MAX_SHOTS - photos.length
     if (files.length > room) setError(`В одно воспоминание помещается до ${MAX_SHOTS} фото`)
-    const added: { blob: Blob; url: string }[] = []
+    const added: typeof photos = []
     for (const file of files.slice(0, Math.max(0, room))) {
+      // The form may have closed while decoding the previous file.
+      if (!input.current) return
       try {
         const blob = await preparePhoto(file)
-        added.push({ blob, url: URL.createObjectURL(blob) })
+        added.push({ id: nextId.current++, blob })
       } catch (e) {
         setError(e instanceof Error && e.message ? e.message : 'Не удалось открыть фото')
       }
     }
     setPhotos((list) => [...list, ...added])
   }
-  const remove = (url: string) => {
-    URL.revokeObjectURL(url)
-    setPhotos((list) => list.filter((p) => p.url !== url))
+  const remove = (id: number) => {
+    setPhotos((list) => list.filter((p) => p.id !== id))
   }
   const save = async () => {
     if (busy || (!photos.length && !text.trim())) return
@@ -152,10 +155,10 @@ function AddMemory({ onClose }: { onClose: () => void }) {
         ) : (
           <div className="memory-shots">
             {photos.map((p, n) => (
-              <motion.span key={p.url} className="memory-shot" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} layout>
-                <img src={p.url} alt={`Фото ${n + 1}`} />
+              <motion.span key={p.id} className="memory-shot" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} layout>
+                <DraftPhoto blob={p.blob} alt={`Фото ${n + 1}`} />
                 {n === 0 && <small className="memory-cover">Обложка</small>}
-                <button type="button" aria-label={`Убрать фото ${n + 1}`} onClick={() => remove(p.url)}><Icon name="close" size={14} /></button>
+                <button type="button" aria-label={`Убрать фото ${n + 1}`} onClick={() => remove(p.id)}><Icon name="close" size={14} /></button>
               </motion.span>
             ))}
             {photos.length < MAX_SHOTS && (

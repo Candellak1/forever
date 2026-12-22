@@ -1,5 +1,6 @@
+import { coverPage } from '../app/coverage'
 import { motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../ui/Icons'
 import { useObjectUrl, useAttachment } from './useAttachment'
@@ -43,6 +44,7 @@ export function Thumbnail({ item, remove }: { item: Item; remove: () => void }) 
 
 // Камера на весь экран внутри приложения. Если браузер не дал камеру — системная съёмка.
 function CameraView({ capture, fallback, onClose }: { capture: (file: File) => void; fallback: () => void; onClose: () => void }) {
+  useLayoutEffect(coverPage, [])
   const video = useRef<HTMLVideoElement>(null)
   const [failed, fail] = useState(false)
   const [front, flip] = useState(false)

@@ -1,3 +1,4 @@
+import { useOpaqueSlide } from './coverage'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Wordmark } from '../brand/Brand'
@@ -213,6 +214,7 @@ function WallpaperPicker() {
 export function SettingsScreen({ onClose, focus, onPreviewGift }: { onClose: () => void; focus?: 'wallpaper'; onPreviewGift: () => void }) {
   const prefs = usePrefs()
   const { mode, admin } = useChat()
+  const onEntered = useOpaqueSlide()
   const [managing, setManaging] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -221,7 +223,7 @@ export function SettingsScreen({ onClose, focus, onPreviewGift }: { onClose: () 
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, focus])
   return (
-    <motion.section className="settings-screen" role="dialog" aria-label="Настройки" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 340, damping: 36 }}>
+    <motion.section className="settings-screen" role="dialog" aria-label="Настройки" onAnimationComplete={onEntered} initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 340, damping: 36 }}>
       <header className="settings-bar">
         <button className="icon-btn round-glass" aria-label="Назад" onClick={onClose}>
           <Icon name="back" />

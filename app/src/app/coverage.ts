@@ -1,3 +1,6 @@
+import { useIsPresent } from 'motion/react'
+import { useLayoutEffect, useRef } from 'react'
+
 // Notify only on transitions. A call may open on top of a photo.
 let covers = 0
 const listeners = new Set<() => void>()
@@ -22,5 +25,19 @@ export function observePage(update: (visible: boolean) => void) {
   return () => {
     listeners.delete(change)
     document.removeEventListener('visibilitychange', change)
+  }
+}
+
+// Keep the background moving throughout both slide transitions. Motion keeps
+// the panel mounted during exit, so unmount alone would resume it too late.
+export function useOpaqueSlide() {
+  const present = useIsPresent()
+  const release = useRef<(() => void) | undefined>(undefined)
+  useLayoutEffect(() => () => {
+    release.current?.()
+    release.current = undefined
+  }, [present])
+  return () => {
+    if (present) release.current ??= coverPage()
   }
 }

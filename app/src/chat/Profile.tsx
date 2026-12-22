@@ -1,3 +1,4 @@
+import { useOpaqueSlide } from '../app/coverage'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -95,6 +96,7 @@ export function ChatProfile({ name, avatarMediaId, status, messages, meId, onClo
   onClose: () => void
   onShow: (id: string) => void
 }) {
+  const onEntered = useOpaqueSlide()
   const [tab, setTab] = useState<Tab>('media')
   const [photo, setPhoto] = useState<ChatMsg | null>(null)
   const lists: Record<Tab, ChatMsg[]> = {
@@ -115,6 +117,7 @@ export function ChatProfile({ name, avatarMediaId, status, messages, meId, onClo
       className="chat-profile"
       role="dialog"
       aria-label={`Профиль: ${name}`}
+      onAnimationComplete={onEntered}
       initial={{ x: '100%' }}
       animate={{ x: 0 }}
       exit={{ x: '100%' }}

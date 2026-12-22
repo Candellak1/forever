@@ -1,4 +1,4 @@
-"""Two disposable, isolated Chromium profiles on loopback. Fake devices only."""
+"""Two disposable, isolated browser profiles on loopback. Fake devices only."""
 
 import argparse
 import json
@@ -98,7 +98,7 @@ def local_ice():
 
 
 @contextmanager
-def pair():
+def pair(*, webkit=False):
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw, local_ice() as ice:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -118,7 +118,10 @@ def pair():
         )
         try:
             assert server.stdout.readline() and server.poll() is None
-            browser = pw.chromium.launch(args=DEVICES, executable_path=os.getenv("CHROME_BIN"))
+            browser = (
+                pw.webkit.launch() if webkit
+                else pw.chromium.launch(args=DEVICES, executable_path=os.getenv("CHROME_BIN"))
+            )
             pages = []
             errors = []
             for profile in profiles:

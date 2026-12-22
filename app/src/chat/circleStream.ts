@@ -3,7 +3,7 @@ export function circleStream(video: HTMLVideoElement, source: MediaStream) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 640
   const context = canvas.getContext('2d')
-  if (!context || !canvas.captureStream) return { stream: source, release: () => {} }
+  if (!context || !canvas.captureStream) return { stream: source, setPaused: () => {}, release: () => {} }
   function draw() {
     if (video.readyState < 2) return
     const w = video.videoWidth
@@ -17,9 +17,19 @@ export function circleStream(video: HTMLVideoElement, source: MediaStream) {
   }
   draw()
   const output = canvas.captureStream(25)
-  const timer = window.setInterval(draw, 40)
+  let timer = window.setInterval(draw, 40)
   return {
     stream: new MediaStream([...output.getVideoTracks(), ...source.getAudioTracks()]),
+    setPaused(paused: boolean) {
+      // Only the recorder's copy stops. The live preview and camera stay on.
+      if (paused) {
+        window.clearInterval(timer)
+        timer = 0
+      } else if (!timer) {
+        draw()
+        timer = window.setInterval(draw, 40)
+      }
+    },
     release() {
       clearInterval(timer)
       output.getTracks().forEach(track => track.stop())
