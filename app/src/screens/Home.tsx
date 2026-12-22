@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { GlossyHeart, SOLID_HEART_PATH, SolidHeart, Wordmark } from '../brand/Brand'
 import { Sky } from '../app/Sky'
@@ -79,6 +79,13 @@ function Avatar({ name, photo, side, live }: { name: string; photo?: string; sid
   )
 }
 
+const HeartArtwork = memo(GlossyHeart)
+const burst = Array.from({ length: 9 }, (_, i) => {
+  const a = (-90 + (i - 4) * 22) * (Math.PI / 180)
+  const d = 50 + (i % 3) * 12
+  return { x: Math.cos(a) * d, y: Math.sin(a) * d, s: 10 + (i % 3) * 3 }
+})
+
 const HINT_KEY = 'forever.touch.hinted'
 
 // Сердце между двумя. Короткое нажатие — всплеск сердечек. Если зажать — «Касание»:
@@ -148,12 +155,6 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
         ? ''
         : 'Зажми сердце, чтобы коснуться'
 
-  const burst = Array.from({ length: 9 }, (_, i) => {
-    const a = (-90 + (i - 4) * 22) * (Math.PI / 180)
-    const d = 50 + (i % 3) * 12
-    return { x: Math.cos(a) * d, y: Math.sin(a) * d, s: 10 + (i % 3) * 3 }
-  })
-
   return (
     <>
       <button
@@ -183,7 +184,7 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
           </span>
         )}
         <motion.span key={beats} className="hero-heart-beat" animate={beats ? { scale: [1, 1.35, 0.95, 1.12, 1] } : {}} transition={{ duration: 0.7 }}>
-          <GlossyHeart size={56} />
+          <HeartArtwork size={56} />
         </motion.span>
         <AnimatePresence>
           {beats > 0 && !reduce && (
