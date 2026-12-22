@@ -1,3 +1,4 @@
+import { useAttachment } from './useAttachment'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useBack } from '../app/back'
@@ -14,14 +15,28 @@ const clock = (seconds: number) => {
  * Фото или видео на весь экран. Касание прячет и показывает панели,
  * смахивание вниз закрывает. У видео внизу тонкая полоса прогресса, её можно тянуть.
  */
-export function MediaViewer({ kind, src, author, at, onClose }: {
+export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
   kind: 'photo' | 'video'
   src: string
+  originalId?: string
   author: string
   at: number
   onClose: () => void
 }) {
   useBack(true, onClose)
+  const original = useAttachment({ mediaId: originalId })
+  const download = originalId ? original.src : src
+  const [decoded, setDecoded] = useState('')
+  useEffect(() => {
+    if (!original.src) return
+    let disposed = false
+    const image = new Image()
+    const url = original.src
+    image.src = url
+    const ready = () => { if (!disposed) setDecoded(url) }
+    void image.decode().then(ready, ready)
+    return () => { disposed = true }
+  }, [original.src])
   const [chrome, setChrome] = useState(true)
   const [closing, setClosing] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
@@ -81,15 +96,16 @@ export function MediaViewer({ kind, src, author, at, onClose }: {
           <b>{author}</b>
           <span>{new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} в {time(at)}</span>
         </div>
-        <a className="viewer-btn" href={src} download={kind === 'photo' ? 'forever-photo.jpg' : 'forever-video'} aria-label="Сохранить">
+        {original.failed ? <button className="viewer-btn" aria-label="Повторить загрузку оригинала" onClick={original.retry}>↻</button> :
+        <a className="viewer-btn" aria-disabled={!download} href={download} download={kind === 'photo' ? 'forever-photo.jpg' : 'forever-video'} aria-label="Сохранить">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" />
           </svg>
-        </a>
+        </a>}
       </header>
       <div ref={stage} className="viewer-stage">
         {kind === 'photo'
-          ? <img src={src} alt="Фото из переписки" draggable={false} />
+          ? <img src={decoded && decoded === original.src ? decoded : src} alt="Фото из переписки" draggable={false} />
           : <ViewerVideo src={src} chrome={chrome} onChrome={setChrome} />}
       </div>
     </div>,

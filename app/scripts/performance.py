@@ -14,7 +14,7 @@ def serve(route):
         return route.abort()
     path = url.split("?")[0][17:]
     if path.startswith("api/media/"):
-        requests.append(path)
+        requests.append(url)
         return route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="pink"/></svg>')
     file = (dist / (path or "index.html")).resolve()
     if file.is_relative_to(dist) and file.is_file():
@@ -62,8 +62,11 @@ with sync_playwright() as pw:
     page.wait_for_timeout(1800)
     print('return',gap(),errors,flush=True)
     assert abs(gap()) <= 2
+    assert all(url.endswith('?preview=1') for url in requests)
     page.locator('.photo-bubble').last.click()
     page.locator('.media-viewer').wait_for()
+    page.locator('.media-viewer a[href]').wait_for()
+    assert any('?preview' not in url for url in requests)
     page.keyboard.press('Escape')
     page.locator('.media-viewer').wait_for(state="detached")
     assert not errors

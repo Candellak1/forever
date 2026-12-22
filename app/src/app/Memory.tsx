@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useBack } from './back'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { preparePhoto } from '../chat/preparePhoto'
 import { useAttachment } from '../chat/useAttachment'
@@ -25,10 +25,18 @@ const shotsOf = (m: Memory): Shot[] => {
   return m.mediaId || m.localUrl ? [{ mediaId: m.mediaId, localUrl: m.localUrl }] : []
 }
 
-function MemoryPhoto({ shot }: { shot: Shot }) {
-  const { src, failed, retry } = useAttachment(shot, Boolean(shot.mediaId || shot.localUrl))
+function MemoryPhoto({ shot, cover = false }: { shot: Shot; cover?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [near, setNear] = useState(!cover)
+  useEffect(() => {
+    if (!cover || !ref.current?.parentElement) return
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: '400px' })
+    observer.observe(ref.current.parentElement)
+    return () => observer.disconnect()
+  }, [cover])
+  const { src, failed, retry } = useAttachment(shot, near, cover)
   if (failed) return <button className="polaroid-wait" onClick={retry}>Повторить</button>
-  return src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span className="polaroid-wait" />
+  return src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span ref={ref} className="polaroid-wait" />
 }
 
 function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }) {
@@ -50,7 +58,7 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
       <span className="tape" aria-hidden />
       {photo ? (
         <span className="polaroid-photo">
-          <MemoryPhoto shot={shots[0]} />
+          <MemoryPhoto cover shot={shots[0]} />
           {shots.length > 1 && <span className="polaroid-count" aria-hidden><Icon name="memory" size={13} />{shots.length}</span>}
         </span>
       ) : (

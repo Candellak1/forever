@@ -30,7 +30,7 @@ function useVisible<T extends Element>() {
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && setVisible(true), { rootMargin: '200px' })
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: '200px' })
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
@@ -39,7 +39,7 @@ function useVisible<T extends Element>() {
 
 function MediaTile({ m, onOpen }: { m: ChatMsg; onOpen: () => void }) {
   const [ref, visible] = useVisible<HTMLButtonElement>()
-  const { src, failed } = useAttachment(m, visible)
+  const { src, failed } = useAttachment(m, visible, m.kind === 'photo')
   const circle = m.kind === 'circle'
   const moving = circle || m.kind === 'video'
   return (

@@ -656,8 +656,8 @@ export function signalTyping(on: boolean) {
   ws.send(JSON.stringify({ type: 'typing', on }))
 }
 
-export async function mediaUrl(mediaId: string, signal?: AbortSignal): Promise<string | undefined> {
-  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}`, { headers: { 'x-forever-key': key ?? '' }, signal })
+export async function mediaUrl(mediaId: string, signal?: AbortSignal, preview = false): Promise<string | undefined> {
+  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}${preview ? "?preview=1" : ""}`, { headers: { 'x-forever-key': key ?? '' }, signal })
   return res.ok ? URL.createObjectURL(await res.blob()) : undefined
 }
 

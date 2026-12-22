@@ -1,3 +1,4 @@
+import { preview, forgetPreview } from './preview.mjs'
 // Сервер Forever для двоих: личные ссылки, переписка, реакции, медиа и обновления через WebSocket.
 // Запуск: npm run setup (один раз), затем npm run build && npm run server.
 // Данные лежат в server/data (папка в .gitignore): ключи ссылок хранятся только в виде хеша.
@@ -191,6 +192,7 @@ async function dropMediaFile(id) {
     console.error('Не удалось удалить файл', error?.message)
     return
   }
+  forgetPreview(id)
   delete db.media[id]
 }
 
@@ -837,7 +839,21 @@ route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
     return send(res, 404, { error: 'Файл не найден' })
   }
   const path = join(MEDIA, m.file)
-  const media = hosted ? await hosted.getMedia(m.file) : { size: statSync(path).size, stream: createReadStream(path) }
+  const read = () => hosted ? hosted.getMedia(m.file) : { size: statSync(path).size, stream: createReadStream(path) }
+  if (url.searchParams.get('preview') === '1' && m.type === 'image/jpeg') {
+    // Do not block messages or calls while the separate preview queue runs.
+    void preview(id, read, () => !res.destroyed && db.media[id] === m).then(data => {
+      if (res.destroyed) return
+      if (!data || db.media[id] !== m) return send(res, 404, { error: 'Файл не найден' })
+      res.writeHead(200, {
+        'content-type': m.type, 'content-length': data.length,
+        'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+      })
+      res.end(data)
+    }).catch(() => res.destroy())
+    return
+  }
+  const media = await read()
   res.writeHead(200, {
     'content-type': m.type, ...(media.size == null ? {} : { 'content-length': media.size }),
     'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
