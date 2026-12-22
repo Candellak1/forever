@@ -1,7 +1,7 @@
 """Run after npm run build with Python Playwright. No server or real data."""
 from pathlib import Path
 from statistics import median
-import sys, os, subprocess, io, wave
+import sys, os, subprocess, io, wave, base64
 from playwright.sync_api import sync_playwright
 
 dist = Path(__file__).resolve().parents[1] / "dist"
@@ -23,6 +23,8 @@ def serve(route):
         return route.abort()
     path = url.split("?")[0][17:]
     if path.startswith("api/media/"):
+        if "/clip" in url:
+            return route.fulfill(content_type=video_type, body=video_data)
         if "/voice" in url:
             return route.fulfill(content_type="audio/wav", body=voice.getvalue())
         requests.append(url)
@@ -42,8 +44,8 @@ with sync_playwright() as pw:
     page.add_init_script("""localStorage.setItem('forever.gift.done','1')
     const n = %d
     localStorage.setItem('forever.demo.chat', JSON.stringify(Array.from({length:n}, (_,i)=>({
-      id:'test'+i, author:i%%2?'a':'b', kind:i===2||i===100?'voice':i%%10===8?'photo':'text',
-      mediaId:i===2||i===100?'voice'+i:i%%10===8?'shot'+i:undefined, text:i===117?'Дальний результат':'Строка '+i, pinned:i===3,
+      id:'test'+i, author:i%%2?'a':'b', kind:location.search.includes('video=1')&&i===n-2?'video':i===2||i===100?'voice':i%%10===8?'photo':'text',
+      mediaId:location.search.includes('video=1')&&i===n-2?'clip':i===2||i===100?'voice'+i:i%%10===8?'shot'+i:undefined, text:i===117?'Дальний результат':'Строка '+i, pinned:i===3,
       createdAt:Date.now()-(n-i)*60000-3*86400000,readBy:['a','b'],reactions:{},status:'sent'
     }))))""" % count)
     page.add_init_script("""window.framesDrawn = 0
@@ -113,5 +115,42 @@ with sync_playwright() as pw:
     page.wait_for_function("JSON.parse(localStorage.getItem('forever.seen') || '[]').includes('test100')")
     assert page.locator('#m-test100 audio').evaluate('el => el.ended')
     print('search and voice chain OK',flush=True)
-    assert not errors
+    # Record an isolated colour swatch in the engine's own supported codec.
+    video_uri = page.evaluate("""async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width=320
+      canvas.height=180
+      const ctx = canvas.getContext('2d')
+      const stream = canvas.captureStream(12)
+      const recorder = new MediaRecorder(stream)
+      const chunks = []
+      recorder.ondataavailable = e => chunks.push(e.data)
+      const result = new Promise(resolve => {
+        recorder.onstop = () => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result)
+          reader.readAsDataURL(new Blob(chunks,{type:recorder.mimeType}))
+        }
+      })
+      recorder.start()
+      for (let i=0;i<20;i++) {
+        ctx.fillStyle = i%2 ? 'pink':'plum'
+        ctx.fillRect(0,0,320,180)
+        await new Promise(resolve=>setTimeout(resolve,100))
+      }
+      recorder.stop()
+      stream.getTracks().forEach(t=>t.stop())
+      return result
+    }""")
+    video_type = video_uri[5:].split(';')[0]
+    video_data = base64.b64decode(video_uri.split('base64,')[1])
+    page.goto('http://localhost/?chat=1&video=1')
+    page.locator('.video-bubble').last.click()
+    page.wait_for_function("document.querySelector('.viewer-stage video')?.currentTime > 0")
+    page.locator('.viewer-stage video').click()
+    page.wait_for_function("document.querySelector('.viewer-stage video')?.paused")
+    page.keyboard.press('Escape')
+    page.locator('.media-viewer').wait_for(state="detached")
+    print(video_type,'playback, pause and close OK', flush=True)
+    assert not errors, errors
     browser.close()
