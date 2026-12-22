@@ -1,3 +1,4 @@
+import { observePage } from '../app/coverage'
 import { circleStream } from './circleStream'
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { signalRecording, useChat, type ChatMsg } from '../data/chat'
@@ -352,6 +353,14 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
   const ref = useRef<HTMLVideoElement>(null)
   const active = Boolean(header)
   const { src, failed, retry } = useAttachment(m, visible || active)
+  useEffect(() => {
+    const player = ref.current
+    if (!player || active) return
+    return observePage(shown => {
+      if (!shown) player.pause()
+      else if (player.paused) void player.play().catch(() => undefined)
+    })
+  }, [src, active, visible])
   const shape = m.shape && Object.hasOwn(shapeNames, m.shape) ? m.shape as CircleShape : 'circle'
   const duration = m.duration ?? 0
   const remaining = Math.max(0, duration - elapsed)

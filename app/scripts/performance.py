@@ -1,31 +1,37 @@
 """Run after npm run build with Python Playwright. No server or real data."""
 from pathlib import Path
 from statistics import median
-import sys, os
+import sys, os, subprocess
 from playwright.sync_api import sync_playwright
 
 dist = Path(__file__).resolve().parents[1] / "dist"
 count = int(sys.argv[1]) if len(sys.argv)>1 else 500
 requests, errors = [], []
+jpeg = subprocess.check_output(["node", "-e", """require('sharp')({create:{width:640,height:360,channels:3,background:'pink'}})
+  .jpeg().toBuffer().then(data=>process.stdout.write(data))"""], cwd=dist.parent)
 
 def serve(route):
     url = route.request.url
+    if url.startswith(("blob:", "data:")):
+        return route.continue_()
     if not url.startswith("http://localhost/"):
         return route.abort()
     path = url.split("?")[0][17:]
     if path.startswith("api/media/"):
         requests.append(url)
-        return route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="pink"/></svg>')
+        return route.fulfill(content_type="image/jpeg", body=jpeg)
     file = (dist / (path or "index.html")).resolve()
     if file.is_relative_to(dist) and file.is_file():
         return route.fulfill(path=file)
     route.fulfill(status=404)
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path=os.getenv("CHROME_BIN"))
+    browser = pw.webkit.launch() if os.getenv("WEBKIT") else pw.chromium.launch(executable_path=os.getenv("CHROME_BIN"))
     page = browser.new_page(viewport={"width":375,"height":812}, service_workers="block")
     page.set_default_timeout(10000)
     page.route("**/*", serve)
+    page.on("requestfailed", lambda r: print('failed',r.url[:50],r.failure,flush=True))
+    page.on("console", lambda m: print(m.text[:180],flush=True) if m.type=="error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""localStorage.setItem('forever.gift.done','1')
     const n = %d
@@ -34,6 +40,12 @@ with sync_playwright() as pw:
       mediaId:i%%10===8?'shot'+i:undefined, text:'Строка '+i, pinned:i===3,
       createdAt:Date.now()-(n-i)*60000-3*86400000,readBy:['a','b'],reactions:{},status:'sent'
     }))))""" % count)
+    page.add_init_script("""window.framesDrawn = 0
+    const clear = CanvasRenderingContext2D.prototype.clearRect
+    CanvasRenderingContext2D.prototype.clearRect = function(...args) {
+      if (this.canvas.classList.contains('ambient')) window.framesDrawn++
+      return clear.apply(this,args)
+    }""")
     page.goto("http://localhost/?chat=1")
     page.locator('.history').wait_for()
     page.wait_for_timeout(2400)
@@ -63,11 +75,23 @@ with sync_playwright() as pw:
     print('return',gap(),errors,flush=True)
     assert abs(gap()) <= 2
     assert all(url.endswith('?preview=1') for url in requests)
+    print('photos',page.locator('.photo-bubble').count(),page.locator('.attachment-inline').count(),flush=True)
     page.locator('.photo-bubble').last.click()
     page.locator('.media-viewer').wait_for()
     page.locator('.media-viewer a[href]').wait_for()
     assert any('?preview' not in url for url in requests)
-    page.keyboard.press('Escape')
+    page.wait_for_timeout(450)
+    before = page.evaluate('framesDrawn')
+    page.wait_for_timeout(450)
+    assert before > 0 and page.evaluate('framesDrawn') == before
+    assert page.locator('.sky-blob').first.evaluate('el => getComputedStyle(el).animationPlayState') == 'paused'
+    page.mouse.move(160,320)
+    page.mouse.down()
+    page.mouse.move(160,510,steps=10)
+    page.mouse.up()
     page.locator('.media-viewer').wait_for(state="detached")
+    page.wait_for_timeout(200)
+    assert page.evaluate('framesDrawn') > before
+    print('covered 450ms: 0 frames, resumed', flush=True)
     assert not errors
     browser.close()

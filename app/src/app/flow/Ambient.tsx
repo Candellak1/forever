@@ -1,3 +1,4 @@
+import { observePage } from '../coverage'
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef } from 'react'
 import { currentSeason, type SeasonKind } from '../season'
@@ -98,6 +99,7 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
     let h = 0
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
     const resize = () => {
+      if (w && w === canvas.clientWidth && h === canvas.clientHeight) return
       w = canvas.clientWidth
       h = canvas.clientHeight
       canvas.width = w * dpr
@@ -213,17 +215,27 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
       last = performance.now()
       raf = requestAnimationFrame(frame)
     }
-    const onVisibility = () => (document.hidden ? cancelAnimationFrame(raf) : !still && start())
+    const onVisible = (visible: boolean) => {
+      if (!visible) cancelAnimationFrame(raf)
+      else if (!still) start()
+    }
+    const onVisibility = () => onVisible(!document.hidden)
     const onResize = () => {
       resize()
       if (still) frame(last)
     }
     window.addEventListener('resize', onResize)
-    document.addEventListener('visibilitychange', onVisibility)
+    // The call's own sky is above the page, so it remains animated.
+    const call = canvas.closest('.forever-call')
+    const stop = call ? undefined : observePage(onVisible)
+    if (call) {
+      document.addEventListener('visibilitychange', onVisibility)
+      onVisibility()
+    }
     if (still) frame(last)
-    else start()
     return () => {
       cancelAnimationFrame(raf)
+      stop?.()
       window.removeEventListener('resize', onResize)
       document.removeEventListener('visibilitychange', onVisibility)
     }

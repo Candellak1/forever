@@ -1,3 +1,4 @@
+import { coverPage } from '../app/coverage'
 import { useAttachment } from './useAttachment'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -39,6 +40,17 @@ export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
   }, [original.src])
   const [chrome, setChrome] = useState(true)
   const [closing, setClosing] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    if (closing || dragging) return
+    let release: (() => void) | undefined
+    const timer = window.setTimeout(() => { release = coverPage() }, 260)
+    return () => {
+      window.clearTimeout(timer)
+      release?.()
+    }
+  }, [closing, dragging])
+  const shade = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const swipe = useRef<{ id: number; y: number; dy: number } | null>(null)
   const close = () => {
@@ -70,19 +82,21 @@ export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
     if (!state || state.id !== event.pointerId || !element) return
     state.dy = Math.max(0, event.clientY - state.y)
     if (state.dy < 6) return
+    if (!dragging) setDragging(true)
     element.style.transition = 'none'
     element.style.translate = `0 ${state.dy}px`
-    element.parentElement!.style.setProperty('--fade', String(Math.max(0.2, 1 - state.dy / 400)))
+    shade.current?.setAttribute('style', 'opacity:' + Math.max(0.2, 1 - state.dy / 400))
   }
   const onUp = (event: ReactPointerEvent) => {
     const state = swipe.current
     const element = stage.current
     swipe.current = null
     if (!state || state.id !== event.pointerId || !element) return
+    setDragging(false)
     element.style.transition = ''
     if (state.dy > 110) return close()
     element.style.translate = ''
-    element.parentElement!.style.setProperty('--fade', '1')
+    shade.current?.removeAttribute('style')
     if (state.dy < 6 && kind === 'photo') setChrome(value => !value)
   }
 
@@ -90,6 +104,7 @@ export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
     <div className={`media-viewer ${chrome ? '' : 'bare'} ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true"
       aria-label={kind === 'photo' ? 'Фото' : 'Видео'}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <div className="viewer-shade" ref={shade} />
       <header className="viewer-top">
         <button type="button" className="viewer-btn" aria-label="Закрыть" onClick={close}><Icon name="back" /></button>
         <div className="viewer-title">
@@ -133,6 +148,12 @@ function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; 
     const element = video.current
     if (!element) return
     void element.play().catch(() => setPaused(true))
+    return () => window.clearTimeout(hide.current)
+  }, [src])
+
+  useEffect(() => {
+    const element = video.current
+    if (!element || paused) return
     let frame = 0
     // Полоса двигается плавно, а не раз в четверть секунды, как timeupdate.
     const tick = () => {
@@ -142,11 +163,8 @@ function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; 
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
-    return () => {
-      cancelAnimationFrame(frame)
-      window.clearTimeout(hide.current)
-    }
-  }, [src])
+    return () => cancelAnimationFrame(frame)
+  }, [src, paused])
 
   const toggle = () => {
     const element = video.current
@@ -181,7 +199,11 @@ function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; 
         onPause={() => setPaused(true)}
         onEnded={() => { setPaused(true); onChrome(true) }}
         onLoadedMetadata={event => setDuration(event.currentTarget.duration)}
-        onTimeUpdate={event => setCurrent(event.currentTarget.currentTime)} />
+        onTimeUpdate={event => {
+          const player = event.currentTarget
+          setCurrent(Math.floor(player.currentTime))
+          if (player.paused && player.duration && bar.current) bar.current.style.scale = `${player.currentTime / player.duration} 1`
+        }} />
       {paused && (
         <button type="button" className="viewer-play" aria-label="Смотреть" onClick={toggle}>
           <Icon name="play" size={30} />
