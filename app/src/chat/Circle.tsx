@@ -424,7 +424,7 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     void video.play().catch(() => setPaused(true))
   }
 
-  return <div ref={tile} className={'circle-bubble' + (active ? ' watching' : '')}>
+  return <div ref={tile} data-keep-row={active ? "circle" : undefined} className={'circle-bubble' + (active ? ' watching' : '')}>
     {failed || broken ? <button onClick={() => { setBroken(false); retry() }}>Кружок недоступен · Повторить</button> :
       <button type="button" disabled={!src} aria-label={active ? (paused ? 'Продолжить просмотр' : 'Приостановить просмотр') : 'Воспроизвести видеокружок'} onClick={tap}>
         <VideoFrame shape={shape}>

@@ -409,7 +409,7 @@ function Player({ src, duration, seed, wave, unheard, sender, createdAt, onPlay 
   }
 
   return (
-    <div className={`voice ${playing ? 'playing' : ''}`} ref={root} data-unheard={unheard}>
+    <div className={`voice ${playing ? 'playing' : ''}`} data-keep-row={header ? "voice" : undefined} ref={root} data-unheard={unheard}>
       <button
         className="voice-play"
         aria-label={playing ? 'Пауза' : 'Воспроизвести голосовое'}

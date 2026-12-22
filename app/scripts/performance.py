@@ -50,4 +50,21 @@ with sync_playwright() as pw:
       return times
     }""")
     print(count, 'rows',page.locator('.row-wrap').count(),'requests',len(requests),'input→rAF ms',round(median(timings),1),errors,flush=True)
+    def gap():
+        return page.locator('.history').evaluate('el => el.scrollHeight - el.scrollTop - el.clientHeight')
+    print('bottom',gap(),flush=True)
+    assert abs(gap()) <= 2 and len(requests) < count // 10
+    page.locator('.pinned-bar').click()
+    page.wait_for_timeout(800)
+    print('pin',page.locator('#m-test3').bounding_box(),flush=True)
+    assert 80 < page.locator('#m-test3').bounding_box()['y'] < 730
+    page.locator('.to-new').click()
+    page.wait_for_timeout(1800)
+    print('return',gap(),errors,flush=True)
+    assert abs(gap()) <= 2
+    page.locator('.photo-bubble').last.click()
+    page.locator('.media-viewer').wait_for()
+    page.keyboard.press('Escape')
+    page.locator('.media-viewer').wait_for(state="detached")
+    assert not errors
     browser.close()

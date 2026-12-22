@@ -1,3 +1,4 @@
+import { HistoryBlock } from './HistoryBlock'
 import { Calls, Phone } from './Calls'
 import { useBack } from '../app/back'
 import { AnimatePresence, motion } from 'motion/react'
@@ -38,6 +39,7 @@ import { usePrefs } from '../app/prefs'
 import { callDuration, dayLabel, lastSeenLabel, time } from './time'
 import './picker.css'
 
+const BLOCK = 16
 const removedLabel: Partial<Record<ChatMsg['kind'], string>> = { photo: 'Фото удалено', video: 'Видео удалено', voice: 'Голосовое удалено', circle: 'Видеокружок удалён', file: 'Файл удалён' }
 
 function messageLabel(message: ChatMsg) {
@@ -150,9 +152,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     [visible, query],
   )
   const hitId = hits.length ? hits[hits.length - 1 - Math.min(hitIndex, hits.length - 1)] : undefined
-  useEffect(() => {
-    if (hitId) document.getElementById(`m-${hitId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [hitId])
+
   const prefs = usePrefs()
   // Свежие сообщения (появившиеся после открытия чата) появляются с анимацией и могут запустить эффект.
   const [openedAt] = useState(() => Date.now() - 1500)
@@ -222,7 +222,44 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     setShowDown(!nearBottom.current)
   }
-  const toBottom = () => historyRef.current?.scrollTo({ top: historyRef.current.scrollHeight, behavior: 'smooth' })
+  const returning = useRef(0)
+  const cancelReturn = () => {
+    cancelAnimationFrame(returning.current)
+    returning.current = 0
+  }
+  useLayoutEffect(() => {
+    const root = historyRef.current!
+    const heights = new Map<Element, number>()
+    const observer = new ResizeObserver(entries => {
+      let above = 0
+      const top = root.getBoundingClientRect().top
+      for (const { target, contentRect } of entries) {
+        const previous = heights.get(target)
+        heights.set(target, contentRect.height)
+        if (previous !== undefined && target.getBoundingClientRect().top + previous <= top)
+          above += contentRect.height - previous
+      }
+      if (returning.current) return
+      if (nearBottom.current) root.scrollTop = root.scrollHeight
+      else if (above) root.scrollTop += above
+    })
+    for (const node of root.querySelectorAll('[data-start]')) observer.observe(node)
+    return () => observer.disconnect()
+  }, [visible.length])
+  useEffect(() => cancelReturn, [])
+  const toBottom = () => {
+    cancelReturn()
+    const root = historyRef.current!
+    const distance = Math.min(root.clientHeight * 1.5, root.scrollHeight - root.clientHeight - root.scrollTop)
+    const start = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - start) / 360))
+      root.scrollTop = root.scrollHeight - root.clientHeight - distance * (1 - t) ** 3
+      returning.current = t < 1 ? requestAnimationFrame(step) : 0
+      if (t === 1) nearBottom.current = true
+    }
+    returning.current = requestAnimationFrame(step)
+  }
 
   const flash = (t: string) => {
     setToast(t)
@@ -258,7 +295,18 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   }
 
   const byId = useMemo(() => new Map(chat.messages.map(m => [m.id, m])), [chat.messages])
-  const scrollToMsg = (id: string) => document.getElementById(`m-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const scrollToMsg = (id: string) => {
+    cancelReturn()
+    nearBottom.current = false
+    const row = document.getElementById('m-' + id)
+    if (row) return row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const i = visible.findIndex(m => m.id === id)
+    if (i >= 0) historyRef.current?.querySelector('[data-start="' + (i - i % BLOCK) + '"]')
+      ?.dispatchEvent(new CustomEvent('reveal', { detail: id }))
+  }
+  useEffect(() => {
+    if (hitId) scrollToMsg(hitId)
+  }, [hitId])
 
   const menuActions = (m: ChatMsg) => {
     const mine = m.author === me.id
@@ -303,12 +351,15 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   )
 
   const rows = useMemo(() => {
-    let lastDay = ''
-    return visible.map((m, i) => {
+    return Array.from({ length: Math.ceil(visible.length / BLOCK) }, (_, index) => {
+      const start = index * BLOCK
+      const end = start + BLOCK
+      return <HistoryBlock key={start} start={start} tail={end >= visible.length} estimate={BLOCK * 58}>
+        {() => visible.slice(start, end).map((m, offset) => {
+            const i = start + offset
             const day = dayLabel(m.createdAt)
-            const showDay = day !== lastDay
-            lastDay = day
             const prev = visible[i - 1]
+            const showDay = !prev || day !== dayLabel(prev.createdAt)
             const next = visible[i + 1]
             const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000 && dayLabel(x.createdAt) === day
             return (
@@ -316,6 +367,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
                 key={m.opId ?? m.id}
                 id={`m-${m.id}`}
                 className={m.author === me.id ? 'row-wrap out' : 'row-wrap in'}
+                style={offset === 0 && prev ? { marginTop: prev.author === m.author ? 3 : 4 } : undefined}
                 initial={m.createdAt >= openedAt ? (m.author === me.id ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
                 animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 30 }}
@@ -347,7 +399,9 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
                 />
               </motion.div>
             )
-          })
+          })}
+      </HistoryBlock>
+    })
   }, [visible, byId, me.id, partner, openedAt, selecting, search, query, hitId])
   return (
     <div className="chat-shell live" ref={shellRef}>
@@ -449,7 +503,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
           )}
         </AnimatePresence>
 
-        <main ref={historyRef} className="history" aria-label="Переписка" aria-live="polite" onScroll={onScroll}>
+        <main ref={historyRef} className="history" aria-label="Переписка" aria-live="polite" onScroll={onScroll} onTouchStart={cancelReturn} onWheel={cancelReturn}>
           {rows}
           {activityText && (
             <div className="row in">

@@ -45,7 +45,7 @@ export function PhotoBubble({ m, selecting, author }: { m: ChatMsg; selecting: b
   if (!src) return <span className="media-wait" aria-label={m.mediaId ? 'Загружаем фото…' : 'Фото'} />
   return (
     <>
-      <button type="button" className="photo-bubble" aria-label="Открыть фото" onClick={() => !selecting && setExpanded(true)}>
+      <button data-keep-row={expanded ? "viewer" : undefined} type="button" className="photo-bubble" aria-label="Открыть фото" onClick={() => !selecting && setExpanded(true)}>
         <img src={src} alt="" onError={() => setImageError(true)} />
       </button>
       {expanded && <MediaViewer kind="photo" src={src} author={author} at={m.createdAt} onClose={() => setExpanded(false)} />}
@@ -71,7 +71,7 @@ export function VideoBubble({ m, selecting, author }: { m: ChatMsg; selecting: b
   if (!src) return <span className="media-wait" aria-label="Загружаем видео…" />
   return (
     <>
-      <button type="button" className="photo-bubble video-bubble" aria-label="Смотреть видео" onClick={() => !selecting && setExpanded(true)}>
+      <button data-keep-row={expanded ? "viewer" : undefined} type="button" className="photo-bubble video-bubble" aria-label="Смотреть видео" onClick={() => !selecting && setExpanded(true)}>
         <video src={src + '#t=0.1'} muted playsInline preload="metadata" onError={() => setBroken(true)}
           onLoadedMetadata={event => { if (Number.isFinite(event.currentTarget.duration)) setLength(event.currentTarget.duration) }} />
         <span className="video-play" aria-hidden><Icon name="play" size={22} /></span>
