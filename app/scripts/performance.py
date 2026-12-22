@@ -43,11 +43,17 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""localStorage.setItem('forever.gift.done','1')
     const n = %d
-    localStorage.setItem('forever.demo.chat', JSON.stringify(Array.from({length:n}, (_,i)=>({
-      id:'test'+i, author:i%%2?'a':'b', kind:location.search.includes('video=1')&&i===n-2?'video':i===2||i===100?'voice':i%%10===8?'photo':'text',
-      mediaId:location.search.includes('video=1')&&i===n-2?'clip':i===2||i===100?'voice'+i:i%%10===8?'shot'+i:undefined, text:i===117?'Дальний результат':'Строка '+i, pinned:i===3,
-      createdAt:Date.now()-(n-i)*60000-3*86400000,readBy:['a','b'],reactions:{},status:'sent'
-    }))))""" % count)
+    const messages = location.search.includes('calendar=1')
+      ? Array.from({length:20}, (_,i)=>({
+          id:'day'+i, author:'b', kind:'text', text:'Строка '+i,
+          createdAt:new Date(2024,0,1,0,i-16).getTime(),readBy:['a','b'],reactions:{},status:'sent'
+        }))
+      : Array.from({length:n}, (_,i)=>({
+          id:'test'+i, author:i%%2?'a':'b', kind:location.search.includes('video=1')&&i===n-2?'video':i===2||i===100?'voice':i%%10===8?'photo':'text',
+          mediaId:location.search.includes('video=1')&&i===n-2?'clip':i===2||i===100?'voice'+i:i%%10===8?'shot'+i:undefined, text:i===117?'Дальний результат':'Строка '+i, pinned:i===3,
+          createdAt:Date.now()-(n-i)*60000-3*86400000,readBy:['a','b'],reactions:{},status:'sent'
+        }))
+    localStorage.setItem('forever.demo.chat', JSON.stringify(messages))""" % count)
     page.add_init_script("""window.framesDrawn = 0
     const clear = CanvasRenderingContext2D.prototype.clearRect
     CanvasRenderingContext2D.prototype.clearRect = function(...args) {
@@ -152,5 +158,14 @@ with sync_playwright() as pw:
     page.keyboard.press('Escape')
     page.locator('.media-viewer').wait_for(state="detached")
     print(video_type,'playback, pause and close OK', flush=True)
+    # One author sends every minute. Midnight coincides with the block boundary.
+    page.goto('http://localhost/?chat=1&calendar=1')
+    page.locator('#m-day15 .bubble.last').wait_for()
+    page.locator('#m-day16 .bubble.first').wait_for()
+    assert page.locator('.day-pill').count() == 2
+    assert '31 декабря' in page.locator('#m-day0 .day-pill').inner_text()
+    assert '1 января' in page.locator('#m-day16 .day-pill').inner_text()
+    assert page.locator('#m-day14 .bubble.last, #m-day17 .bubble.first').count() == 0
+    print('local midnight and year boundary OK', flush=True)
     assert not errors, errors
     browser.close()

@@ -3,6 +3,13 @@ const clockTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2
 
 export const time = (at: number) => clockTime.format(at)
 
+// Compare local calendar days without formatting dates for every neighbour.
+export function sameDay(at: number, other: number) {
+  const a = new Date(at)
+  const b = new Date(other)
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+}
+
 export function dayLabel(at: number, now = Date.now()) {
   const date = new Date(at)
   const today = new Date(now)

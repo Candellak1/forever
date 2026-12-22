@@ -37,7 +37,7 @@ import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
 import { ChatWallpaper } from '../app/Wallpaper'
 import { usePrefs } from '../app/prefs'
-import { callDuration, dayLabel, lastSeenLabel, time } from './time'
+import { callDuration, dayLabel, lastSeenLabel, sameDay, time } from './time'
 import './picker.css'
 
 const BLOCK = 16
@@ -373,11 +373,10 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
       return <HistoryBlock key={start} start={start} tail={end >= visible.length || [voiceIndex, nextVoice].some(i => i >= start && i < end)} estimate={BLOCK * 58}>
         {() => visible.slice(start, end).map((m, offset) => {
             const i = start + offset
-            const day = dayLabel(m.createdAt)
             const prev = visible[i - 1]
-            const showDay = !prev || day !== dayLabel(prev.createdAt)
+            const showDay = !prev || !sameDay(m.createdAt, prev.createdAt)
             const next = visible[i + 1]
-            const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000 && dayLabel(x.createdAt) === day
+            const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000
             return (
               <motion.div
                 key={m.opId ?? m.id}
@@ -388,12 +387,12 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
                 animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 30 }}
               >
-                {showDay && <div className="day-pill">{day}</div>}
+                {showDay && <div className="day-pill">{dayLabel(m.createdAt)}</div>}
                 <MessageRow
                   m={m}
                   mine={m.author === me.id}
                   first={showDay || !near(prev)}
-                  last={!near(next)}
+                  last={!near(next) || !sameDay(m.createdAt, next.createdAt)}
                   partnerId={partner.id}
                   meId={me.id}
                   reply={m.replyTo ? byId.get(m.replyTo) : undefined}
