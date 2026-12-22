@@ -25,6 +25,10 @@ export function markSeen(id: string) {
   listeners.forEach((l) => l())
 }
 
+export function hasSeen(id: string) {
+  return seen.has(id)
+}
+
 export function useSeen(id: string) {
   return useSyncExternalStore(
     (l) => {

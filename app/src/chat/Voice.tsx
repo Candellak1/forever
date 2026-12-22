@@ -495,7 +495,7 @@ function Player({ src, duration, seed, wave, unheard, sender, createdAt, onPlay 
   )
 }
 
-export function VoiceBubble({ m }: { m: ChatMsg }) {
+export function VoiceBubble({ m, onVoice }: { m: ChatMsg; onVoice?: (id: string) => void }) {
   const { src, failed, retry } = useAttachment(m)
   const { me, partner } = useChat()
   const heard = useSeen(m.id)
@@ -503,6 +503,7 @@ export function VoiceBubble({ m }: { m: ChatMsg }) {
   if (failed) return <button type="button" className="attachment-inline" onClick={retry}>Голосовое недоступно · Повторить</button>
   return <Player src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave}
     sender={mine ? me.name : partner.name} createdAt={m.createdAt} unheard={!heard && !mine && Boolean(m.mediaId)} onPlay={() => {
+    onVoice?.(m.id)
     markSeen(m.id)
     if (currentPrefs().heard) markHeard(m.id)
   }} />

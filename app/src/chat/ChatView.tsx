@@ -1,8 +1,9 @@
+import { hasSeen } from '../data/seen'
 import { HistoryBlock } from './HistoryBlock'
 import { Calls, Phone } from './Calls'
 import { useBack } from '../app/back'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   deleteMessage,
   dialPartner,
@@ -205,6 +206,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   }, [])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const nearBottom = useRef(true)
+  const followLatest = useRef(true)
   const [showDown, setShowDown] = useState(false)
 
   // Держим прокрутку внизу, если человек и так читал последние сообщения.
@@ -219,14 +221,16 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   const onScroll = () => {
     const el = historyRef.current
     if (!el) return
+    if (followLatest.current) return
     nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     setShowDown(!nearBottom.current)
   }
   const returning = useRef(0)
-  const cancelReturn = () => {
+  const cancelReturn = useCallback(() => {
+    followLatest.current = false
     cancelAnimationFrame(returning.current)
     returning.current = 0
-  }
+  }, [])
   useLayoutEffect(() => {
     const root = historyRef.current!
     const heights = new Map<Element, number>()
@@ -246,7 +250,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     for (const node of root.querySelectorAll('[data-start]')) observer.observe(node)
     return () => observer.disconnect()
   }, [visible.length])
-  useEffect(() => cancelReturn, [])
+  useEffect(() => cancelReturn, [cancelReturn])
   const toBottom = () => {
     cancelReturn()
     const root = historyRef.current!
@@ -256,7 +260,10 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
       const t = Math.min(1, Math.max(0, (now - start) / 360))
       root.scrollTop = root.scrollHeight - root.clientHeight - distance * (1 - t) ** 3
       returning.current = t < 1 ? requestAnimationFrame(step) : 0
-      if (t === 1) nearBottom.current = true
+      if (t === 1) {
+        followLatest.current = nearBottom.current = true
+        setShowDown(false)
+      }
     }
     returning.current = requestAnimationFrame(step)
   }
@@ -295,7 +302,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   }
 
   const byId = useMemo(() => new Map(chat.messages.map(m => [m.id, m])), [chat.messages])
-  const scrollToMsg = (id: string) => {
+  const scrollToMsg = useCallback((id: string) => {
     cancelReturn()
     nearBottom.current = false
     const row = document.getElementById('m-' + id)
@@ -303,9 +310,10 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     const i = visible.findIndex(m => m.id === id)
     if (i >= 0) historyRef.current?.querySelector('[data-start="' + (i - i % BLOCK) + '"]')
       ?.dispatchEvent(new CustomEvent('reveal', { detail: id }))
-  }
+  }, [cancelReturn, visible])
+  const revealHit = useEffectEvent(scrollToMsg)
   useEffect(() => {
-    if (hitId) scrollToMsg(hitId)
+    if (hitId) revealHit(hitId)
   }, [hitId])
 
   const menuActions = (m: ChatMsg) => {
@@ -350,11 +358,19 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     <span>{status || ' '}</span>
   )
 
+  // Voice playback chains to the next unheard recording, even across a gap
+  // of unmounted blocks. Preload that block while the current voice plays.
+  const [voiceId, setVoiceId] = useState('')
+  const voiceIndex = useMemo(() => voiceId ? visible.findIndex(m => m.id === voiceId) : -1, [voiceId, visible])
+  const nextVoice = useMemo(() => {
+    return voiceIndex < 0 ? -1 : visible.findIndex((m, i) => i > voiceIndex && m.kind === 'voice' &&
+      m.author !== me.id && !m.deleted && !m.mediaRemoved && m.mediaId && !hasSeen(m.id))
+  }, [voiceIndex, visible, me.id])
   const rows = useMemo(() => {
     return Array.from({ length: Math.ceil(visible.length / BLOCK) }, (_, index) => {
       const start = index * BLOCK
       const end = start + BLOCK
-      return <HistoryBlock key={start} start={start} tail={end >= visible.length} estimate={BLOCK * 58}>
+      return <HistoryBlock key={start} start={start} tail={end >= visible.length || [voiceIndex, nextVoice].some(i => i >= start && i < end)} estimate={BLOCK * 58}>
         {() => visible.slice(start, end).map((m, offset) => {
             const i = start + offset
             const day = dayLabel(m.createdAt)
@@ -386,6 +402,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
                   onTap={selecting ? () => setSelecting((s) => toggleSet(s!, m.id)) : undefined}
                   onLong={() => !selecting && !m.deleted && setMenuFor(m)}
                   onReact={(e) => react(m, e)}
+                  onVoice={setVoiceId}
                   onRetry={() => m.opId && retrySend(m.opId)}
                   onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
                   partner={partner}
@@ -402,7 +419,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
           })}
       </HistoryBlock>
     })
-  }, [visible, byId, me.id, partner, openedAt, selecting, search, query, hitId])
+  }, [visible, byId, me.id, partner, openedAt, selecting, search, query, hitId, voiceIndex, nextVoice, scrollToMsg])
   return (
     <div className="chat-shell live" ref={shellRef}>
       <ChatWallpaper />
@@ -503,7 +520,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
           )}
         </AnimatePresence>
 
-        <main ref={historyRef} className="history" aria-label="Переписка" aria-live="polite" onScroll={onScroll} onTouchStart={cancelReturn} onWheel={cancelReturn}>
+        <main ref={historyRef} className="history" aria-label="Переписка" aria-live="polite" onPointerDown={cancelReturn} onKeyDown={cancelReturn} onScroll={onScroll} onTouchStart={cancelReturn} onWheel={cancelReturn}>
           {rows}
           {activityText && (
             <div className="row in">
@@ -941,6 +958,7 @@ function MessageRow(props: {
   onTap?: () => void
   onLong: () => void
   onReact: (e: string) => void
+  onVoice: (id: string) => void
   onRetry: () => void
   onQuote: () => void
   partner: Member
@@ -974,7 +992,7 @@ function MessageRow(props: {
   let body: ReactNode
   if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
   else if (m.mediaRemoved) body = <span className="text deleted">{removedLabel[m.kind] ?? 'Файл удалён'}, чтобы освободить место</span>
-  else if (m.kind === 'voice') body = <VoiceBubble m={m} />
+  else if (m.kind === 'voice') body = <VoiceBubble m={m} onVoice={props.onVoice} />
   else if (m.kind === 'file') body = <FileBubble message={m} />
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />
   else if (m.kind === 'video') body = <VideoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />

@@ -1,7 +1,7 @@
 """Run after npm run build with Python Playwright. No server or real data."""
 from pathlib import Path
 from statistics import median
-import sys, os, subprocess
+import sys, os, subprocess, io, wave
 from playwright.sync_api import sync_playwright
 
 dist = Path(__file__).resolve().parents[1] / "dist"
@@ -9,6 +9,11 @@ count = int(sys.argv[1]) if len(sys.argv)>1 else 500
 requests, errors = [], []
 jpeg = subprocess.check_output(["node", "-e", """require('sharp')({create:{width:640,height:360,channels:3,background:'pink'}})
   .jpeg().toBuffer().then(data=>process.stdout.write(data))"""], cwd=dist.parent)
+
+voice = io.BytesIO()
+with wave.open(voice, 'wb') as sound:
+    sound.setparams((1, 2, 8000, 0, 'NONE', ''))
+    sound.writeframes(bytes(16000))
 
 def serve(route):
     url = route.request.url
@@ -18,6 +23,8 @@ def serve(route):
         return route.abort()
     path = url.split("?")[0][17:]
     if path.startswith("api/media/"):
+        if "/voice" in url:
+            return route.fulfill(content_type="audio/wav", body=voice.getvalue())
         requests.append(url)
         return route.fulfill(content_type="image/jpeg", body=jpeg)
     file = (dist / (path or "index.html")).resolve()
@@ -30,14 +37,13 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={"width":375,"height":812}, service_workers="block")
     page.set_default_timeout(10000)
     page.route("**/*", serve)
-    page.on("requestfailed", lambda r: print('failed',r.url[:50],r.failure,flush=True))
     page.on("console", lambda m: print(m.text[:180],flush=True) if m.type=="error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""localStorage.setItem('forever.gift.done','1')
     const n = %d
     localStorage.setItem('forever.demo.chat', JSON.stringify(Array.from({length:n}, (_,i)=>({
-      id:'test'+i, author:i%%2?'a':'b', kind:i%%10===8?'photo':'text',
-      mediaId:i%%10===8?'shot'+i:undefined, text:'Строка '+i, pinned:i===3,
+      id:'test'+i, author:i%%2?'a':'b', kind:i===2||i===100?'voice':i%%10===8?'photo':'text',
+      mediaId:i===2||i===100?'voice'+i:i%%10===8?'shot'+i:undefined, text:i===117?'Дальний результат':'Строка '+i, pinned:i===3,
       createdAt:Date.now()-(n-i)*60000-3*86400000,readBy:['a','b'],reactions:{},status:'sent'
     }))))""" % count)
     page.add_init_script("""window.framesDrawn = 0
@@ -48,7 +54,8 @@ with sync_playwright() as pw:
     }""")
     page.goto("http://localhost/?chat=1")
     page.locator('.history').wait_for()
-    page.wait_for_timeout(2400)
+    page.locator('.splash-screen').wait_for(state="detached")
+    page.wait_for_timeout(600)
     timings = page.evaluate("""async () => {
       const field=document.querySelector('textarea'), times=[]
       for(let i=0;i<9;i++){
@@ -93,5 +100,18 @@ with sync_playwright() as pw:
     page.wait_for_timeout(200)
     assert page.evaluate('framesDrawn') > before
     print('covered 450ms: 0 frames, resumed', flush=True)
+    page.locator('.calls [aria-label="Ещё"]').click()
+    page.get_by_text("Поиск по чату",exact=True).click()
+    page.locator('input[type=search]').fill('Дальний результат')
+    page.wait_for_timeout(850)
+    assert 60 < page.locator('#m-test117').bounding_box()['y'] < 730
+    page.locator('input[type=search]').fill('')
+    page.locator('.pinned-bar').click()
+    page.wait_for_timeout(800)
+    page.locator('#m-test2 .voice-play').click()
+    page.wait_for_function("document.querySelector('#m-test100 audio')?.ended")
+    page.wait_for_function("JSON.parse(localStorage.getItem('forever.seen') || '[]').includes('test100')")
+    assert page.locator('#m-test100 audio').evaluate('el => el.ended')
+    print('search and voice chain OK',flush=True)
     assert not errors
     browser.close()

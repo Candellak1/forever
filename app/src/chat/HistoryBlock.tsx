@@ -46,7 +46,7 @@ export function HistoryBlock({ start, tail, estimate, children }: {
     return () => cancelAnimationFrame(frame)
   }, [target])
 
-  return <div ref={block} data-start={start} style={{ flex: 'none', display: 'flow-root', height: mounted ? undefined : height }}>
+  return <div ref={block} data-start={start} style={{ flex: 'none', display: 'flex', flexDirection: 'column', height: mounted ? undefined : height }}>
     {mounted && children()}
   </div>
 }
