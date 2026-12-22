@@ -1,0 +1,53 @@
+"""Run after npm run build with Python Playwright. No server or real data."""
+from pathlib import Path
+from statistics import median
+import sys, os
+from playwright.sync_api import sync_playwright
+
+dist = Path(__file__).resolve().parents[1] / "dist"
+count = int(sys.argv[1]) if len(sys.argv)>1 else 500
+requests, errors = [], []
+
+def serve(route):
+    url = route.request.url
+    if not url.startswith("http://localhost/"):
+        return route.abort()
+    path = url.split("?")[0][17:]
+    if path.startswith("api/media/"):
+        requests.append(path)
+        return route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="pink"/></svg>')
+    file = (dist / (path or "index.html")).resolve()
+    if file.is_relative_to(dist) and file.is_file():
+        return route.fulfill(path=file)
+    route.fulfill(status=404)
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=os.getenv("CHROME_BIN"))
+    page = browser.new_page(viewport={"width":375,"height":812}, service_workers="block")
+    page.set_default_timeout(10000)
+    page.route("**/*", serve)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.add_init_script("""localStorage.setItem('forever.gift.done','1')
+    const n = %d
+    localStorage.setItem('forever.demo.chat', JSON.stringify(Array.from({length:n}, (_,i)=>({
+      id:'test'+i, author:i%%2?'a':'b', kind:i%%10===8?'photo':'text',
+      mediaId:i%%10===8?'shot'+i:undefined, text:'Строка '+i, pinned:i===3,
+      createdAt:Date.now()-(n-i)*60000-3*86400000,readBy:['a','b'],reactions:{},status:'sent'
+    }))))""" % count)
+    page.goto("http://localhost/?chat=1")
+    page.locator('.history').wait_for()
+    page.wait_for_timeout(2400)
+    timings = page.evaluate("""async () => {
+      const field=document.querySelector('textarea'), times=[]
+      for(let i=0;i<9;i++){
+        await new Promise(requestAnimationFrame)
+        const start=performance.now()
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'т'.repeat(i+1))
+        field.dispatchEvent(new Event('input',{bubbles:true}))
+        await new Promise(requestAnimationFrame)
+        times.push(performance.now()-start)
+      }
+      return times
+    }""")
+    print(count, 'rows',page.locator('.row-wrap').count(),'requests',len(requests),'input→rAF ms',round(median(timings),1),errors,flush=True)
+    browser.close()
