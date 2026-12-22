@@ -124,7 +124,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   const chat = useChat()
   const { me, partner } = chat
   const visible = useMemo(() => chat.messages.filter((m) => !m.hidden), [chat.messages])
-  const pinned = visible.find((m) => m.pinned && !m.deleted)
+  const pinned = useMemo(() => visible.find((m) => m.pinned && !m.deleted), [visible])
 
   const [draft, setDraft] = useState('')
   const [replyTo, setReplyTo] = useState<ChatMsg | null>(null)
@@ -257,7 +257,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     void toggleReaction(m.id, emoji).catch(() => flash('Не удалось изменить реакцию'))
   }
 
-  const byId = (id?: string) => (id ? chat.messages.find((m) => m.id === id) : undefined)
+  const byId = useMemo(() => new Map(chat.messages.map(m => [m.id, m])), [chat.messages])
   const scrollToMsg = (id: string) => document.getElementById(`m-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 
   const menuActions = (m: ChatMsg) => {
@@ -302,7 +302,53 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     <span>{status || ' '}</span>
   )
 
-  let lastDay = ''
+  const rows = useMemo(() => {
+    let lastDay = ''
+    return visible.map((m, i) => {
+            const day = dayLabel(m.createdAt)
+            const showDay = day !== lastDay
+            lastDay = day
+            const prev = visible[i - 1]
+            const next = visible[i + 1]
+            const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000 && dayLabel(x.createdAt) === day
+            return (
+              <motion.div
+                key={m.opId ?? m.id}
+                id={`m-${m.id}`}
+                className={m.author === me.id ? 'row-wrap out' : 'row-wrap in'}
+                initial={m.createdAt >= openedAt ? (m.author === me.id ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
+                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              >
+                {showDay && <div className="day-pill">{day}</div>}
+                <MessageRow
+                  m={m}
+                  mine={m.author === me.id}
+                  first={showDay || !near(prev)}
+                  last={!near(next)}
+                  partnerId={partner.id}
+                  meId={me.id}
+                  reply={m.replyTo ? byId.get(m.replyTo) : undefined}
+                  replyAuthor={(id) => (id === me.id ? 'Вы' : partner.name)}
+                  selected={selecting?.has(m.id)}
+                  onTap={selecting ? () => setSelecting((s) => toggleSet(s!, m.id)) : undefined}
+                  onLong={() => !selecting && !m.deleted && setMenuFor(m)}
+                  onReact={(e) => react(m, e)}
+                  onRetry={() => m.opId && retrySend(m.opId)}
+                  onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
+                  partner={partner}
+                  onReply={() => {
+                    setReplyTo(m)
+                    setEditing(null)
+                    inputRef.current?.focus()
+                  }}
+                  query={search ? query : undefined}
+                  hit={m.id === hitId}
+                />
+              </motion.div>
+            )
+          })
+  }, [visible, byId, me.id, partner, openedAt, selecting, search, query, hitId])
   return (
     <div className="chat-shell live" ref={shellRef}>
       <ChatWallpaper />
@@ -404,50 +450,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
         </AnimatePresence>
 
         <main ref={historyRef} className="history" aria-label="Переписка" aria-live="polite" onScroll={onScroll}>
-          {visible.map((m, i) => {
-            const day = dayLabel(m.createdAt)
-            const showDay = day !== lastDay
-            lastDay = day
-            const prev = visible[i - 1]
-            const next = visible[i + 1]
-            const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000 && dayLabel(x.createdAt) === day
-            return (
-              <motion.div
-                key={m.opId ?? m.id}
-                id={`m-${m.id}`}
-                className={m.author === me.id ? 'row-wrap out' : 'row-wrap in'}
-                initial={m.createdAt >= openedAt ? (m.author === me.id ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
-                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-              >
-                {showDay && <div className="day-pill">{day}</div>}
-                <MessageRow
-                  m={m}
-                  mine={m.author === me.id}
-                  first={showDay || !near(prev)}
-                  last={!near(next)}
-                  partnerId={partner.id}
-                  meId={me.id}
-                  reply={byId(m.replyTo)}
-                  replyAuthor={(id) => (id === me.id ? 'Вы' : partner.name)}
-                  selected={selecting?.has(m.id)}
-                  onTap={selecting ? () => setSelecting((s) => toggleSet(s!, m.id)) : undefined}
-                  onLong={() => !selecting && !m.deleted && setMenuFor(m)}
-                  onReact={(e) => react(m, e)}
-                  onRetry={() => m.opId && retrySend(m.opId)}
-                  onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
-                  partner={partner}
-                  onReply={() => {
-                    setReplyTo(m)
-                    setEditing(null)
-                    inputRef.current?.focus()
-                  }}
-                  query={search ? query : undefined}
-                  hit={m.id === hitId}
-                />
-              </motion.div>
-            )
-          })}
+          {rows}
           {activityText && (
             <div className="row in">
               <div className="bubble in v-tail first last typing-bubble" aria-hidden>

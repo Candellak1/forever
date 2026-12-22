@@ -1,3 +1,4 @@
+import { mergeHistory } from './merge'
 import { useSyncExternalStore } from 'react'
 import { demoNames } from './names'
 import { disconnectCall, leaveCall, receiveCallSignal, startCall, type CallKind, type CallSignal } from './calls'
@@ -213,7 +214,12 @@ function fromServer(m: ChatMsg): ChatMsg {
 
 async function sync() {
   const data = await api<{ seq: number; messages: ChatMsg[] }>(`/api/messages?after=${syncCursor}`)
-  data.messages.forEach(m => acceptMessage(fromServer(m)))
+  if (data.messages.length) {
+    const batch = data.messages.map(fromServer)
+    const messages = mergeHistory(state.messages, batch)
+    batch.forEach(acknowledge)
+    set({ messages })
+  }
   syncCursor = Math.max(syncCursor, data.seq)
 }
 
@@ -467,12 +473,17 @@ async function restoreOutbox() {
 function acceptMessage(message: ChatMsg) {
   const current = state.messages.find(m => m.id === message.id)
   if (current?.seq && message.seq && current.seq > message.seq) return
+  acknowledge(message)
+  upsert({ ...message, status: 'sent', error: undefined })
+}
+
+function acknowledge(message: ChatMsg) {
   const local = message.author === state.me.id && message.opId ? outbox.get(message.opId) : undefined
   if (local) {
     outbox.delete(local.opId)
     if (local.profile) void removePending(local.profile, local.opId).catch(() => undefined)
   }
-  upsert({ ...message, status: 'sent', error: undefined })
+
 }
 
 async function deliver(item: PendingMessage) {
