@@ -25,6 +25,7 @@ export type ChatMsg = {
   /** Файл удалён владельцем в админ-панели, чтобы освободить место. */
   mediaRemoved?: boolean
   localUrl?: string
+  pendingBlob?: Blob
   duration?: number
   callKind?: CallKind
   outcome?: 'answered' | 'declined' | 'cancelled' | 'missed'
@@ -209,7 +210,7 @@ export function pushApi<T>(path = '', init?: RequestInit) {
 
 function fromServer(m: ChatMsg): ChatMsg {
   if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
-  return { ...m, status: 'sent' }
+  return { ...m, pendingBlob: undefined, status: 'sent' }
 }
 
 async function sync() {
@@ -405,7 +406,8 @@ function pendingMessage(item: PendingMessage, status: SendStatus, error?: string
     shape: item.shape,
     topic: item.topic,
     gesture: item.gesture,
-    localUrl: existing?.localUrl ?? (item.blob ? URL.createObjectURL(item.blob) : undefined),
+    pendingBlob: state.mode === 'server' ? item.blob : undefined,
+    localUrl: state.mode === 'demo' && item.blob ? existing?.localUrl ?? URL.createObjectURL(item.blob) : undefined,
     createdAt: item.createdAt,
     reactions: {},
     readBy: [state.me.id],

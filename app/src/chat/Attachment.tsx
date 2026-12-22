@@ -36,7 +36,7 @@ export function AttachmentDialog({ title, children, onClose }: {
 }
 
 export function PhotoBubble({ m, selecting, author }: { m: ChatMsg; selecting: boolean; author: string }) {
-  const { src, failed, retry } = useAttachment(m, true, true)
+  const { src, failed, retry, local } = useAttachment(m, true, true)
   const [expanded, setExpanded] = useState(false)
   const [imageError, setImageError] = useState(false)
   if (failed || imageError) return (
@@ -48,7 +48,7 @@ export function PhotoBubble({ m, selecting, author }: { m: ChatMsg; selecting: b
       <button data-keep-row={expanded ? "viewer" : undefined} type="button" className="photo-bubble" aria-label="Открыть фото" onClick={() => !selecting && setExpanded(true)}>
         <img src={src} alt="" onError={() => setImageError(true)} />
       </button>
-      {expanded && <MediaViewer kind="photo" originalId={m.localUrl ? undefined : m.mediaId} src={src} author={author} at={m.createdAt} onClose={() => setExpanded(false)} />}
+      {expanded && <MediaViewer kind="photo" originalId={local ? undefined : m.mediaId} src={src} author={author} at={m.createdAt} onClose={() => setExpanded(false)} />}
     </>
   )
 }

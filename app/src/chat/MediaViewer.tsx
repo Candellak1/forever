@@ -53,9 +53,16 @@ export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
   const shade = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const swipe = useRef<{ id: number; y: number; dy: number } | null>(null)
+  const closingTimer = useRef(0)
+  const dragFrame = useRef(0)
+  useEffect(() => () => {
+    window.clearTimeout(closingTimer.current)
+    cancelAnimationFrame(dragFrame.current)
+  }, [])
   const close = () => {
+    if (closingTimer.current) return
     setClosing(true)
-    window.setTimeout(onClose, 180)
+    closingTimer.current = window.setTimeout(onClose, 180)
   }
 
   const closeRef = useRef(close)
@@ -81,23 +88,29 @@ export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
     const element = stage.current
     if (!state || state.id !== event.pointerId || !element) return
     state.dy = Math.max(0, event.clientY - state.y)
-    if (state.dy < 6) return
+    if (state.dy < 6 && !dragging) return
     if (!dragging) setDragging(true)
-    element.style.transition = 'none'
-    element.style.translate = `0 ${state.dy}px`
-    shade.current?.setAttribute('style', 'opacity:' + Math.max(0.2, 1 - state.dy / 400))
+    if (dragFrame.current) return
+    dragFrame.current = requestAnimationFrame(() => {
+      dragFrame.current = 0
+      element.style.transition = 'none'
+      element.style.translate = `0 ${state.dy}px`
+      if (shade.current) shade.current.style.opacity = String(Math.max(0.2, 1 - state.dy / 400))
+    })
   }
   const onUp = (event: ReactPointerEvent) => {
     const state = swipe.current
     const element = stage.current
-    swipe.current = null
     if (!state || state.id !== event.pointerId || !element) return
+    swipe.current = null
+    cancelAnimationFrame(dragFrame.current)
+    dragFrame.current = 0
     setDragging(false)
     element.style.transition = ''
-    if (state.dy > 110) return close()
+    if (event.type !== 'pointercancel' && state.dy > 110) return close()
     element.style.translate = ''
     shade.current?.removeAttribute('style')
-    if (state.dy < 6 && kind === 'photo') setChrome(value => !value)
+    if (!dragging && event.type !== 'pointercancel' && state.dy < 6 && kind === 'photo') setChrome(value => !value)
   }
 
   return createPortal(

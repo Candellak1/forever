@@ -15,3 +15,15 @@ test('batch keeps newer live events and matches pending sends by author and oper
   assert.equal(result[0].localUrl, local.localUrl)
   assert.equal(result[0].status, 'sent')
 })
+
+test('confirmed upload releases its pending bytes without touching other queued files', () => {
+  const blob = new Blob(['fixture'])
+  const local = { id: 'local', opId: '1', author: 'a', createdAt: 1, pendingBlob: blob }
+  const queued = { ...local, id: 'next', opId: '2', createdAt: 2 }
+  const list = mergeHistory([local, queued], [
+    { id: 'sent', opId: '1', author: 'a', createdAt: 1, seq: 1, mediaId: 'image' },
+  ])
+  assert.equal(list[0].pendingBlob, undefined)
+  assert.equal(list[1].pendingBlob, blob)
+  assert.equal(local.pendingBlob, blob)
+})

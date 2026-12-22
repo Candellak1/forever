@@ -17,7 +17,7 @@ export function mergeHistory(current: ChatMsg[], incoming: ChatMsg[]) {
     const old = list[i]
     if (old?.seq && m.seq && old.seq > m.seq) continue
     if (old) ids.delete(old.id)
-    list[i] = { ...old, ...m, localUrl: m.localUrl ?? old?.localUrl, status: 'sent', error: undefined }
+    list[i] = { ...old, ...m, localUrl: m.localUrl ?? old?.localUrl, pendingBlob: undefined, status: 'sent', error: undefined }
     index(list[i], i)
   }
   return list.sort(order)

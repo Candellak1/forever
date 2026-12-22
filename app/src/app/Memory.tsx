@@ -325,7 +325,9 @@ export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
 export async function saveMessageToMemory(m: ChatMsg) {
   const photo = m.kind === 'photo' && m.mediaId ? m.mediaId : undefined
   // В демо у фото нет серверного файла — берём локальную копию.
-  const blob = m.kind === 'photo' && !m.mediaId && m.localUrl ? await fetch(m.localUrl).then((r) => r.blob()) : undefined
+  const blob = m.kind === 'photo' && !m.mediaId
+    ? m.pendingBlob ?? (m.localUrl ? await fetch(m.localUrl).then(r => r.blob()) : undefined)
+    : undefined
   const label: Record<string, string> = { voice: 'Голосовое из чата', circle: 'Кружок из чата', file: m.text }
   const text = m.kind === 'text' || m.kind === 'gesture' ? m.text : m.kind === 'photo' ? '' : (label[m.kind] ?? '')
   await addMemory({ mediaId: photo, blob, text, date: new Date(m.createdAt).toISOString().slice(0, 10), messageId: m.id })

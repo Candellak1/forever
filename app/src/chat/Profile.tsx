@@ -98,7 +98,7 @@ export function ChatProfile({ name, avatarMediaId, status, messages, meId, onClo
   const [tab, setTab] = useState<Tab>('media')
   const [photo, setPhoto] = useState<ChatMsg | null>(null)
   const lists: Record<Tab, ChatMsg[]> = {
-    media: messages.filter((m) => (m.kind === 'photo' || m.kind === 'video' || m.kind === 'circle') && (m.mediaId || m.localUrl)),
+    media: messages.filter((m) => (m.kind === 'photo' || m.kind === 'video' || m.kind === 'circle') && (m.mediaId || m.localUrl || m.pendingBlob)),
     files: messages.filter((m) => m.kind === 'file'),
     voice: messages.filter((m) => m.kind === 'voice'),
   }
