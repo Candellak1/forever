@@ -1,5 +1,5 @@
 """Compare production builds locally with seeded particles and explicit frame times."""
-import os, sys
+import json, os, sys
 from pathlib import Path
 from statistics import median
 from playwright.sync_api import sync_playwright
@@ -119,12 +119,17 @@ with sync_playwright() as pw:
             # Separate contexts keep demo replies and renderer state out of the next scene.
             page=browser.new_page(viewport={'width':375,'height':812},device_scale_factor=2,service_workers='block')
             page.route('**/*',serve)
-            page.add_init_script(init+effect_probe)
+            # Start both builds with the same unread incoming message.
+            incoming = """
+            const rows=JSON.parse(localStorage.getItem('forever.demo.chat'))
+            rows.push({id:'incoming',author:'b',kind:'text',text:%s,createdAt:Date.now(),
+              readBy:['b'],reactions:{},status:'sent'})
+            localStorage.setItem('forever.demo.chat', JSON.stringify(rows))
+            """ % json.dumps(phrase)
+            page.add_init_script(init+effect_probe+incoming)
             page.goto('http://localhost/?chat=1&time=day&season=snow')
             page.locator('.history').wait_for()
             page.locator('.splash-screen').wait_for(state='detached')
-            page.locator('textarea').first.fill(phrase)
-            page.locator('[aria-label="Отправить"]').click()
             page.wait_for_function('!!window.drawEffect',timeout=4000)
             frames, hashes, draws=page.evaluate(effect_frames)
             assert len(set(hashes))>3 and hashes[-1]==0
