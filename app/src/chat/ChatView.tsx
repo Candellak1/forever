@@ -1,5 +1,4 @@
 import { hasSeen } from '../data/seen'
-import { recentStart } from '../data/merge'
 import { History } from './HistoryBlock'
 import { revealMessage } from './historyWindow'
 import { Calls, Phone } from './Calls'
@@ -164,21 +163,32 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   const hitId = hits.length ? hits[hits.length - 1 - Math.min(hitIndex, hits.length - 1)] : undefined
 
   const prefs = usePrefs()
-  // Свежие сообщения (появившиеся после открытия чата) появляются с анимацией и могут запустить эффект.
+  // Время открытия управляет только появлением пузырей.
   const [openedAt] = useState(() => Date.now() - 1500)
   const [effect, setEffect] = useState<{ kind: EffectKind; id: number } | null>(null)
-  const played = useRef(new Set<string>())
+  const lastChecked = useRef<string | null>(null)
   useEffect(() => {
-    if (!prefs.effects) return
-    for (let i = recentStart(visible, openedAt); i < visible.length; i++) {
+    // Проверяем только новые записи. При входе показываем последний эффект
+    // среди непрочитанных, даже если сообщение пришло до открытия чата.
+    const previous = lastChecked.current
+    let newest: string | null = null
+    for (let i = visible.length - 1; i >= 0; i--) {
       const m = visible[i]
-      const key = m.opId ?? m.id
-      if (m.createdAt < openedAt || m.kind !== 'text' || m.deleted || played.current.has(key)) continue
-      played.current.add(key)
+      // Локальная очередь может переместиться после подтверждения сервером.
+      if (m.status && m.status !== 'sent') continue
+      newest ??= m.id
+      if (!prefs.effects || m.id === previous) break
+      if (m.author !== partner.id) continue
+      if (m.readBy.includes(me.id)) break
+      if (m.kind !== 'text' || m.deleted) continue
       const kind = effectFor(m.text)
-      if (kind) setEffect({ kind, id: Date.now() })
+      if (kind) {
+        setEffect({ kind, id: Date.now() })
+        break
+      }
     }
-  }, [visible, openedAt, prefs.effects])
+    lastChecked.current = newest
+  }, [visible, me.id, partner.id, prefs.effects])
 
   // Кнопка «Назад» закрывает верхний уровень чата: меню, шторки, панели, поиск, выбор, профиль.
   useBack(Boolean(menuFor), () => setMenuFor(null))

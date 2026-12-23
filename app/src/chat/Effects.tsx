@@ -2,8 +2,7 @@ import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef } from 'react'
 import { observePage } from '../app/coverage'
 
-// Эффекты на слова: новое сообщение с ключевой фразой один раз запускает сцену на весь экран.
-// Срабатывают только на свежие сообщения (свои и входящие), история при открытии чата их не повторяет.
+// Непрочитанное сообщение с ключевой фразой запускает сцену у получателя.
 
 export type EffectKind = 'hearts' | 'kisses' | 'float' | 'confetti' | 'fireworks' | 'hugs'
 

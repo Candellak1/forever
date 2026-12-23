@@ -190,8 +190,9 @@ def run(browser, opt):
             sender.locator(selector + " .st.read").wait_for()
             durations.append(round(1000*(monotonic()-began)))
             if effect:
-                for page in pages:
-                    page.locator(".effect-layer").wait_for(state="attached")
+                receiver.locator(".effect-layer").wait_for(state="attached")
+                # The first client sends every tenth message in this scenario.
+                assert sender.locator(".effect-layer").count() == 0
             assert not errors, errors
             if (i+1) % 30 == 0:
                 print("delivered and read", i+1, "seconds", round(monotonic()-start, 1), flush=True)
@@ -213,7 +214,7 @@ def run(browser, opt):
                 stats["taskMsPerSecond"] = round(task*1000/elapsed)
             if opt.measure_work:
                 counts = pages[i].evaluate("window.work")
-                assert counts["effectFrames"] or opt.text_only
+                assert bool(counts["effectFrames"]) == (i == 1 and not opt.text_only)
                 receipts = sorted(pages[i].evaluate("window.receipts"))
                 assert len(receipts) == (total+1-i)//2
                 if receipts:
