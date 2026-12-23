@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { mediaUrl, type ChatMsg } from '../data/chat'
+import { useContext, useEffect, useState } from 'react'
+import { ChatPreviews } from './previews'
+import { mediaBlob, type ChatMsg } from '../data/chat'
 
 export function useObjectUrl(blob: Blob | null) {
   const [preview, setPreview] = useState<{ blob: Blob; src: string }>()
@@ -15,6 +16,7 @@ export function useObjectUrl(blob: Blob | null) {
 }
 
 export function useAttachment(m: Pick<ChatMsg, 'mediaId' | 'localUrl' | 'opId' | 'pendingBlob'>, enabled = true, preview = false) {
+  const previews = useContext(ChatPreviews)
   const [result, setResult] = useState<{ id: string; src?: string }>()
   const [attempt, setAttempt] = useState(0)
   // An acknowledgement drops the Blob from history. Keep a playing element's
@@ -28,11 +30,13 @@ export function useAttachment(m: Pick<ChatMsg, 'mediaId' | 'localUrl' | 'opId' |
     if (!enabled || localUrl || !mediaId) return
     const controller = new AbortController()
     let objectUrl: string | undefined
-    void mediaUrl(mediaId, controller.signal, preview).then((src) => {
-      if (controller.signal.aborted) {
-        if (src) URL.revokeObjectURL(src)
-        return
-      }
+    const key = 'photo:' + mediaId
+    const cached = preview && previews?.get(key)
+    const source = cached ? Promise.resolve(cached) : mediaBlob(mediaId, controller.signal, preview)
+    void source.then((data) => {
+      if (controller.signal.aborted) return
+      if (preview && data && !cached) previews?.put(key, data)
+      const src = data && URL.createObjectURL(data)
       objectUrl = src
       setResult({ id: mediaId, src })
     }, () => {
@@ -45,12 +49,13 @@ export function useAttachment(m: Pick<ChatMsg, 'mediaId' | 'localUrl' | 'opId' |
         setResult(current => current?.src === objectUrl ? undefined : current)
       }
     }
-  }, [enabled, localUrl, mediaId, attempt, preview])
+  }, [enabled, localUrl, mediaId, attempt, preview, previews])
   return {
     local: Boolean(localUrl),
     src: localUrl ?? (result && result.id === mediaId ? result.src : undefined),
     failed: !localUrl && Boolean(result && result.id === mediaId && !result.src),
     retry: () => {
+      if (preview && mediaId) previews?.remove('photo:' + mediaId)
       setResult(undefined)
       setAttempt((value) => value + 1)
     },

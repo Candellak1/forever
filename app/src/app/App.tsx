@@ -133,7 +133,7 @@ export function App() {
       {(stage === 'main' || stage === 'splash') && (
         <div className={`app-shell ${prefs.glass ? 'glass' : ''} ${stage === 'splash' ? 'arriving' : ''} ${landed ? 'landed' : ''}`}>
           {tab === 'chat' ? (
-            <ChatView onBack={() => setTab('home')} onWallpaper={() => setSettings('wallpaper')} onSaveToMemory={(m) => saveMessageToMemory(m)} />
+            <ChatView key={chat.mode + chat.me.id} onBack={() => setTab('home')} onWallpaper={() => setSettings('wallpaper')} onSaveToMemory={(m) => saveMessageToMemory(m)} />
           ) : (
             <>
               <div className="app-page">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatMsg } from '../data/chat'
-import { useAttachment, useObjectUrl } from './useAttachment'
+import { useVideoFrame } from './useVideoFrame'
+import { useAttachment } from './useAttachment'
 import { Icon } from '../ui/Icons'
 import './attachment.css'
 import { useBack } from '../app/back'
@@ -77,21 +78,7 @@ export function VideoBubble({ m, selecting, author }: { m: ChatMsg; selecting: b
     return () => observer.disconnect()
   }, [])
   const { src, failed, retry } = useAttachment(m, near || expanded)
-  const [frame, setFrame] = useState<{ source: string; blob: Blob }>()
-  const poster = useObjectUrl(frame?.source === src ? frame?.blob ?? null : null)
-  const snapshot = (video: HTMLVideoElement) => {
-    if (!src || !video.videoWidth || !video.videoHeight || video.readyState < 2) return
-    const canvas = document.createElement('canvas')
-    const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight))
-    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
-    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    try {
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-      canvas.toBlob(blob => { if (blob) setFrame({ source: src, blob }) }, 'image/jpeg', 0.96)
-    } catch { /* Keep the native first frame if this codec cannot be drawn. */ }
-  }
+  const { poster, snapshot } = useVideoFrame(m.mediaId, Boolean(m.duration))
   const [length, setLength] = useState(m.duration)
   const [broken, setBroken] = useState(false)
   if (failed || broken) return (

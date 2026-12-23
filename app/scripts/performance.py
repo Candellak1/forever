@@ -1,7 +1,8 @@
 """Run after npm run build with Python Playwright. No server or real data."""
 from pathlib import Path
 from statistics import median
-import sys, os, subprocess, io, wave, base64
+import sys, os, subprocess, io, wave
+from synthetic_video import record_clip
 from playwright.sync_api import sync_playwright
 
 dist = Path(__file__).resolve().parents[1] / "dist"
@@ -122,34 +123,7 @@ with sync_playwright() as pw:
     assert page.locator('#m-test100 audio').evaluate('el => el.ended')
     print('search and voice chain OK',flush=True)
     # Record an isolated colour swatch in the engine's own supported codec.
-    video_uri = page.evaluate("""async () => {
-      const canvas = document.createElement('canvas')
-      canvas.width=320
-      canvas.height=180
-      const ctx = canvas.getContext('2d')
-      const stream = canvas.captureStream(12)
-      const recorder = new MediaRecorder(stream)
-      const chunks = []
-      recorder.ondataavailable = e => chunks.push(e.data)
-      const result = new Promise(resolve => {
-        recorder.onstop = () => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(reader.result)
-          reader.readAsDataURL(new Blob(chunks,{type:recorder.mimeType}))
-        }
-      })
-      recorder.start()
-      for (let i=0;i<20;i++) {
-        ctx.fillStyle = i%2 ? 'pink':'plum'
-        ctx.fillRect(0,0,320,180)
-        await new Promise(resolve=>setTimeout(resolve,100))
-      }
-      recorder.stop()
-      stream.getTracks().forEach(t=>t.stop())
-      return result
-    }""")
-    video_type = video_uri[5:].split(';')[0]
-    video_data = base64.b64decode(video_uri.split('base64,')[1])
+    video_type, video_data = record_clip(page)
     page.goto('http://localhost/?chat=1&video=1')
     page.locator('.video-bubble').last.click()
     page.wait_for_function("document.querySelector('.viewer-stage video')?.currentTime > 0")

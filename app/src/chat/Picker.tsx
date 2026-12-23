@@ -26,8 +26,8 @@ function videoLength(blob: Blob) {
   })
 }
 
-export function FileBubble({ message }: { message: ChatMsg }) {
-  const { src, failed, retry } = useAttachment(message)
+export function FileBubble({ message, enabled = true }: { message: ChatMsg; enabled?: boolean }) {
+  const { src, failed, retry } = useAttachment(message, enabled)
   if (failed) return <button onClick={retry}>Загрузить повторно</button>
   return <a className="file-link" href={src} download={message.text}><Icon name="clip" />{message.text}</a>
 }

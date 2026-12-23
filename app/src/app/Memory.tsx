@@ -37,7 +37,7 @@ function MemoryPhoto({ shot, cover = false }: { shot: Shot; cover?: boolean }) {
   }, [cover])
   const { src, failed, retry } = useAttachment(shot, near, cover)
   if (failed) return <button className="polaroid-wait" onClick={retry}>Повторить</button>
-  return src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span ref={ref} className="polaroid-wait" />
+  return src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span ref={ref} className="polaroid-wait" style={near ? undefined : { animationPlayState: 'paused' }} />
 }
 
 function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }) {
@@ -75,6 +75,10 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
 function ShotCarousel({ shots }: { shots: Shot[] }) {
   const track = useRef<HTMLSpanElement>(null)
   const [index, setIndex] = useState(0)
+  const onScroll = (element: HTMLSpanElement) => {
+    const slide = Math.round(element.scrollLeft / Math.max(1, element.clientWidth))
+    setIndex(Math.max(0, Math.min(shots.length - 1, slide)))
+  }
   const go = (next: number) => {
     const element = track.current
     if (!element) return
@@ -82,8 +86,12 @@ function ShotCarousel({ shots }: { shots: Shot[] }) {
   }
   return (
     <span className="polaroid-photo carousel">
-      <span ref={track} className="carousel-track" onScroll={(e) => setIndex(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}>
-        {shots.map((shot, n) => <span key={shot.mediaId ?? shot.localUrl ?? n} className="carousel-slide"><MemoryPhoto shot={shot} /></span>)}
+      <span ref={track} className="carousel-track" onScroll={(e) => onScroll(e.currentTarget)}>
+        {shots.map((shot, n) => (
+          <span key={shot.mediaId ?? shot.localUrl ?? n} className="carousel-slide">
+            {Math.abs(index - n) <= 1 && <MemoryPhoto shot={shot} />}
+          </span>
+        ))}
       </span>
       {shots.length > 1 && (
         <>

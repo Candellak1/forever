@@ -25,6 +25,7 @@ import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { TypingHearts } from '../screens/Chat'
 import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceButton } from './Voice'
+import { ChatPreviews, PreviewCache } from './previews'
 import { PhotoBubble, VideoBubble } from './Attachment'
 import { MessageReactions, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
@@ -121,7 +122,14 @@ function replyCaption(partner: Member) {
   return name ? `Ответ ${name}` : `Ответ · ${partner.name}`
 }
 
-export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => Promise<void>; onWallpaper?: () => void }) {
+type ChatProps = { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => Promise<void>; onWallpaper?: () => void }
+
+export function ChatView(props: ChatProps) {
+  const [previews] = useState(() => new PreviewCache())
+  return <ChatPreviews.Provider value={previews}><ChatScreen {...props} /></ChatPreviews.Provider>
+}
+
+function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   useEffect(observeOpenChat, [])
   useEffect(() => () => signalTyping(false), [])
   const chat = useChat()
@@ -718,7 +726,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
             name={partner.name}
             avatarMediaId={partner.avatarMediaId}
             status={statusLine}
-            messages={visible.filter((m) => !m.deleted)}
+            messages={visible}
             meId={me.id}
             onClose={() => setProfile(false)}
             onShow={(id) => {

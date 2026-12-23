@@ -343,8 +343,9 @@ function playNextUnheard(from: HTMLElement | null) {
   next?.querySelector<HTMLButtonElement>('.voice-play')?.click()
 }
 
-function Player({ src, duration, seed, wave, unheard, sender, createdAt, onPlay }: {
+function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt, onPlay }: {
   src?: string
+  enabled: boolean
   duration: number
   seed: string
   wave?: string
@@ -361,7 +362,7 @@ function Player({ src, duration, seed, wave, unheard, sender, createdAt, onPlay 
   const [pos, setPos] = useState(0)
   const [rate, setRate] = useState(savedRate)
   const [loaded, setLoaded] = useState(0)
-  const heights = useMemo(() => (wave ? decodeWave(wave) : bars(seed)), [wave, seed])
+  const heights = useMemo(() => enabled ? (wave ? decodeWave(wave) : bars(seed)) : [], [enabled, wave, seed])
   const total = duration || loaded
   const progress = total ? Math.min(1, pos / total) : 0
 
@@ -495,13 +496,13 @@ function Player({ src, duration, seed, wave, unheard, sender, createdAt, onPlay 
   )
 }
 
-export function VoiceBubble({ m, onVoice }: { m: ChatMsg; onVoice?: (id: string) => void }) {
-  const { src, failed, retry } = useAttachment(m)
+export function VoiceBubble({ m, enabled = true, onVoice }: { m: ChatMsg; enabled?: boolean; onVoice?: (id: string) => void }) {
+  const { src, failed, retry } = useAttachment(m, enabled)
   const { me, partner } = useChat()
   const heard = useSeen(m.id)
   const mine = m.author === me.id
   if (failed) return <button type="button" className="attachment-inline" onClick={retry}>Голосовое недоступно · Повторить</button>
-  return <Player src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave}
+  return <Player enabled={enabled} src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave}
     sender={mine ? me.name : partner.name} createdAt={m.createdAt} unheard={!heard && !mine && Boolean(m.mediaId)} onPlay={() => {
     onVoice?.(m.id)
     markSeen(m.id)
