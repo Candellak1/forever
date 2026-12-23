@@ -6,6 +6,8 @@ export type PendingMessage = Outgoing & {
   profile: string
   opId: string
   createdAt: number
+  // Older queued messages and captions retain the original FIFO treatment.
+  independent?: boolean
   error?: string
 }
 

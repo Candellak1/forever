@@ -5,6 +5,7 @@ import { preview, forgetPreview } from './preview.mjs'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createZip } from './zip.mjs'
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { unlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -824,7 +825,25 @@ route('POST', /^\/api\/read$/, async (req, res, me) => {
   send(res, 200, { ok: true })
 })
 
-route('POST', /^\/api\/media$/, async (req, res, me) => {
+// Keep at most one upload body per participant in memory. An aborted or
+// stalled upload must not own the state queue while waiting on either network.
+const uploads = new Map()
+function queueUpload(req, res, me) {
+  const previous = uploads.get(me.id) ?? Promise.resolve()
+  const task = previous.then(async () => {
+    if (res.destroyed || authorize(req, res) !== me) return
+    await receiveUpload(req, res, me)
+  }).catch(() => {
+    if (res.destroyed || res.headersSent) return
+    send(res, hosted ? 503 : 500, { error: 'Не получилось загрузить файл. Попробуйте ещё раз.' })
+  }).finally(() => {
+    if (uploads.get(me.id) === task) uploads.delete(me.id)
+  })
+  uploads.set(me.id, task)
+  return task
+}
+
+async function receiveUpload(req, res, me) {
   const type = String(req.headers['content-type'] ?? '').split(';')[0].trim()
   if (!Object.hasOwn(MEDIA_TYPES, type)) return send(res, 415, { error: 'Этот формат не поддерживается' })
   const ext = MEDIA_TYPES[type]
@@ -840,27 +859,60 @@ route('POST', /^\/api\/media$/, async (req, res, me) => {
     if (size > MAX_MEDIA) return send(res, 413, { error: 'Файл слишком большой' })
     chunks.push(c)
   }
-  const bytes = Buffer.concat(chunks)
+  const bytes = Buffer.concat(chunks, size)
+  chunks.length = 0
   if (!bytes.length) return send(res, 400, { error: 'Пустой файл' })
   if (type.startsWith('image/') && !isImage(type, bytes)) return send(res, 415, { error: 'Не удалось прочитать фото' })
   const digest = operation && sha(bytes).toString('hex')
-  if (operation) {
-    const existing = Object.entries(db.media).find(([, media]) => media.owner === me.id && media.operation === operation)
-    if (existing) {
-      const [mediaId, media] = existing
-      return media.type === type && media.digest === digest
-        ? send(res, 200, { mediaId })
-        : send(res, 409, { error: 'Файл этой попытки уже сохранён' })
-    }
-  }
   const id = operation ? sha(JSON.stringify([me.id, operation, type, digest])).toString('hex') : randomUUID()
   const file = id + ext
-  if (hosted) await hosted.putMedia(file, type, bytes)
-  else writeFileSync(join(MEDIA, file), bytes)
-  db.media[id] = { type, owner: me.id, file, operation, digest, size: bytes.length, createdAt: Date.now() }
-  await save()
-  send(res, 200, { mediaId: id })
-})
+
+  // Both checks run against committed state, including key rotation, pause
+  // and a possible reload after a hosted write conflict.
+  function canStore() {
+    if (authorize(req, res) !== me) return false
+    if (!operation) return true
+    const existing = Object.entries(db.media).find(([, media]) => media.owner === me.id && media.operation === operation)
+    if (!existing) return true
+    const [mediaId, media] = existing
+    if (media.type === type && media.digest === digest) send(res, 200, { mediaId })
+    else send(res, 409, { error: 'Файл этой попытки уже сохранён' })
+    return false
+  }
+
+  if (!await withState(canStore)) return
+  async function commit() {
+    if (!canStore()) return
+    db.media[id] = { type, owner: me.id, file, operation, digest, size, createdAt: Date.now() }
+    try {
+      await save()
+    } catch (error) {
+      // Only this entry changed. Never restore a snapshot from before the upload.
+      delete db.media[id]
+      throw error
+    }
+    send(res, 200, { mediaId: id })
+    return true
+  }
+
+  let committed = false
+  try {
+    if (hosted) await hosted.putMedia(file, type, bytes)
+    else await writeFile(join(MEDIA, file), bytes)
+    committed = await withState(commit)
+  } finally {
+    // A hosted save can succeed but lose its response. Reload before removing
+    // an unreferenced object. If its status is unknown, preserve it for retry.
+    if (!committed && await withState(() => !db.media[id]).catch(() => false)) {
+      try {
+        if (hosted) await hosted.deleteMedia(file)
+        else await unlink(join(MEDIA, file))
+      } catch {
+        console.error('Не удалось очистить незавершённую загрузку')
+      }
+    }
+  }
+}
 
 function isImage(type, bytes) {
   if (type === 'image/jpeg') return bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
@@ -950,25 +1002,48 @@ async function sendBackup(req, res, token) {
   }
 }
 
+function authorize(req, res, session = false) {
+  const me = memberByKey(req.headers['x-forever-key'])
+  if (!me) return send(res, 401, { error: 'Откройте свою личную ссылку ещё раз' })
+  if (db.paused && !isOwner(me) && !session) return send(res, 423, { error: 'Forever отдыхает', paused: true })
+  return me
+}
+
+async function refreshState() {
+  if (!refreshNeeded) return
+  db = await hosted.load()
+  refreshNeeded = false
+  for (const ws of sockets) ws.close(1012, 'refresh')
+}
+
+function serialize(action) {
+  const result = queue.then(action)
+  queue = result.catch(() => {})
+  return result
+}
+
+function withState(action) {
+  return serialize(async () => {
+    await refreshState()
+    return action()
+  })
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://local')
   if (url.pathname === '/health' && req.method === 'GET') return send(res, 200, { ok: true })
   if (url.pathname.startsWith('/backup/') && req.method === 'GET') return sendBackup(req, res, url.pathname.slice(8))
   if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname)
-  const me = memberByKey(req.headers['x-forever-key'])
-  if (!me) return send(res, 401, { error: 'Откройте свою личную ссылку ещё раз' })
-  if (db.paused && !isOwner(me) && url.pathname !== '/api/session') return send(res, 423, { error: 'Forever отдыхает', paused: true })
+  const me = authorize(req, res, url.pathname === '/api/session')
+  if (!me) return
+  if (req.method === 'POST' && url.pathname === '/api/media') return queueUpload(req, res, me)
   for (const r of routes) {
     const m = req.method === r.method && url.pathname.match(r.pattern)
     if (!m) continue
     const handle = async () => {
       let previous
       try {
-        if (refreshNeeded) {
-          db = await hosted.load()
-          refreshNeeded = false
-          for (const ws of sockets) ws.close(1012, 'refresh')
-        }
+        await refreshState()
         if (req.method !== 'GET') previous = structuredClone(db)
         await r.handler(req, res, me, url, m.slice(1))
       } catch (error) {
@@ -979,9 +1054,7 @@ const server = createServer(async (req, res) => {
       }
     }
     if (!hosted && req.method === 'GET') return handle()
-    const result = queue.then(handle)
-    queue = result.catch(() => {})
-    return result
+    return serialize(handle)
   }
   send(res, 404, { error: 'Не найдено' })
 })

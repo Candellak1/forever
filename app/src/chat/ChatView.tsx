@@ -297,7 +297,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
       setEditing(null)
     } else {
       nearBottom.current = true
-      sendMessage({ kind: 'text', text, replyTo: replyTo?.id })
+      sendMessage({ kind: 'text', text, replyTo: replyTo?.id }, { afterAttachments: items.length > 0 })
       setReplyTo(null)
     }
     setDraft('')

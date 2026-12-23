@@ -385,9 +385,10 @@ async function openSession() {
 // ——— Отправка с повтором: один opId на все попытки ———
 const outbox = new Map<string, PendingMessage>()
 const saving = new Set<string>()
-let flushing = false
-let sendRetryTimer = 0
-let sendBackoff = 1000
+// One sender for uploads and ordered groups, one for standalone messages.
+// Retries on either connection must not stall or reset the other sender.
+const senders = [false, true].map(independent => ({ independent, active: false, timer: 0, backoff: 1000 }))
+type Sender = typeof senders[number]
 let authReady = false
 let latestQueuedAt = 0
 
@@ -422,7 +423,7 @@ function pendingMessage(item: PendingMessage, status: SendStatus, error?: string
   })
 }
 
-export function sendMessage(outgoing: Outgoing) {
+export function sendMessage(outgoing: Outgoing, { afterAttachments = false } = {}) {
   latestQueuedAt = Math.max(Date.now(), latestQueuedAt + 1)
   const item: PendingMessage = { ...outgoing, profile: '', opId: uid(), createdAt: latestQueuedAt }
   if (state.mode === 'demo') {
@@ -435,6 +436,9 @@ export function sendMessage(outgoing: Outgoing) {
     }, 350)
     return
   }
+  // Keep the relative order of messages composed offline. A separate online
+  // text may reach the server before a large attachment finishes uploading.
+  item.independent = navigator.onLine && !item.blob && !afterAttachments
   outbox.set(item.opId, item)
   pendingMessage(item, 'sending')
   void enqueue(item)
@@ -453,7 +457,7 @@ async function enqueue(item: PendingMessage) {
   } finally {
     saving.delete(item.opId)
   }
-  void flushQueue()
+  flushQueue()
 }
 
 async function restoreOutbox() {
@@ -494,7 +498,7 @@ function acknowledge(message: ChatMsg) {
 
 }
 
-async function deliver(item: PendingMessage) {
+async function deliver(item: PendingMessage, sender: Sender) {
   const { opId, kind } = item
   if (kind === 'voice' || kind === 'circle') {
     mediaUploads.set(opId, kind)
@@ -512,7 +516,7 @@ async function deliver(item: PendingMessage) {
       body: JSON.stringify({ opId, kind, text: item.text, replyTo: item.replyTo, mediaId, duration: item.duration, wave: item.wave, shape: item.shape, topic: item.topic, gesture: item.gesture }),
     })
     acceptMessage(fromServer(message))
-    sendBackoff = 1000
+    sender.backoff = 1000
     return true
   } catch (error) {
     if (!outbox.has(opId)) return true
@@ -520,8 +524,11 @@ async function deliver(item: PendingMessage) {
     if (!status || status === 401 || status === 408 || status === 429 || status >= 500) {
       pendingMessage(item, 'queued')
       if (status !== 401 && navigator.onLine) {
-        sendRetryTimer = window.setTimeout(() => { sendRetryTimer = 0; void flushQueue() }, sendBackoff)
-        sendBackoff = Math.min(sendBackoff * 2, 15000)
+        sender.timer = window.setTimeout(() => {
+          sender.timer = 0
+          void flushSender(sender)
+        }, sender.backoff)
+        sender.backoff = Math.min(sender.backoff * 2, 15000)
       }
       return false
     }
@@ -541,24 +548,31 @@ export function retrySend(opId: string) {
   void enqueue(item)
 }
 
-async function flushQueue() {
-  if (flushing || !authReady || !navigator.onLine || state.authError || sendRetryTimer) return
-  flushing = true
+async function flushSender(sender: Sender) {
+  if (sender.active || sender.timer || !authReady || !navigator.onLine || state.authError) return
+  sender.active = true
   try {
     for (const item of outbox.values()) {
-      if (saving.has(item.opId) || !navigator.onLine) break
-      if (!item.error && !await deliver(item)) break
+      if (Boolean(item.independent) !== sender.independent) continue
+      if (saving.has(item.opId) || !navigator.onLine || state.authError) break
+      if (!item.error && !await deliver(item, sender)) break
     }
   } finally {
-    flushing = false
+    sender.active = false
   }
 }
 
+function flushQueue() {
+  for (const sender of senders) void flushSender(sender)
+}
+
 function resumeSending() {
-  window.clearTimeout(sendRetryTimer)
-  sendRetryTimer = 0
-  sendBackoff = 1000
-  void flushQueue()
+  for (const sender of senders) {
+    window.clearTimeout(sender.timer)
+    sender.timer = 0
+    sender.backoff = 1000
+  }
+  flushQueue()
 }
 
 // ——— Действия с сообщением ———
