@@ -29,7 +29,7 @@ const glyphs: Partial<Record<EffectKind, string[]>> = {
 }
 const confettiColors = ['#f2a6c8', '#c9618f', '#ffd36e', '#a9d8ff', '#c7a4f0', '#ff9a8b', '#ffffff']
 
-type P = { x: number; y: number; vx: number; vy: number; s: number; r: number; vr: number; g: string; life: number; max: number; color: string; w: number; h: number }
+type P = { x: number; y: number; vx: number; vy: number; s: number; r: number; vr: number; g: string; font?: string; life: number; max: number; color: string; w: number; h: number }
 
 export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id: number } | null; onDone: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -100,6 +100,8 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
       if (painted) ctx.clearRect(0, 0, w, h)
       painted = false
       let alive = 0
+      let burstColor = ''
+      let burstAlpha = -1
       for (const p of parts) {
         p.life += dt
         if (p.life < 0 || p.life > p.max) continue
@@ -128,8 +130,9 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
           p.x += p.vx * dt
           p.y += p.vy * dt
           if (outside(p, p.s + 1)) continue
-          ctx.globalAlpha = Math.max(0, fade)
-          ctx.fillStyle = p.color
+          // A burst shares its paint. Keep individual arcs and blending order.
+          if (burstAlpha !== fade) ctx.globalAlpha = burstAlpha = fade
+          if (burstColor !== p.color) ctx.fillStyle = burstColor = p.color
           ctx.beginPath()
           ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2)
           ctx.fill()
@@ -142,7 +145,7 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
           ctx.globalAlpha = Math.max(0, fade)
           ctx.translate(p.x, p.y)
           ctx.rotate(p.r)
-          ctx.font = `${p.s}px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif`
+          ctx.font = p.font ??= `${p.s}px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif`
           ctx.fillText(p.g, 0, 0)
           ctx.restore()
         }
@@ -155,6 +158,8 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
     return () => {
       stop()
       cancelAnimationFrame(raf)
+      // Discard the full-screen backing store even if the detached node survives a GC cycle.
+      canvas.width = 0
     }
   }, [effect, reduce])
 

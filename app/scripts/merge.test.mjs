@@ -1,6 +1,42 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compactMessage, mergeHistory } from '../src/data/merge.ts'
+import { compactMessage, mergeHistory, mergeOne, recentStart } from '../src/data/merge.ts'
+
+test('single updates match a stable chronological sort without mutating earlier snapshots', () => {
+  const rows = [
+    { id: 'hidden', hidden: true, seq: 1 },
+    { id: 'first', createdAt: 1, seq: 2 },
+    { id: 'local', author: 'a', createdAt: 3, opId: 'pending', localUrl: 'blob:local' },
+    { id: 'other', author: 'b', createdAt: 3, opId: 'pending', seq: 3 },
+    { id: 'end', createdAt: 5, seq: 4 },
+  ]
+  let list = rows
+  for (const msg of [
+    { id: 'last', createdAt: 6, seq: 5 },
+    { id: 'other', seq: 6, readBy: ['a','b'] },
+    { id: 'delayed', createdAt: 2, seq: 7 },
+    { id: 'confirmed', opId: 'pending', author: 'a', createdAt: 3, seq: 8 },
+    { id: 'moved', createdAt: 8, seq: 9 },
+    { id: 'moved', createdAt: 1, seq: 10 },
+  ]) {
+    const snapshot = structuredClone(list)
+    const expected = list.slice()
+    const at = expected.findIndex(m => m.id === msg.id ||
+      (msg.opId && m.opId === msg.opId && m.author === msg.author))
+    if (at < 0) expected.push(msg)
+    else expected[at] = { ...expected[at], ...msg, localUrl: msg.localUrl ?? expected[at].localUrl }
+    expected.sort((a,b) => (a.createdAt ?? 0)-(b.createdAt ?? 0) || (a.seq ?? 0)-(b.seq ?? 0))
+    const updated = mergeOne(list, msg)
+    assert.deepEqual(updated, expected)
+    assert.deepEqual(list, snapshot)
+    list = updated
+  }
+  assert.equal(list.find(m => m.id === 'confirmed').localUrl, 'blob:local')
+  assert.equal(list.find(m => m.id === 'end'), rows.at(-1))
+  assert.deepEqual(list.slice(recentStart(list, 3)).map(m => m.id), ['other', 'confirmed', 'end', 'last'])
+  assert.equal(recentStart(list, 9), list.length)
+  assert.equal(recentStart([], 3), 0)
+})
 
 test('batch keeps newer live events and matches pending sends by author and operation', () => {
   const local = { id: 'local', opId: '1', author: 'a', createdAt: 1, localUrl: 'blob:pending' }

@@ -229,7 +229,9 @@ with sync_playwright() as pw:
     browser = pw.webkit.launch() if os.getenv('WEBKIT') else pw.chromium.launch(executable_path=os.getenv('CHROME_BIN'))
     for legacy in (True, False):
         result = run(browser, legacy)
-        assert result['events'] == result['sorts'] == (UNREAD if legacy else 1)
+        assert result['events'] == (UNREAD if legacy else 1)
+        # A single receipt preserves the ordering of this fixture's distinct timestamps.
+        assert result['sorts'] == (0 if legacy else 1)
     mixed_clients(browser)
     demo(browser)
     browser.close()

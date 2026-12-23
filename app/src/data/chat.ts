@@ -1,4 +1,4 @@
-import { compactMessage, mergeHistory } from './merge'
+import { compactMessage, mergeHistory, mergeOne, messageOrder } from './merge'
 import { useSyncExternalStore } from 'react'
 import { demoNames } from './names'
 import { disconnectCall, leaveCall, receiveCallSignal, startCall, type CallKind, type CallSignal } from './calls'
@@ -176,12 +176,7 @@ function set(patch: Partial<State>) {
   listeners.forEach((l) => l())
 }
 function upsert(msg: ChatMsg) {
-  const list = state.messages.slice()
-  const i = list.findIndex((m) => m.id === msg.id || (msg.opId && m.opId === msg.opId && m.author === msg.author))
-  if (i >= 0) list[i] = { ...list[i], ...msg, localUrl: msg.localUrl ?? list[i].localUrl }
-  else list.push(msg)
-  list.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.seq ?? 0) - (b.seq ?? 0))
-  set({ messages: list })
+  set({ messages: mergeOne(state.messages, msg) })
   if (state.mode === 'demo') persistDemo()
 }
 
@@ -490,9 +485,10 @@ function accountScope() {
 let profileScope: Promise<string> | undefined
 
 function pendingMessage(item: PendingMessage, status: SendStatus, error?: string) {
-  const existing = state.messages.find(m => m.id === 'local-' + item.opId)
+  const id = 'local-' + item.opId
+  const existing = state.mode === 'demo' && item.blob ? state.messages.findLast(m => m.id === id) : undefined
   upsert({
-    id: 'local-' + item.opId,
+    id,
     opId: item.opId,
     author: state.me.id,
     kind: item.kind,
@@ -575,7 +571,7 @@ async function restoreOutbox() {
 function acceptMessage(message: ChatMsg) {
   if (message.seq) lastSeq = Math.max(lastSeq, message.seq)
   compactMessage(message)
-  const current = state.messages.find(m => m.id === message.id)
+  const current = state.messages.findLast(m => m.id === message.id)
   if (current?.seq && message.seq && current.seq >= message.seq) return
   acknowledge(message)
   upsert({ ...message, pendingBlob: undefined, status: 'sent', error: undefined })
@@ -956,7 +952,7 @@ function loadDemo() {
         m.localUrl = undefined
       }
     }
-    set({ messages: saved?.length ? saved : demoSeed() })
+    set({ messages: saved?.length ? saved.sort(messageOrder) : demoSeed() })
   } catch {
     set({ messages: demoSeed() })
   }
