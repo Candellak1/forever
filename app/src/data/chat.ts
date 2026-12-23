@@ -1,4 +1,4 @@
-import { mergeHistory } from './merge'
+import { compactMessage, mergeHistory } from './merge'
 import { useSyncExternalStore } from 'react'
 import { demoNames } from './names'
 import { disconnectCall, leaveCall, receiveCallSignal, startCall, type CallKind, type CallSignal } from './calls'
@@ -44,7 +44,7 @@ export type ChatMsg = {
   hidden?: boolean
   pinned?: boolean
   reactions: Record<string, string[]>
-  readBy: string[]
+  readBy: readonly string[]
   status?: SendStatus
   error?: string
 }
@@ -212,16 +212,19 @@ export function pushApi<T>(path = '', init?: RequestInit) {
   return api<T>('/api/push' + path, init)
 }
 
-function fromServer(m: ChatMsg): ChatMsg {
-  if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
-  // Only fresh JSON records enter here. Keep a single object per new row.
-  m.status = 'sent'
-  return m
+function preparePage(messages: ChatMsg[]) {
+  // Share repeated metadata before the next request, even when a download
+  // is suspended. Advance read receipts only once we publish the page.
+  for (const m of messages) {
+    compactMessage(m)
+    m.status = 'sent'
+  }
+  return messages
 }
 
 function acceptBatch(incoming: ChatMsg[], { complete = false, prepend = false } = {}) {
   for (const m of incoming) {
-    fromServer(m)
+    if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
     if (outbox.size) acknowledge(m)
   }
   const messages = incoming.length ? mergeHistory(state.messages, incoming) : state.messages
@@ -255,6 +258,7 @@ async function downloadHistory(socket: WebSocket) {
   if (!partial) {
     const page = await api<HistoryPage>(`/api/messages?after=${syncCursor}&pages=1`)
     if (!connected(socket)) return
+    preparePage(page.messages)
     if (!page.before) {
       // Also accepts the complete response from a pre-pagination server.
       acceptBatch(page.messages, { complete: true })
@@ -278,7 +282,7 @@ async function downloadHistory(socket: WebSocket) {
       partial = undefined
       throw new Error('История изменилась во время загрузки')
     }
-    download.rows.push(...page.messages)
+    download.rows.push(...preparePage(page.messages))
     download.before = page.before
   }
   partial = undefined
@@ -373,8 +377,8 @@ function connect() {
     if (ws !== socket) return
     const data = JSON.parse(e.data)
     if (data.type === 'call') return receiveCallSignal(data.id, data, sendCallSignal)
-    if (data.type === 'read-batch') return acceptBatch(data.messages)
-    if (data.type === 'message' || data.type === 'update') acceptMessage(fromServer(data.message))
+    if (data.type === 'read-batch') return acceptBatch(preparePage(data.messages))
+    if (data.type === 'message' || data.type === 'update') acceptMessage(data.message)
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
@@ -569,6 +573,8 @@ async function restoreOutbox() {
 }
 
 function acceptMessage(message: ChatMsg) {
+  if (message.seq) lastSeq = Math.max(lastSeq, message.seq)
+  compactMessage(message)
   const current = state.messages.find(m => m.id === message.id)
   if (current?.seq && message.seq && current.seq >= message.seq) return
   acknowledge(message)
@@ -601,7 +607,7 @@ async function deliver(item: PendingMessage, sender: Sender) {
       method: 'POST',
       body: JSON.stringify({ opId, kind, text: item.text, replyTo: item.replyTo, mediaId, duration: item.duration, wave: item.wave, shape: item.shape, topic: item.topic, gesture: item.gesture }),
     })
-    acceptMessage(fromServer(message))
+    acceptMessage(message)
     sender.backoff = 1000
     return true
   } catch (error) {
@@ -671,7 +677,7 @@ async function act(id: string, run: () => Promise<{ message?: ChatMsg }>, demo: 
     return
   }
   const res = await run()
-  if (res.message) acceptMessage(fromServer(res.message))
+  if (res.message) acceptMessage(res.message)
 }
 
 export const editMessage = (id: string, text: string) =>
@@ -944,7 +950,13 @@ function loadDemo() {
   }
   try {
     const saved = JSON.parse(safeGet(DEMO_STORAGE) ?? 'null') as ChatMsg[] | null
-    set({ messages: saved?.length ? saved.map((m) => ({ ...m, localUrl: undefined })) : demoSeed() })
+    if (saved?.length) {
+      for (const m of saved) {
+        compactMessage(m)
+        m.localUrl = undefined
+      }
+    }
+    set({ messages: saved?.length ? saved : demoSeed() })
   } catch {
     set({ messages: demoSeed() })
   }

@@ -25,6 +25,10 @@ export function useVideoFrame(mediaId?: string, reuse = true) {
         setFrame(blob)
       }, 'image/jpeg', 0.96)
     } catch { /* Keep the native first frame if this codec cannot be drawn. */ }
+    finally {
+      // toBlob snapshots the pixels before it encodes asynchronously.
+      canvas.width = canvas.height = 0
+    }
   }
   return { poster, snapshot, ready: Boolean(frame) }
 }

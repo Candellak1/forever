@@ -10,7 +10,11 @@ export function useObjectUrl(blob: Blob | null) {
     // Publish the browser-managed URL and release it when the blob changes.
     // oxlint-disable-next-line react/set-state-in-effect
     setPreview({ blob, src })
-    return () => URL.revokeObjectURL(src)
+    return () => {
+      URL.revokeObjectURL(src)
+      // A recorder can discard a take without unmounting its review UI.
+      setPreview(current => current?.src === src ? undefined : current)
+    }
   }, [blob])
   return preview?.blob === blob ? preview.src : undefined
 }

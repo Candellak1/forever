@@ -160,8 +160,14 @@ function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; 
   useEffect(() => {
     const element = video.current
     if (!element) return
+    if (element.getAttribute('src') !== src) element.src = src
     void element.play().catch(() => setPaused(true))
-    return () => window.clearTimeout(hide.current)
+    return () => {
+      window.clearTimeout(hide.current)
+      element.pause()
+      element.removeAttribute('src')
+      element.load()
+    }
   }, [src])
 
   useEffect(() => {

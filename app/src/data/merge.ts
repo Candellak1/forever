@@ -1,5 +1,25 @@
 import type { ChatMsg } from './chat'
 
+// A two-person chat has four common ordered receipt lists. Share only
+// immutable metadata, never message text, attachments or actual reactions.
+const readerLists: (readonly string[])[] = []
+const noReactions = Object.freeze({})
+
+// Call once on fresh JSON, before a page joins the in-memory history.
+export function compactMessage(m: ChatMsg) {
+  if (m.hidden) return
+  if (m.reactions && !Object.keys(m.reactions).length) m.reactions = noReactions
+  const ids = m.readBy
+  if (!ids || ids.length < 1 || ids.length > 2) return
+  for (const list of readerLists) {
+    if (list.length === ids.length && list[0] === ids[0] && list[1] === ids[1]) {
+      m.readBy = list
+      return
+    }
+  }
+  if (readerLists.length < 4) readerLists.push(Object.freeze(ids))
+}
+
 // Hidden records contain only id and seq. Do not let a missing timestamp
 // disturb the order of the visible messages around them.
 const order = (a: ChatMsg, b: ChatMsg) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.seq ?? 0) - (b.seq ?? 0)

@@ -1,5 +1,6 @@
 import { hasSeen } from '../data/seen'
-import { HistoryBlock } from './HistoryBlock'
+import { History } from './HistoryBlock'
+import { revealMessage } from './historyWindow'
 import { Calls, Phone } from './Calls'
 import { useBack } from '../app/back'
 import { AnimatePresence, motion } from 'motion/react'
@@ -41,7 +42,6 @@ import { usePrefs } from '../app/prefs'
 import { callDuration, dayLabel, lastSeenLabel, sameDay, time } from './time'
 import './picker.css'
 
-const BLOCK = 16
 const removedLabel: Partial<Record<ChatMsg['kind'], string>> = { photo: 'Фото удалено', video: 'Видео удалено', voice: 'Голосовое удалено', circle: 'Видеокружок удалён', file: 'Файл удалён' }
 
 function messageLabel(message: ChatMsg) {
@@ -225,11 +225,11 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     const root = historyRef.current
     if (!root) return
     if (!prefix && !chat.historyReady) {
-      const first = root.querySelector('[data-start]')
+      const first = root.querySelector('[data-group="0"]')
       if (first) previewTop.current = first.getBoundingClientRect().top + root.scrollTop
     } else if (previewTop.current !== null) {
       // A pinned bar from an older page can also change the viewport origin.
-      const anchor = root.querySelector(`[data-start="${prefix}"]`)
+      const anchor = root.querySelector('[data-group="0"]')
       if (anchor && !nearBottom.current) root.scrollTop += anchor.getBoundingClientRect().top + root.scrollTop - previewTop.current
       previewTop.current = null
     }
@@ -257,8 +257,8 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     cancelAnimationFrame(returning.current)
     returning.current = 0
   }, [])
-  useLayoutEffect(() => {
-    const root = historyRef.current!
+  const observeBlocks = useCallback((group: HTMLElement) => {
+    const root = group.parentElement!
     const heights = new Map<Element, number>()
     const observer = new ResizeObserver(entries => {
       let above = 0
@@ -273,9 +273,9 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
       if (nearBottom.current) root.scrollTop = root.scrollHeight
       else if (above) root.scrollTop += above
     })
-    for (const node of root.querySelectorAll('[data-start]')) observer.observe(node)
+    for (const node of group.children) observer.observe(node)
     return () => observer.disconnect()
-  }, [visible.length])
+  }, [])
   useEffect(() => cancelReturn, [cancelReturn])
   const toBottom = () => {
     cancelReturn()
@@ -343,9 +343,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     const row = document.getElementById('m-' + id)
     if (row) return row.scrollIntoView({ behavior: 'smooth', block: 'center' })
     const i = visible.findIndex(m => m.id === id)
-    const start = Math.max(0, prefix + Math.floor((i - prefix) / BLOCK) * BLOCK)
-    if (i >= 0) historyRef.current?.querySelector('[data-start="' + start + '"]')
-      ?.dispatchEvent(new CustomEvent('reveal', { detail: id }))
+    if (i >= 0 && historyRef.current) revealMessage(historyRef.current, prefix, i, id)
   }, [cancelReturn, visible, prefix])
   const revealHit = useEffectEvent(scrollToMsg)
   useEffect(() => {
@@ -402,62 +400,55 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     return voiceIndex < 0 ? -1 : visible.findIndex((m, i) => i > voiceIndex && m.kind === 'voice' &&
       m.author !== me.id && !m.deleted && !m.mediaRemoved && m.mediaId && !hasSeen(m.id))
   }, [voiceIndex, visible, me.id])
-  const rows = useMemo(() => {
-    const first = -Math.ceil(prefix / BLOCK)
-    const length = visible.length ? Math.ceil((visible.length - prefix) / BLOCK) - first : 0
-    return Array.from({ length }, (_, index) => {
-      const block = first + index
-      const start = Math.max(0, prefix + block * BLOCK)
-      const end = prefix + (block + 1) * BLOCK
-      return <HistoryBlock key={block} start={start} tail={end >= visible.length || [voiceIndex, nextVoice].some(i => i >= start && i < end)} estimate={BLOCK * 58}>
-        {() => visible.slice(start, end).map((m, offset) => {
-            const i = start + offset
-            const prev = visible[i - 1]
-            const showDay = !prev || !sameDay(m.createdAt, prev.createdAt)
-            const next = visible[i + 1]
-            const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000
-            return (
-              <motion.div
-                key={m.opId ?? m.id}
-                id={`m-${m.id}`}
-                className={m.author === me.id ? 'row-wrap out' : 'row-wrap in'}
-                style={offset === 0 && prev ? { marginTop: prev.author === m.author ? 3 : 4 } : undefined}
-                initial={m.createdAt >= openedAt ? (m.author === me.id ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
-                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-              >
-                {showDay && <div className="day-pill">{dayLabel(m.createdAt)}</div>}
-                <MessageRow
-                  m={m}
-                  mine={m.author === me.id}
-                  first={showDay || !near(prev)}
-                  last={!near(next) || !sameDay(m.createdAt, next.createdAt)}
-                  partnerId={partner.id}
-                  meId={me.id}
-                  reply={m.replyTo ? byId.get(m.replyTo) : undefined}
-                  replyAuthor={(id) => (id === me.id ? 'Вы' : partner.name)}
-                  selected={selecting?.has(m.id)}
-                  onTap={selecting ? () => setSelecting((s) => toggleSet(s!, m.id)) : undefined}
-                  onLong={() => !selecting && !m.deleted && setMenuFor(m)}
-                  onReact={(e) => react(m, e)}
-                  onVoice={setVoiceId}
-                  onRetry={() => m.opId && retrySend(m.opId)}
-                  onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
-                  partner={partner}
-                  onReply={() => {
-                    setReplyTo(m)
-                    setEditing(null)
-                    inputRef.current?.focus()
-                  }}
-                  query={search ? query : undefined}
-                  hit={m.id === hitId}
-                />
-              </motion.div>
-            )
-          })}
-      </HistoryBlock>
-    })
-  }, [visible, prefix, byId, me.id, partner, openedAt, selecting, search, query, hitId, voiceIndex, nextVoice, scrollToMsg])
+  const rows = useMemo(() => (
+    <History prefix={prefix} length={visible.length} voice={voiceIndex} nextVoice={nextVoice} observe={observeBlocks}>
+      {(start, end) => visible.slice(start, end).map((m, offset) => {
+        const i = start + offset
+        const prev = visible[i - 1]
+        const showDay = !prev || !sameDay(m.createdAt, prev.createdAt)
+        const next = visible[i + 1]
+        const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000
+        return (
+          <motion.div
+            key={m.opId ?? m.id}
+            id={`m-${m.id}`}
+            className={m.author === me.id ? 'row-wrap out' : 'row-wrap in'}
+            style={offset === 0 && prev ? { marginTop: prev.author === m.author ? 3 : 4 } : undefined}
+            initial={m.createdAt >= openedAt ? (m.author === me.id ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
+            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+          >
+            {showDay && <div className="day-pill">{dayLabel(m.createdAt)}</div>}
+            <MessageRow
+              m={m}
+              mine={m.author === me.id}
+              first={showDay || !near(prev)}
+              last={!near(next) || !sameDay(m.createdAt, next.createdAt)}
+              partnerId={partner.id}
+              meId={me.id}
+              reply={m.replyTo ? byId.get(m.replyTo) : undefined}
+              replyAuthor={(id) => (id === me.id ? 'Вы' : partner.name)}
+              selected={selecting?.has(m.id)}
+              onTap={selecting ? () => setSelecting((s) => toggleSet(s!, m.id)) : undefined}
+              onLong={() => !selecting && !m.deleted && setMenuFor(m)}
+              onReact={(e) => react(m, e)}
+              onVoice={setVoiceId}
+              onRetry={() => m.opId && retrySend(m.opId)}
+              onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
+              partner={partner}
+              onReply={() => {
+                setReplyTo(m)
+                setEditing(null)
+                inputRef.current?.focus()
+              }}
+              query={search ? query : undefined}
+              hit={m.id === hitId}
+            />
+          </motion.div>
+        )
+      })}
+    </History>
+  ), [observeBlocks, visible, prefix, byId, me.id, partner, openedAt, selecting, search, query, hitId, voiceIndex, nextVoice, scrollToMsg])
   return (
     <div className="chat-shell live" ref={shellRef}>
       <ChatWallpaper />

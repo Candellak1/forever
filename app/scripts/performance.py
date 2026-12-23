@@ -7,6 +7,8 @@ from playwright.sync_api import sync_playwright
 
 dist = Path(__file__).resolve().parents[1] / "dist"
 count = int(sys.argv[1]) if len(sys.argv)>1 else 500
+# In a long history the next voice is inside a different offscreen group.
+second_voice = 600 if count >= 1200 else 100
 requests, errors = [], []
 jpeg = subprocess.check_output(["node", "-e", """require('sharp')({create:{width:640,height:360,channels:3,background:'pink'}})
   .jpeg().toBuffer().then(data=>process.stdout.write(data))"""], cwd=dist.parent)
@@ -43,18 +45,18 @@ with sync_playwright() as pw:
     page.on("console", lambda m: print(m.text[:180],flush=True) if m.type=="error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""localStorage.setItem('forever.gift.done','1')
-    const n = %d
+    const n = %d, secondVoice = %d
     const messages = location.search.includes('calendar=1')
       ? Array.from({length:20}, (_,i)=>({
           id:'day'+i, author:'b', kind:'text', text:'Строка '+i,
           createdAt:new Date(2024,0,1,0,i-16).getTime(),readBy:['a','b'],reactions:{},status:'sent'
         }))
       : Array.from({length:n}, (_,i)=>({
-          id:'test'+i, author:i%%2?'a':'b', kind:location.search.includes('video=1')&&i===n-2?'video':i===2||i===100?'voice':i%%10===8?'photo':'text',
-          mediaId:location.search.includes('video=1')&&i===n-2?'clip':i===2||i===100?'voice'+i:i%%10===8?'shot'+i:undefined, text:i===117?'Дальний результат':'Строка '+i, pinned:i===3,
+          id:'test'+i, author:i%%2?'a':'b', kind:location.search.includes('video=1')&&i===n-2?'video':i===2||i===secondVoice?'voice':i%%10===8?'photo':'text',
+          mediaId:location.search.includes('video=1')&&i===n-2?'clip':i===2||i===secondVoice?'voice'+i:i%%10===8?'shot'+i:undefined, text:i===117?'Дальний результат':'Строка '+i, pinned:i===3,
           createdAt:Date.now()-(n-i)*60000-3*86400000,readBy:['a','b'],reactions:{},status:'sent'
         }))
-    localStorage.setItem('forever.demo.chat', JSON.stringify(messages))""" % count)
+    localStorage.setItem('forever.demo.chat', JSON.stringify(messages))""" % (count, second_voice))
     page.add_init_script("""window.framesDrawn = 0
     const clear = CanvasRenderingContext2D.prototype.clearRect
     CanvasRenderingContext2D.prototype.clearRect = function(...args) {
@@ -118,9 +120,9 @@ with sync_playwright() as pw:
     page.locator('.pinned-bar').click()
     page.wait_for_timeout(800)
     page.locator('#m-test2 .voice-play').click()
-    page.wait_for_function("document.querySelector('#m-test100 audio')?.ended")
-    page.wait_for_function("JSON.parse(localStorage.getItem('forever.seen') || '[]').includes('test100')")
-    assert page.locator('#m-test100 audio').evaluate('el => el.ended')
+    page.wait_for_function(f"document.querySelector('#m-test{second_voice} audio')?.ended")
+    page.wait_for_function(f"JSON.parse(localStorage.getItem('forever.seen') || '[]').includes('test{second_voice}')")
+    assert page.locator(f'#m-test{second_voice} audio').evaluate('el => el.ended')
     print('search and voice chain OK',flush=True)
     # Record an isolated colour swatch in the engine's own supported codec.
     video_type, video_data = record_clip(page)

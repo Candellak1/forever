@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mergeHistory } from '../src/data/merge.ts'
+import { compactMessage, mergeHistory } from '../src/data/merge.ts'
 
 test('batch keeps newer live events and matches pending sends by author and operation', () => {
   const local = { id: 'local', opId: '1', author: 'a', createdAt: 1, localUrl: 'blob:pending' }
@@ -47,4 +47,25 @@ test('prepend restores order across hidden records without reviving stale edits'
   ])
   assert.deepEqual(result.filter(m => !m.hidden).map(m => m.id), ['old', 'middle', 'new'])
   assert.equal(result.find(m => m.id === 'old').text, 'live')
+})
+
+test('only identical reader lists and empty reactions share immutable storage', () => {
+  const a = { id: 'a', createdAt: 1, readBy: ['a','b'], reactions: {} }
+  const b = { id: 'b', createdAt: 2, readBy: ['a','b'], reactions: {} }
+  const c = { id: 'c', readBy: ['b','a'], reactions: { '⭐': ['b'] } }
+  const hidden = { id: 'h', seq: 4, hidden: true }
+  for (const m of [a, b, c, hidden]) compactMessage(m)
+  assert.equal(a.readBy, b.readBy)
+  assert.equal(a.reactions, b.reactions)
+  assert.ok(Object.isFrozen(a.readBy) && Object.isFrozen(a.reactions))
+  assert.deepEqual(c.readBy, ['b','a'])
+  assert.deepEqual(c.reactions, { '⭐': ['b'] })
+  assert.deepEqual(hidden, { id: 'h', seq: 4, hidden: true })
+  const [updated, unchanged] = mergeHistory([a, b], [
+    { id: 'a', seq: 5, readBy: ['a'], reactions: { '❤️': ['a'] } },
+  ])
+  assert.equal(unchanged, b)
+  assert.deepEqual(b.readBy, ['a','b'])
+  assert.deepEqual(b.reactions, {})
+  assert.deepEqual(updated.reactions, { '❤️': ['a'] })
 })
