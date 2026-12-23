@@ -56,7 +56,7 @@ export function App() {
   const prefs = usePrefs()
   const chat = useChat()
   const lastMessage = useMemo(() => {
-    const m = chat.messages.filter((x) => !x.hidden && !x.deleted).at(-1)
+    const m = chat.messages.findLast((x) => !x.hidden && !x.deleted)
     if (!m) return null
     const label: Record<string, string> = { voice: 'Голосовое', photo: 'Фото', video: 'Видео', circle: 'Видеокружок', file: 'Файл', gesture: 'Знак внимания' }
     const time = new Date(m.createdAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
@@ -73,7 +73,9 @@ export function App() {
       playGesture(m.gesture, m.text, m.author === chat.me.id ? undefined : chat.partner, m.topic)
     }
   }, [chat.messages, chat.me.id, chat.partner, openedAt])
-  const unread = chat.messages.filter((m) => !m.hidden && m.author !== chat.me.id && !m.readBy.includes(chat.me.id)).length
+  const unread = useMemo(() => chat.messages.reduce((count, m) =>
+    !m.hidden && m.author !== chat.me.id && !m.readBy.includes(chat.me.id) ? count + 1 : count, 0),
+  [chat.messages, chat.me.id])
 
   const finishGift = useCallback(() => {
     markGiftDone()

@@ -64,6 +64,8 @@ type State = {
   me: Member
   partner: Member
   messages: ChatMsg[]
+  historyReady: boolean
+  historyPrefix: number
   partnerTyping: boolean
   partnerOnline: boolean
   partnerLastSeen: number | null
@@ -152,6 +154,8 @@ let state: State = {
   me: { id: 'a', name: demoNames.me },
   partner: { id: 'b', name: demoNames.partner },
   messages: [],
+  historyReady: !key,
+  historyPrefix: 0,
   partnerTyping: false,
   partnerOnline: false,
   partnerLastSeen: null,
@@ -210,23 +214,86 @@ export function pushApi<T>(path = '', init?: RequestInit) {
 
 function fromServer(m: ChatMsg): ChatMsg {
   if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
-  return { ...m, pendingBlob: undefined, status: 'sent' }
+  // Only fresh JSON records enter here. Keep a single object per new row.
+  m.status = 'sent'
+  return m
 }
 
-function acceptBatch(incoming: ChatMsg[]) {
-  if (!incoming.length) return
-  const batch = incoming.map(fromServer)
-  const messages = mergeHistory(state.messages, batch)
-  batch.forEach(acknowledge)
-  set({ messages })
+function acceptBatch(incoming: ChatMsg[], { complete = false, prepend = false } = {}) {
+  for (const m of incoming) {
+    fromServer(m)
+    if (outbox.size) acknowledge(m)
+  }
+  const messages = incoming.length ? mergeHistory(state.messages, incoming) : state.messages
+  if (prepend && !state.historyReady) {
+    // Preserve block keys for the visible tail when older rows appear above it.
+    const first = state.messages.find(m => !m.hidden)
+    let historyPrefix = 0
+    if (first) {
+      for (const m of messages) {
+        if (m.id === first.id) break
+        if (!m.hidden) historyPrefix++
+      }
+    }
+    set({ messages, historyReady: complete, historyPrefix })
+  } else if (complete && !state.historyReady) set({ messages, historyReady: true })
+  else if (messages !== state.messages) set({ messages })
 }
 
-async function sync() {
-  const data = await api<{ seq: number; messages: ChatMsg[] }>(`/api/messages?after=${syncCursor}`)
-  acceptBatch(data.messages)
-  // Only a complete sync covers every change through this cursor. A live
-  // read batch may be one of several frames interrupted by a disconnect.
-  syncCursor = Math.max(syncCursor, data.seq)
+type HistoryPage = { seq: number; before?: number; messages: ChatMsg[] }
+let partial: { seq: number; before: number; rows: ChatMsg[] } | undefined
+const syncing = new WeakMap<WebSocket, Promise<void>>()
+
+function connected(socket: WebSocket) {
+  return socket === ws && socket.readyState === WebSocket.OPEN
+}
+
+async function downloadHistory(socket: WebSocket) {
+  // The first page fixes the high water mark. A later page may already see
+  // edits to a page we passed, so its higher seq cannot advance our cursor.
+  const resumed = Boolean(partial)
+  if (!partial) {
+    const page = await api<HistoryPage>(`/api/messages?after=${syncCursor}&pages=1`)
+    if (!connected(socket)) return
+    if (!page.before) {
+      // Also accepts the complete response from a pre-pagination server.
+      acceptBatch(page.messages, { complete: true })
+      syncCursor = Math.max(syncCursor, page.seq)
+      return
+    }
+    const preview = !state.historyReady && !syncCursor
+    partial = { seq: page.seq, before: page.before, rows: preview ? [] : page.messages }
+    if (preview) acceptBatch(page.messages)
+  }
+  const download = partial
+  while (download.before) {
+    const page = await api<HistoryPage>(`/api/messages?after=${syncCursor}&pages=1&before=${download.before}`)
+      .catch(error => {
+        if (connected(socket) && error.status === 400) partial = undefined
+        throw error
+      })
+    if (!connected(socket)) return
+    if (page.before === undefined || page.before >= download.before || page.seq < download.seq) {
+      // Server rolled back or switched versions during a download.
+      partial = undefined
+      throw new Error('История изменилась во время загрузки')
+    }
+    download.rows.push(...page.messages)
+    download.before = page.before
+  }
+  partial = undefined
+  acceptBatch(download.rows, { complete: !resumed, prepend: !syncCursor })
+  syncCursor = Math.max(syncCursor, download.seq)
+  // After an interruption, also cover changes missed while disconnected.
+  if (resumed) await downloadHistory(socket)
+}
+
+function sync(socket: WebSocket) {
+  const running = syncing.get(socket)
+  if (running) return running
+  const task = downloadHistory(socket).finally(() => syncing.delete(socket))
+  syncing.set(socket, task)
+  return task
 }
 
 let ws: WebSocket | null = null
@@ -287,10 +354,13 @@ function connect() {
     publishPresence()
     try {
       await openSession()
-      await sync()
+      if (!connected(socket)) return
+      // Shared screens and the gift can load alongside a long chat history.
+      const history = sync(socket)
       void api<{ memories: Memory[]; plans: Plan[]; boxes?: Box[] }>('/api/shared').then((d) => set({ memories: d.memories, plans: d.plans, boxes: d.boxes ?? [] })).catch(() => undefined)
       void loadGift().catch(() => undefined)
-      if (ws !== socket || socket.readyState !== WebSocket.OPEN) return
+      await history
+      if (!connected(socket)) return
       retry = 0
       set({ connection: 'online' })
       publishActivity()
@@ -355,12 +425,28 @@ async function bootServer() {
   await restoreOutbox()
   if (!navigator.onLine) set({ connection: 'offline' })
   connect()
-  document.addEventListener('visibilitychange', () => publishPresence())
+  // A failed foreground check must not interrupt a call on a healthy socket.
+  const catchUp = (socket: WebSocket) => {
+    if (!connected(socket) || document.hidden || syncing.has(socket)) return
+    void sync(socket).catch(() => {
+      window.setTimeout(() => {
+        if (connected(socket) && !document.hidden) void sync(socket).catch(() => undefined)
+      }, 2000)
+    })
+  }
+  const resume = () => {
+    publishPresence()
+    if (document.hidden) return
+    const socket = ws
+    if (!socket || !connected(socket)) connect()
+    else if (state.connection === 'online') catchUp(socket)
+  }
+  document.addEventListener('visibilitychange', resume)
   window.addEventListener('pagehide', () => {
     leaveCall()
     publishPresence(false)
   })
-  window.addEventListener('pageshow', () => { connect(); publishPresence() })
+  window.addEventListener('pageshow', event => { if (event.persisted) resume() })
   window.addEventListener('offline', () => {
     set({ connection: 'offline' })
     ws?.close()
@@ -484,9 +570,9 @@ async function restoreOutbox() {
 
 function acceptMessage(message: ChatMsg) {
   const current = state.messages.find(m => m.id === message.id)
-  if (current?.seq && message.seq && current.seq > message.seq) return
+  if (current?.seq && message.seq && current.seq >= message.seq) return
   acknowledge(message)
-  upsert({ ...message, status: 'sent', error: undefined })
+  upsert({ ...message, pendingBlob: undefined, status: 'sent', error: undefined })
 }
 
 function acknowledge(message: ChatMsg) {
@@ -646,7 +732,7 @@ export const togglePin = (id: string) =>
 export function markRead() {
   // The server sends only an ID and sequence for messages hidden from this profile.
   const unread = (m: ChatMsg) => !m.hidden && m.author !== state.me.id && !m.readBy.includes(state.me.id)
-  if (!state.messages.some(unread)) return
+  if (!state.historyReady || !state.messages.some(unread)) return
   if (state.mode === 'demo') {
     set({ messages: state.messages.map(m => unread(m) ? { ...m, readBy: [...m.readBy, state.me.id] } : m) })
     persistDemo()

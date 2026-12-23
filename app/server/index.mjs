@@ -679,6 +679,34 @@ route('POST', /^\/api\/push\/test$/, async (req, res, me) => {
 
 route('GET', /^\/api\/messages$/, async (req, res, me, url) => {
   const after = Number(url.searchParams.get('after') ?? 0)
+  if (url.searchParams.get('pages') === '1') {
+    // History is append-only. Edits and deletions replace records in place,
+    // so an exclusive array offset stays stable even when their seq changes.
+    const before = Number(url.searchParams.get('before') ?? db.messages.length)
+    if (!Number.isSafeInteger(before) || before < 0 || before > db.messages.length ||
+        !Number.isSafeInteger(after) || after < 0) {
+      return send(res, 400, { error: 'Неверная граница истории' })
+    }
+    const limit = !after && !url.searchParams.has('before') ? 384 : 2048
+    const rows = []
+    let bytes = 128 // envelope
+    let i = after === db.seq ? 0 : before
+    while (i > 0) {
+      const m = db.messages[i - 1]
+      if (m.seq > after) {
+        if (rows.length === limit) break
+        const row = JSON.stringify(view(m, me))
+        const size = Buffer.byteLength(row) + 1
+        if (rows.length && bytes + size > 512 * 1024) break
+        rows.push(row)
+        bytes += size
+      }
+      i--
+    }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(`{"seq":${db.seq},"before":${i},"messages":[${rows.reverse().join(',')}]}`)
+    return
+  }
   const items = db.messages.filter((m) => m.seq > after).map((m) => view(m, me))
   send(res, 200, { seq: db.seq, messages: items })
 })

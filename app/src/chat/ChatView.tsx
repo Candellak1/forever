@@ -217,14 +217,32 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   const followLatest = useRef(true)
   const [showDown, setShowDown] = useState(false)
 
+  // Keep the original tail in the same blocks when the earlier history
+  // arrives. The first (oldest) block may contain fewer than BLOCK rows.
+  const prefix = chat.historyPrefix
+  const previewTop = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const root = historyRef.current
+    if (!root) return
+    if (!prefix && !chat.historyReady) {
+      const first = root.querySelector('[data-start]')
+      if (first) previewTop.current = first.getBoundingClientRect().top + root.scrollTop
+    } else if (previewTop.current !== null) {
+      // A pinned bar from an older page can also change the viewport origin.
+      const anchor = root.querySelector(`[data-start="${prefix}"]`)
+      if (anchor && !nearBottom.current) root.scrollTop += anchor.getBoundingClientRect().top + root.scrollTop - previewTop.current
+      previewTop.current = null
+    }
+  }, [prefix, chat.historyReady, visible.length, pinned])
+
   // Держим прокрутку внизу, если человек и так читал последние сообщения.
   useLayoutEffect(() => {
     const el = historyRef.current
     if (el && nearBottom.current) el.scrollTop = el.scrollHeight
   }, [visible.length, chat.partnerTyping])
   useEffect(() => {
-    markRead()
-  }, [visible.length])
+    if (chat.historyReady) markRead()
+  }, [visible.length, chat.historyReady])
 
   const onScroll = () => {
     const el = historyRef.current
@@ -309,16 +327,26 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     void toggleReaction(m.id, emoji).catch(() => flash('Не удалось изменить реакцию'))
   }
 
-  const byId = useMemo(() => new Map(chat.messages.map(m => [m.id, m])), [chat.messages])
+  // Only replies need random access. Avoid allocating a pair and a map
+  // entry for every message in the history on each update.
+  const byId = useMemo(() => {
+    const quotes = new Map<string, ChatMsg | undefined>()
+    for (const m of visible) if (m.replyTo) quotes.set(m.replyTo, undefined)
+    if (quotes.size) {
+      for (const m of chat.messages) if (quotes.has(m.id)) quotes.set(m.id, m)
+    }
+    return quotes
+  }, [chat.messages, visible])
   const scrollToMsg = useCallback((id: string) => {
     cancelReturn()
     nearBottom.current = false
     const row = document.getElementById('m-' + id)
     if (row) return row.scrollIntoView({ behavior: 'smooth', block: 'center' })
     const i = visible.findIndex(m => m.id === id)
-    if (i >= 0) historyRef.current?.querySelector('[data-start="' + (i - i % BLOCK) + '"]')
+    const start = Math.max(0, prefix + Math.floor((i - prefix) / BLOCK) * BLOCK)
+    if (i >= 0) historyRef.current?.querySelector('[data-start="' + start + '"]')
       ?.dispatchEvent(new CustomEvent('reveal', { detail: id }))
-  }, [cancelReturn, visible])
+  }, [cancelReturn, visible, prefix])
   const revealHit = useEffectEvent(scrollToMsg)
   useEffect(() => {
     if (hitId) revealHit(hitId)
@@ -375,10 +403,13 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
       m.author !== me.id && !m.deleted && !m.mediaRemoved && m.mediaId && !hasSeen(m.id))
   }, [voiceIndex, visible, me.id])
   const rows = useMemo(() => {
-    return Array.from({ length: Math.ceil(visible.length / BLOCK) }, (_, index) => {
-      const start = index * BLOCK
-      const end = start + BLOCK
-      return <HistoryBlock key={start} start={start} tail={end >= visible.length || [voiceIndex, nextVoice].some(i => i >= start && i < end)} estimate={BLOCK * 58}>
+    const first = -Math.ceil(prefix / BLOCK)
+    const length = visible.length ? Math.ceil((visible.length - prefix) / BLOCK) - first : 0
+    return Array.from({ length }, (_, index) => {
+      const block = first + index
+      const start = Math.max(0, prefix + block * BLOCK)
+      const end = prefix + (block + 1) * BLOCK
+      return <HistoryBlock key={block} start={start} tail={end >= visible.length || [voiceIndex, nextVoice].some(i => i >= start && i < end)} estimate={BLOCK * 58}>
         {() => visible.slice(start, end).map((m, offset) => {
             const i = start + offset
             const prev = visible[i - 1]
@@ -426,7 +457,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
           })}
       </HistoryBlock>
     })
-  }, [visible, byId, me.id, partner, openedAt, selecting, search, query, hitId, voiceIndex, nextVoice, scrollToMsg])
+  }, [visible, prefix, byId, me.id, partner, openedAt, selecting, search, query, hitId, voiceIndex, nextVoice, scrollToMsg])
   return (
     <div className="chat-shell live" ref={shellRef}>
       <ChatWallpaper />
@@ -454,7 +485,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
               />
             </label>
             <span className="chat-search-count" aria-live="polite">
-              {query.length < 2 ? '' : hits.length ? `${Math.min(hitIndex, hits.length - 1) + 1} из ${hits.length}` : 'Нет'}
+              {query.length < 2 ? '' : !chat.historyReady ? '…' : hits.length ? `${Math.min(hitIndex, hits.length - 1) + 1} из ${hits.length}` : 'Нет'}
             </span>
             <button className="icon-btn" aria-label="Раньше" disabled={hits.length < 2} onClick={() => setHitIndex((i) => Math.min(hits.length - 1, i + 1))}>
               <Icon name="back" size={20} style={{ transform: 'rotate(90deg)' }} />
