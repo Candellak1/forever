@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright
 
 dist = Path(__file__).resolve().parents[1] / "dist"
 count = int(sys.argv[1]) if len(sys.argv)>1 else 500
+jumps = int(sys.argv[2]) if len(sys.argv)>2 else 1
 # In a long history the next voice is inside a different offscreen group.
 second_voice = 600 if count >= 1200 else 100
 requests, errors = [], []
@@ -58,6 +59,10 @@ with sync_playwright() as pw:
         }))
     localStorage.setItem('forever.demo.chat', JSON.stringify(messages))""" % (count, second_voice))
     page.add_init_script("""window.framesDrawn = 0
+    window.photoErrors = 0
+    document.addEventListener('error', event => {
+      if (event.target.matches?.('.history .photo-bubble img')) photoErrors++
+    }, true)
     const clear = CanvasRenderingContext2D.prototype.clearRect
     CanvasRenderingContext2D.prototype.clearRect = function(...args) {
       if (this.canvas.classList.contains('ambient')) window.framesDrawn++
@@ -84,14 +89,27 @@ with sync_playwright() as pw:
         return page.locator('.history').evaluate('el => el.scrollHeight - el.scrollTop - el.clientHeight')
     print('bottom',gap(),flush=True)
     assert abs(gap()) <= 2 and len(requests) < count // 10
-    page.locator('.pinned-bar').click()
-    page.wait_for_timeout(800)
-    print('pin',page.locator('#m-test3').bounding_box(),flush=True)
-    assert 80 < page.locator('#m-test3').bounding_box()['y'] < 730
-    page.locator('.to-new').click()
-    page.wait_for_timeout(1800)
-    print('return',gap(),errors,flush=True)
-    assert abs(gap()) <= 2
+    def check_previews():
+        # Every tenth fixture row is a photo. A broken image may have been
+        # replaced with a retry button, so inspect the expected rows too.
+        page.wait_for_function("""() => {
+          const photos = document.querySelectorAll('.history .row-wrap[id$="8"]')
+          return photos.length > 0 && [...photos].every(row =>
+            row.querySelector('.photo-bubble img')?.naturalWidth === 640)
+        }""")
+        assert page.evaluate('photoErrors') == 0
+
+    check_previews()
+    for i in range(jumps):
+        page.locator('.pinned-bar').click()
+        page.wait_for_timeout(800)
+        assert 80 < page.locator('#m-test3').bounding_box()['y'] < 730
+        check_previews()
+        page.locator('.to-new').click()
+        page.wait_for_timeout(1800)
+        assert abs(gap()) <= 2
+        check_previews()
+    print('pin and return', jumps, 'times, all mounted photos decoded', flush=True)
     assert all(url.endswith('?preview=1') for url in requests)
     print('photos',page.locator('.photo-bubble').count(),page.locator('.attachment-inline').count(),flush=True)
     page.locator('.photo-bubble').last.click()

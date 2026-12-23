@@ -108,9 +108,13 @@ def cycle(page, i):
     ]:
         page.locator(selector).last.click()
         page.wait_for_function(ready)
+        page.wait_for_function("document.documentElement.hasAttribute('data-covered')")
+        before = page.evaluate("skyFrames")
         page.wait_for_timeout(750)
+        assert page.evaluate("skyFrames") == before, (i, selector)
         page.keyboard.press("Escape")
         page.locator(".media-viewer").wait_for(state="detached")
+        page.wait_for_function("n=>skyFrames>n", arg=before)
     page.locator('.chat-head [aria-label="Назад"]').click()
     for tab in ["Память", "Планы", "Любовь", "Мы"]:
         page.locator(".tabbar").get_by_text(tab, exact=True).click()
@@ -118,39 +122,43 @@ def cycle(page, i):
     page.locator("[data-home-heart]").click()
     page.wait_for_timeout(1600)
     page.wait_for_function("window.urls.size===0")
-    assert page.locator("video,audio,.media-viewer").count() == 0
+    assert page.locator("video,audio,.media-viewer,.row-wrap,.effect-layer").count() == 0
 
 
 def soak(page, cdp, seconds, errors):
+    page.evaluate("""() => {
+      window.skyFrames=0
+      const clear=CanvasRenderingContext2D.prototype.clearRect
+      CanvasRenderingContext2D.prototype.clearRect=function(...args) {
+        if (this.canvas.classList.contains('ambient')) skyFrames++
+        return clear.apply(this,args)
+      }
+    }""")
     start = time.monotonic()
     i = 0
     sample = 0
-    while time.monotonic() - start < seconds:
+    while True:
         i += 1
         cycle(page, i)
         elapsed = time.monotonic() - start
         if elapsed >= sample or elapsed >= seconds:
-            cdp.send("HeapProfiler.collectGarbage")
-            m = metrics(cdp)
-            print(
-                "cycle",
-                i,
-                "seconds",
-                round(elapsed),
-                "heap MiB",
-                round(m["JSHeapUsedSize"] / 2**20, 2),
-                "nodes",
-                m["Nodes"],
-                "listeners",
-                m["JSEventListeners"],
-                "urls",
-                page.evaluate("urls.size"),
-                flush=True,
-            )
+            sample_data = page.evaluate("({urls:urls.size, created:createdUrls, elements:document.getElementsByTagName('*').length})")
+            if cdp:
+                cdp.send("HeapProfiler.collectGarbage")
+                m = metrics(cdp)
+                sample_data.update(heapMiB=round(m["JSHeapUsedSize"] / 2**20, 2),
+                                   nodes=m["Nodes"], listeners=m["JSEventListeners"])
+            print("cycle", i, "seconds", round(elapsed), sample_data, flush=True)
             sample = elapsed + 60
         assert not errors, errors
         page.locator(".tabbar").get_by_text("Чат", exact=True).click()
         page.wait_for_timeout(1200)
+        # Return a primitive. Holding a handle to the history would keep its
+        # detached subtree alive and distort later garbage collection samples.
+        page.wait_for_function("!!document.querySelector('.history')")
+        assert not errors, errors
+        if elapsed >= seconds:
+            break
     print("PASS", i, "cycles", round(time.monotonic() - start), "seconds")
 
 
@@ -159,13 +167,16 @@ if __name__ == "__main__":
     args.add_argument("--seconds", type=int, default=1200)
     options = args.parse_args()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=os.getenv("CHROME_BIN"))
+        webkit = bool(os.getenv("WEBKIT"))
+        browser = pw.webkit.launch() if webkit else pw.chromium.launch(executable_path=os.getenv("CHROME_BIN"))
         page = browser.new_page(viewport={"width": 375, "height": 812}, service_workers="block")
         page.set_default_timeout(10000)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        cdp = page.context.new_cdp_session(page)
-        cdp.send("Performance.enable")
+        cdp = None
+        if not webkit:
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Performance.enable")
         fixture(page, ROOT / "dist")
         soak(page, cdp, options.seconds, errors)
         browser.close()
