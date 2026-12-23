@@ -404,11 +404,13 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     return () => window.removeEventListener(PLAYBACK_START, close)
   }, [active])
 
-  useEffect(() => {
-    if (!active || paused) return
-    const timer = window.setInterval(() => setElapsed(ref.current?.currentTime ?? 0), 80)
-    return () => clearInterval(timer)
-  }, [active, paused])
+  // The ring already reads the clock on each visible frame. Only refresh the
+  // text when its second changes. On pause the scrubber needs the exact time.
+  function readProgress() {
+    const time = ref.current?.currentTime ?? 0
+    if (Math.ceil(Math.max(0, duration - time)) !== Math.ceil(remaining)) setElapsed(time)
+    return duration ? time / duration : 0
+  }
 
   // Одно нажатие запускает кружок с небольшой задержкой: двойное касание ставит ❤️ и не включает его.
   const tapTimer = useRef(0)
@@ -448,10 +450,13 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
       <button type="button" disabled={!src} aria-label={active ? (paused ? 'Продолжить просмотр' : 'Приостановить просмотр') : 'Воспроизвести видеокружок'} onClick={tap}>
         <VideoFrame shape={shape}>
           {src && (visible || active) && <video ref={ref} src={src} autoPlay muted={!active} loop={!active} playsInline
-            onPause={() => setPaused(true)} onPlay={() => setPaused(false)} onEnded={close}
+            onPause={event => {
+              if (active) setElapsed(event.currentTarget.currentTime)
+              setPaused(true)
+            }} onPlay={() => setPaused(false)} onEnded={close}
             onError={() => { setHeader(null); setBroken(true) }} />}
         </VideoFrame>
-        {active && !paused && <ShapeProgress shape={shape} read={() => duration ? (ref.current?.currentTime ?? 0) / duration : 0} />}
+        {active && visible && !paused && <ShapeProgress shape={shape} read={readProgress} />}
         {active && paused && duration > 0 && (
           <ShapeScrubber
             shape={shape}

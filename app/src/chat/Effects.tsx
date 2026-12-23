@@ -1,5 +1,6 @@
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef } from 'react'
+import { observePage } from '../app/coverage'
 
 // Эффекты на слова: новое сообщение с ключевой фразой один раз запускает сцену на весь экран.
 // Срабатывают только на свежие сообщения (свои и входящие), история при открытии чата их не повторяет.
@@ -49,6 +50,8 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
     canvas.width = w * dpr
     canvas.height = h * dpr
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
     const rnd = (a: number, b: number) => a + Math.random() * (b - a)
     const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)]
     const { kind } = effect
@@ -80,6 +83,13 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
       }
     }
 
+    // Keep the original timeline behind an opaque viewer, including delayed bursts.
+    // Skip only painting, so a particle can still cross back into the frame.
+    let visible = true
+    const stop = observePage(shown => { visible = shown })
+    const outside = (p: P, margin: number) => !visible ||
+      p.x < -margin || p.y < -margin || p.x > w + margin || p.y > h + margin
+    let painted = false
     let raf = 0
     let last = performance.now()
     let elapsed = 0
@@ -87,7 +97,8 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
       const dt = Math.min(0.05, (t - last) / 1000)
       last = t
       elapsed += dt
-      ctx.clearRect(0, 0, w, h)
+      if (painted) ctx.clearRect(0, 0, w, h)
+      painted = false
       let alive = 0
       for (const p of parts) {
         p.life += dt
@@ -100,6 +111,8 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
           p.x += p.vx * dt
           p.y += p.vy * dt
           p.r += p.vr * dt
+          // Half the diagonal of the largest rotated 11 × 16 strip, plus antialiasing.
+          if (outside(p, 11)) continue
           ctx.save()
           ctx.globalAlpha = Math.max(0, fade)
           ctx.translate(p.x, p.y)
@@ -114,6 +127,7 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
           p.vy *= 1 - dt * 1.6
           p.x += p.vx * dt
           p.y += p.vy * dt
+          if (outside(p, p.s + 1)) continue
           ctx.globalAlpha = Math.max(0, fade)
           ctx.fillStyle = p.color
           ctx.beginPath()
@@ -123,27 +137,26 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
           p.x += (p.vx + Math.sin(p.life * 2 + p.s) * 24) * dt
           p.y += p.vy * dt
           p.r += p.vr * dt
+          if (outside(p, 2 * p.s)) continue
           ctx.save()
           ctx.globalAlpha = Math.max(0, fade)
           ctx.translate(p.x, p.y)
           ctx.rotate(p.r)
           ctx.font = `${p.s}px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif`
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'middle'
           ctx.fillText(p.g, 0, 0)
           ctx.restore()
         }
+        painted = true
       }
-      ctx.globalAlpha = 1
       if (alive || elapsed < 0.5) raf = requestAnimationFrame(frame)
-      else {
-        ctx.clearRect(0, 0, w, h)
-        done.current()
-      }
+      else done.current()
     }
     raf = requestAnimationFrame(frame)
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      stop()
+      cancelAnimationFrame(raf)
+    }
   }, [effect, reduce])
 
-  return <canvas ref={ref} className="effect-layer" aria-hidden />
+  return effect && !reduce ? <canvas ref={ref} className="effect-layer" aria-hidden /> : null
 }

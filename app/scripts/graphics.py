@@ -1,4 +1,4 @@
-"""Compare production builds locally. Seed only Ambient and drive its clock explicitly."""
+"""Compare production builds locally with seeded particles and explicit frame times."""
 import os, sys
 from pathlib import Path
 from statistics import median
@@ -25,6 +25,11 @@ const random = Math.random, ctx = HTMLCanvasElement.prototype.getContext
 let seed=1729
 const rnd = window.skyRandom = () => (seed = Math.imul(1664525, seed)+1013904223 >>> 0) / 4294967296
 HTMLCanvasElement.prototype.getContext = function(...args) {
+ if(this.classList.contains('effect-layer')) {
+   seed=1729
+   Math.random=rnd
+   queueMicrotask(()=>Math.random=random)
+ }
  if(this.classList.contains('ambient')) {
    Math.random=window.skyRandom
    queueMicrotask(()=>Math.random=random)
@@ -33,6 +38,10 @@ HTMLCanvasElement.prototype.getContext = function(...args) {
 }
 const raf=requestAnimationFrame
 window.requestAnimationFrame = cb => {
+ if (cb.toString().includes('fillText') && cb.toString().includes('clearRect')) {
+   window.drawEffect=cb
+   return 0
+ }
  if (cb.toString().includes('clearRect') && cb.toString().includes('Math.hypot')) {
    window.drawSky=cb
    return 0
@@ -40,6 +49,34 @@ window.requestAnimationFrame = cb => {
  return raf(cb)
 }
 """
+effect_probe = """
+for (const name of ['arc','fillText','fillRect']) {
+ const proto=CanvasRenderingContext2D.prototype, draw=proto[name]
+ proto[name]=function(...args){
+   if(this.canvas.classList.contains('effect-layer')) window.draws++
+   return draw.apply(this,args)
+ }
+}
+"""
+effect_frames = """
+() => {
+ const canvas=document.querySelector('.effect-layer'), g=canvas.getContext('2d')
+ const pixels=[]
+ window.draws=0
+ for(let i=0;i<320;i++) {
+   const next=window.drawEffect
+   window.drawEffect=null
+   next(10000000+i*1000/60)
+   if(i%30===0 || !window.drawEffect) {
+     const data=g.getImageData(0,0,canvas.width,canvas.height).data
+     let h=0
+     for(let j=0;j<data.length;j++) h=Math.imul(h,31)+data[j]|0
+     pixels.push(h)
+   }
+   if(!window.drawEffect) return [i+1, pixels, draws]
+ }
+ throw Error('Effect never finished')
+}"""
 measure = """
 () => {
  const canvas=document.querySelector('.ambient'), g=canvas.getContext('2d')
@@ -76,7 +113,27 @@ with sync_playwright() as pw:
             print(kind,dist.name,'240 frames + readback ms',round(median(times),2),'matches',sum(x==y for x,y in zip(reference,hashes)),flush=True)
             assert hashes == reference, (kind, dist)
             page.close()
+    references={}
     for dist in builds:
+        for phrase in ['люблю','целую','обнимаю','скучаю','поздравляю','с новым годом']:
+            # Separate contexts keep demo replies and renderer state out of the next scene.
+            page=browser.new_page(viewport={'width':375,'height':812},device_scale_factor=2,service_workers='block')
+            page.route('**/*',serve)
+            page.add_init_script(init+effect_probe)
+            page.goto('http://localhost/?chat=1&time=day&season=snow')
+            page.locator('.history').wait_for()
+            page.locator('.splash-screen').wait_for(state='detached')
+            page.locator('textarea').first.fill(phrase)
+            page.locator('[aria-label="Отправить"]').click()
+            page.wait_for_function('!!window.drawEffect',timeout=4000)
+            frames, hashes, draws=page.evaluate(effect_frames)
+            assert len(set(hashes))>3 and hashes[-1]==0
+            ref=references.setdefault(phrase,(frames,hashes,draws))
+            print(phrase,dist.name,'frames',frames,'samples',len(hashes),'draws',draws,flush=True)
+            assert (frames,hashes)==ref[:2] and draws<=ref[2], (phrase,dist,ref[1],hashes)
+            if dist==builds[-1]:
+                page.locator('.effect-layer').wait_for(state='detached',timeout=2000)
+            page.close()
         page=browser.new_page(viewport={'width':375,'height':812},service_workers='block')
         page.route('**/*',serve)
         page.add_init_script("localStorage.setItem('forever.gift.done','1')")
@@ -100,5 +157,40 @@ with sync_playwright() as pw:
         page.mouse.up()
         page.locator('[data-home-heart]').click()
         assert page.locator('.heart-burst svg').count()==9
+        page.close()
+    for dist in builds:
+        page=browser.new_page(viewport={'width':375,'height':812},service_workers='block')
+        page.route('**/*',serve)
+        page.add_init_script("""
+        localStorage.setItem('forever.gift.done','1')
+        const historySize=10000
+        localStorage.setItem('forever.demo.chat', JSON.stringify(Array.from({length:historySize},(_,i)=>({
+          id:'m'+i,author:i===1?'a':'b',kind:i<3?'gesture':'text',gesture:i<3?'flame':undefined,
+          deleted:i===2,text:'Строка '+i,createdAt:1700000000000+i*60000,
+          readBy:['a','b'],reactions:{},status:'sent'
+        }))))
+        window.reversals=0
+        const reverse=Array.prototype.reverse
+        Array.prototype.reverse=function(){
+          if(this.length===historySize && this[0]?.id==='m0') window.reversals++
+          return reverse.call(this)
+        }
+        """)
+        page.goto('http://localhost/')
+        page.locator('.love-btn').click()
+        flame=page.locator('.flame-button')
+        assert 'от тебя' in page.locator('.flame-card small').inner_text()
+        flame.focus()
+        page.keyboard.down('Space')
+        page.wait_for_function("parseFloat(document.querySelector('.flame-button').style.getPropertyValue('--charge'))>0.1")
+        page.keyboard.up('Space')
+        page.wait_for_function("document.querySelector('.flame-button').style.getPropertyValue('--charge')==='0'")
+        page.keyboard.down('Space')
+        page.wait_for_function("JSON.parse(localStorage.getItem('forever.demo.chat')).at(-1)?.gesture==='flame'",polling=150,timeout=5000)
+        page.keyboard.up('Space')
+        assert page.evaluate("JSON.parse(localStorage.getItem('forever.demo.chat')).length")==10001
+        print(dist.name,'flame cancel and send, history reversals',page.evaluate('reversals'),flush=True)
+        if dist==builds[-1]:
+            assert page.evaluate('reversals')==0
         page.close()
     browser.close()

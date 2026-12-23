@@ -91,8 +91,8 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
     const season = currentSeason()
     const type = kind ?? season.kind
     const colors = dark ? palette.dark : palette.light
-    const snowImg = dark ? glowSprite('rgba(255,250,253,.95)', 'rgba(255,190,222,.35)') : glowSprite('rgba(255,255,255,1)', 'rgba(236,160,195,.45)')
-    const flyImg = dark ? glowSprite('rgba(255,244,214,1)', 'rgba(255,186,140,.5)') : glowSprite('rgba(255,250,235,1)', 'rgba(240,150,120,.55)')
+    const snowImg = type === 'snow' && (dark ? glowSprite('rgba(255,250,253,.95)', 'rgba(255,190,222,.35)') : glowSprite('rgba(255,255,255,1)', 'rgba(236,160,195,.45)'))
+    const flyImg = type === 'fireflies' && (dark ? glowSprite('rgba(255,244,214,1)', 'rgba(255,186,140,.5)') : glowSprite('rgba(255,250,235,1)', 'rgba(240,150,120,.55)'))
     let w = 0
     let h = 0
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -136,18 +136,19 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
 
     const sparkColors: string[] = []
     const drawBit = (b: Bit) => {
-      ctx.globalAlpha = b.a
-      if (type === 'snow') {
+      if (snowImg) {
+        ctx.globalAlpha = b.a
         const size = b.r * 4
         ctx.drawImage(snowImg, b.x - size / 2, b.y - size / 2, size, size)
         return
       }
-      if (type === 'fireflies') {
+      if (flyImg) {
         ctx.globalAlpha = b.a * (0.35 + 0.65 * Math.max(0, Math.sin(b.phase * 1.7)))
         const size = b.r * 6
         ctx.drawImage(flyImg, b.x - size / 2, b.y - size / 2, size, size)
         return
       }
+      ctx.globalAlpha = b.a
       ctx.save()
       ctx.translate(b.x, b.y)
       ctx.rotate(b.rot)
@@ -199,7 +200,8 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
           b.y += (b.vy + Math.cos(b.phase * 0.5) * b.sway * 0.4) * dt
           if (b.y < -20 || b.y > h + 20 || b.x < -20 || b.x > w + 20) Object.assign(b, make(true))
         }
-        if (b.x > -24 && b.y > -24 && b.x < w + 24 && b.y < h + 24) drawBit(b)
+        const margin = b.r * (flyImg ? 3 : 2) + 1
+        if (b.x > -margin && b.y > -margin && b.x < w + margin && b.y < h + margin) drawBit(b)
       }
       ctx.globalAlpha = 1
       for (const s of sparks) {

@@ -1,6 +1,7 @@
 import { motion } from 'motion/react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { shapeNames, type CircleShape } from '../screens/data'
+import { animatePage } from '../app/coverage'
 
 const CAT_HEAD = 'M.1 .5C.1 .34 .13 .21 .18 .11Q.21 .05 .25 .09L.36 .21Q.5 .17 .64 .21L.75 .09Q.79 .05 .82 .11C.87 .21 .9 .34 .9 .5C.9 .73 .72 .87 .5 .87C.28 .87 .1 .73 .1 .5Z'
 
@@ -114,7 +115,7 @@ export function ShapedVideo({
 }
 
 // Мягко светящаяся полоса по контуру формы: прогресс записи или просмотра (0..1).
-// read вызывается на каждом кадре, поэтому React не перерисовывается.
+// Двигаем обе линии напрямую, без покадровой перерисовки компонента.
 export function ShapeProgress({ shape, read, paused = false, className = '' }: { shape: CircleShape; read: () => number; paused?: boolean; className?: string }) {
   const lines = useRef<SVGPathElement[]>([])
   const reader = useRef(read)
@@ -122,16 +123,18 @@ export function ShapeProgress({ shape, read, paused = false, className = '' }: {
     reader.current = read
   })
   useEffect(() => {
-    let frame = 0
+    let previous = -1
     // Длину контура считаем сами: на части телефонов pathLength даёт неточную полосу.
     const total = lines.current[0]?.getTotalLength() ?? 1
     const draw = () => {
       const p = Math.max(0, Math.min(1, reader.current()))
-      for (const line of lines.current) line?.setAttribute('stroke-dasharray', `${p * total} ${total + 1}`)
-      if (!paused) frame = requestAnimationFrame(draw)
+      if (p === previous) return
+      previous = p
+      const dash = `${p * total} ${total + 1}`
+      for (const line of lines.current) line?.setAttribute('stroke-dasharray', dash)
     }
-    draw()
-    return () => cancelAnimationFrame(frame)
+    if (paused) return draw()
+    return animatePage(draw)
   }, [paused, shape])
   const d = shapeOutline[shape] ?? shapeOutline.circle
   return (

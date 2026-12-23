@@ -28,6 +28,23 @@ export function observePage(update: (visible: boolean) => void) {
   }
 }
 
+// Progress follows the media clock. Draw immediately on reveal, including during a swipe.
+export function animatePage(draw: () => void) {
+  let frame = 0
+  const tick = () => {
+    frame = requestAnimationFrame(tick)
+    draw()
+  }
+  const stop = observePage(visible => {
+    cancelAnimationFrame(frame)
+    if (visible) tick()
+  })
+  return () => {
+    stop()
+    cancelAnimationFrame(frame)
+  }
+}
+
 // Keep the background moving throughout both slide transitions. Motion keeps
 // the panel mounted during exit, so unmount alone would resume it too late.
 export function useOpaqueSlide() {

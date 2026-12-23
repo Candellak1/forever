@@ -29,6 +29,11 @@
 .st.sending svg {
   animation: spin 1.6s linear infinite;
 }
+:root[data-covered] .history .st.sending svg,
+:root[data-covered] .history .media-wait,
+:root[data-covered] .history .shape-halo path {
+  animation-play-state: paused;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);

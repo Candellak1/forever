@@ -136,6 +136,7 @@ def photo_edits(page):
     page.locator(".tabbar").get_by_text("Чат", exact=True).click()
     clean()
     print("settings, theme, admin, replacement, cancellation, removal and save OK")
+    return files[0]
 
 
 def capture(page):
@@ -164,9 +165,73 @@ def capture(page):
     assert preview.evaluate("v=>v.currentTime") > start
     button(page, "Продолжить").click()
     page.wait_for_function("copies>10 && writes>10")
+    page.wait_for_timeout(3000)  # Leave enough playback time for the profile transition.
     button(page, "Отправить кружок").click()
     page.wait_for_function("tracks.every(t=>t.readyState==='ended')")
     print("profile, camera, recording pause, live preview, resume and track cleanup OK")
+
+
+def playback(page):
+    button(page, "Воспроизвести видеокружок").click()
+    page.locator(".watch-bar").wait_for()
+    page.evaluate("""()=>{
+      const item=document.querySelector('.circle-bubble.watching video')
+      item.playbackRate=0.5
+      const line=document.querySelector('.watch-bar i')
+      const ring=document.querySelector('.shape-progress .line')
+      const counts=[0,0]
+      for (const [i,node] of [line,ring].entries()) {
+        new MutationObserver(list=>counts[i]+=list.length).observe(node,{attributes:true})
+      }
+      window.progress=()=>[...counts,item.currentTime]
+    }""")
+    page.wait_for_function("progress()[0]>4 && progress()[1]>4")
+    page.locator(".who-btn").click()
+    page.wait_for_function("document.documentElement.hasAttribute('data-covered')")
+    before = page.evaluate("progress()")
+    page.wait_for_timeout(900)
+    after = page.evaluate("progress()")
+    writes = [after[i]-before[i] for i in range(2)]
+    print("covered bar and ring writes", writes, "playback advanced", round(after[2]-before[2], 2))
+    assert after[2] > before[2] and writes == [0, 0]
+    button(page, "Назад к чату").click()
+    sky(page, False)
+    page.wait_for_function("last=>progress()[0]>last[0] && progress()[1]>last[1]", arg=after)
+    page.locator(".watch-toggle").click()
+    page.locator(".shape-scrub").wait_for()
+    page.locator(".watch-rate").click()
+    page.locator(".watch-toggle").click()
+    page.locator(".shape-progress").wait_for()
+    page.locator(".watch-close").click()
+    page.wait_for_function("document.querySelector('.circle-bubble video')?.muted")
+    print("active playback, progress, pause, speed and close OK")
+
+
+def covered_effect(sender, viewer, photo):
+    sender.locator(".attach-btn").click()
+    sender.locator(".attach-menu input").first.set_input_files(photo)
+    button(sender, "Отправить").click()
+    viewer.locator(".photo-bubble").last.click()
+    viewer.locator(".viewer-stage img").wait_for()
+    sky(viewer, True)
+    viewer.evaluate("""()=>{
+      const arc=CanvasRenderingContext2D.prototype.arc
+      window.particles=0
+      CanvasRenderingContext2D.prototype.arc=function(...args) {
+        if(this.canvas.classList.contains('effect-layer')) particles++
+        return arc.apply(this,args)
+      }
+    }""")
+    sender.locator("textarea").first.fill("С новым годом")
+    button(sender, "Отправить").click()
+    viewer.locator(".effect-layer").wait_for(state="attached")
+    sky(viewer, True)
+    assert viewer.evaluate("particles")==0
+    viewer.keyboard.press("Escape")
+    sky(viewer, False)
+    viewer.wait_for_function("particles>0")
+    viewer.locator(".effect-layer").wait_for(state="detached")
+    print("fireworks hidden under photo, visible on return, canvas released OK")
 
 
 with pair(webkit=bool(os.getenv("WEBKIT"))) as (page, partner):
@@ -177,7 +242,7 @@ with pair(webkit=bool(os.getenv("WEBKIT"))) as (page, partner):
     page.locator(".splash-screen").click()
     sky(page, False)
     page.locator(".splash-screen").wait_for(state="detached")
-    photo_edits(page)
+    photo = photo_edits(page)
     capture(page)
     partner.wait_for_function("document.querySelector('.circle-bubble video')?.currentTime > 0")
     partner.locator(".who-btn").click()
@@ -187,3 +252,5 @@ with pair(webkit=bool(os.getenv("WEBKIT"))) as (page, partner):
     sky(partner, False)
     partner.wait_for_function("document.querySelector('.circle-bubble video')?.paused === false")
     print("circle received, paused behind profile and resumed OK")
+    playback(partner)
+    covered_effect(page, partner, photo)
