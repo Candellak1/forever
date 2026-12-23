@@ -986,7 +986,11 @@ const STATIC_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascr
 function serveStatic(req, res, pathname) {
   const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '')
   let file = join(DIST, safe)
-  if (!file.startsWith(DIST) || !existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html')
+  if (!file.startsWith(DIST) || !existsSync(file) || statSync(file).isDirectory()) {
+    // A missing chunk must fail the download, not cache the SPA fallback as a script.
+    if (pathname.startsWith('/assets/')) return send(res, 404, { error: 'Файл сборки недоступен' })
+    file = join(DIST, 'index.html')
+  }
   if (!existsSync(file)) return send(res, 503, { error: 'Клиент не собран: npm run build' })
   const immutable = file.includes(`${join(DIST, 'assets')}`) || file.includes(`${join(DIST, 'emoji')}`)
   res.writeHead(200, {
@@ -1060,6 +1064,13 @@ function withState(action) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://local')
   if (url.pathname === '/health' && req.method === 'GET') return send(res, 200, { ok: true })
+  // Legacy clients reload automatically if they discover a new version during
+  // the 3.25 s intro. Let the intro finish so they show their manual button.
+  if (url.pathname === '/app-build.json' && !url.searchParams.has('manual')) {
+    const timer = setTimeout(() => serveStatic(req, res, url.pathname), 4500)
+    res.once('close', () => clearTimeout(timer))
+    return
+  }
   if (url.pathname.startsWith('/backup/') && req.method === 'GET') return sendBackup(req, res, url.pathname.slice(8))
   if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname)
   const me = authorize(req, res, url.pathname === '/api/session')
