@@ -1,19 +1,23 @@
 /* Фото и видео на весь экран. */
 .media-viewer {
-  --fade: 1;
   position: fixed;
   z-index: 2000;
   inset: 0;
   display: grid;
   color: #fff;
-  background: rgb(0 0 0 / calc(var(--fade) * 1));
+
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  animation: viewer-in 220ms ease-out both;
+}
+.viewer-shade {
+  position: absolute;
+  inset: 0;
+  background: black;
+  animation: viewer-in 220ms ease-out backwards;
 }
 .media-viewer.closing { animation: viewer-out 180ms ease-in both; }
-@keyframes viewer-in { from { background: rgb(0 0 0 / 0); } }
+@keyframes viewer-in { from { opacity: 0; } }
 @keyframes viewer-out { to { opacity: 0; } }
 
 .viewer-stage {
@@ -130,5 +134,5 @@
 .viewer-bottom.thin .viewer-track { height: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .media-viewer, .viewer-stage, .media-viewer.closing { animation: none; }
+  .media-viewer, .viewer-shade, .viewer-stage, .media-viewer.closing { animation: none; }
 }

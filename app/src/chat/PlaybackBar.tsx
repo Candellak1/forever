@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { animatePage } from '../app/coverage'
 import { Icon } from '../ui/Icons'
 import { time } from './time'
 
@@ -32,24 +33,22 @@ export function PlaybackBar({ header, label, sender, createdAt, closeLabel, play
     const indicator = line.current
     if (!player || !indicator) return
 
+    let previous = -1
     const draw = () => {
       const total = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : duration
       const progress = total ? Math.max(0, Math.min(1, player.currentTime / total)) : 0
+      if (progress === previous) return
+      previous = progress
       indicator.style.transform = `scaleX(${progress})`
     }
 
-    let frame = 0
-    const tick = () => {
-      draw()
-      frame = requestAnimationFrame(tick)
-    }
+    if (playing) return animatePage(draw)
+    // Paused media can still be scrubbed without a running frame loop.
     draw()
-    if (playing) frame = requestAnimationFrame(tick)
 
     const events = ['timeupdate', 'seeking', 'seeked', 'durationchange']
     events.forEach(event => player.addEventListener(event, draw))
     return () => {
-      cancelAnimationFrame(frame)
       events.forEach(event => player.removeEventListener(event, draw))
     }
   }, [media, duration, playing])

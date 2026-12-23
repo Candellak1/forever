@@ -1,7 +1,11 @@
+import { hasSeen } from '../data/seen'
+import { recentStart } from '../data/merge'
+import { History } from './HistoryBlock'
+import { revealMessage } from './historyWindow'
 import { Calls, Phone } from './Calls'
 import { useBack } from '../app/back'
-import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   deleteMessage,
   dialPartner,
@@ -23,6 +27,7 @@ import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { TypingHearts } from '../screens/Chat'
 import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceButton } from './Voice'
+import { ChatPreviews, PreviewCache } from './previews'
 import { PhotoBubble, VideoBubble } from './Attachment'
 import { MessageReactions, ReactionPicker, QUICK_REACTIONS } from './Reactions'
 import '../screens/chat.css'
@@ -35,7 +40,7 @@ import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
 import { ChatWallpaper } from '../app/Wallpaper'
 import { usePrefs } from '../app/prefs'
-import { callDuration, dayLabel, lastSeenLabel, time } from './time'
+import { callDuration, dayLabel, lastSeenLabel, sameDay, time } from './time'
 import './picker.css'
 
 const removedLabel: Partial<Record<ChatMsg['kind'], string>> = { photo: 'Фото удалено', video: 'Видео удалено', voice: 'Голосовое удалено', circle: 'Видеокружок удалён', file: 'Файл удалён' }
@@ -118,13 +123,20 @@ function replyCaption(partner: Member) {
   return name ? `Ответ ${name}` : `Ответ · ${partner.name}`
 }
 
-export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => Promise<void>; onWallpaper?: () => void }) {
+type ChatProps = { onBack: () => void; onSaveToMemory?: (m: ChatMsg) => Promise<void>; onWallpaper?: () => void }
+
+export function ChatView(props: ChatProps) {
+  const [previews] = useState(() => new PreviewCache())
+  return <ChatPreviews.Provider value={previews}><ChatScreen {...props} /></ChatPreviews.Provider>
+}
+
+function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   useEffect(observeOpenChat, [])
   useEffect(() => () => signalTyping(false), [])
   const chat = useChat()
   const { me, partner } = chat
   const visible = useMemo(() => chat.messages.filter((m) => !m.hidden), [chat.messages])
-  const pinned = visible.find((m) => m.pinned && !m.deleted)
+  const pinned = useMemo(() => visible.find((m) => m.pinned && !m.deleted), [visible])
 
   const [draft, setDraft] = useState('')
   const [replyTo, setReplyTo] = useState<ChatMsg | null>(null)
@@ -150,9 +162,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     [visible, query],
   )
   const hitId = hits.length ? hits[hits.length - 1 - Math.min(hitIndex, hits.length - 1)] : undefined
-  useEffect(() => {
-    if (hitId) document.getElementById(`m-${hitId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [hitId])
+
   const prefs = usePrefs()
   // Свежие сообщения (появившиеся после открытия чата) появляются с анимацией и могут запустить эффект.
   const [openedAt] = useState(() => Date.now() - 1500)
@@ -160,7 +170,8 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   const played = useRef(new Set<string>())
   useEffect(() => {
     if (!prefs.effects) return
-    for (const m of visible) {
+    for (let i = recentStart(visible, openedAt); i < visible.length; i++) {
+      const m = visible[i]
       const key = m.opId ?? m.id
       if (m.createdAt < openedAt || m.kind !== 'text' || m.deleted || played.current.has(key)) continue
       played.current.add(key)
@@ -205,7 +216,26 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
   }, [])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const nearBottom = useRef(true)
+  const followLatest = useRef(true)
   const [showDown, setShowDown] = useState(false)
+
+  // Keep the original tail in the same blocks when the earlier history
+  // arrives. The first (oldest) block may contain fewer than BLOCK rows.
+  const prefix = chat.historyPrefix
+  const previewTop = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const root = historyRef.current
+    if (!root) return
+    if (!prefix && !chat.historyReady) {
+      const first = root.querySelector('[data-group="0"]')
+      if (first) previewTop.current = first.getBoundingClientRect().top + root.scrollTop
+    } else if (previewTop.current !== null) {
+      // A pinned bar from an older page can also change the viewport origin.
+      const anchor = root.querySelector('[data-group="0"]')
+      if (anchor && !nearBottom.current) root.scrollTop += anchor.getBoundingClientRect().top + root.scrollTop - previewTop.current
+      previewTop.current = null
+    }
+  }, [prefix, chat.historyReady, visible.length, pinned])
 
   // Держим прокрутку внизу, если человек и так читал последние сообщения.
   useLayoutEffect(() => {
@@ -213,21 +243,63 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     if (el && nearBottom.current) el.scrollTop = el.scrollHeight
   }, [visible.length, chat.partnerTyping])
   useEffect(() => {
-    markRead()
-  }, [visible.length])
+    if (chat.historyReady) markRead()
+  }, [visible.length, chat.historyReady])
 
   const onScroll = () => {
     const el = historyRef.current
     if (!el) return
+    if (followLatest.current) return
     nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     setShowDown(!nearBottom.current)
   }
-  const toBottom = () => historyRef.current?.scrollTo({ top: historyRef.current.scrollHeight, behavior: 'smooth' })
+  const returning = useRef(0)
+  const cancelReturn = useCallback(() => {
+    followLatest.current = false
+    cancelAnimationFrame(returning.current)
+    returning.current = 0
+  }, [])
+  const observeBlocks = useCallback((group: HTMLElement) => {
+    const root = group.parentElement!
+    const heights = new Map<Element, number>()
+    const observer = new ResizeObserver(entries => {
+      let above = 0
+      const top = root.getBoundingClientRect().top
+      for (const { target, contentRect } of entries) {
+        const previous = heights.get(target)
+        heights.set(target, contentRect.height)
+        if (previous !== undefined && target.getBoundingClientRect().top + previous <= top)
+          above += contentRect.height - previous
+      }
+      if (returning.current) return
+      if (nearBottom.current) root.scrollTop = root.scrollHeight
+      else if (above) root.scrollTop += above
+    })
+    for (const node of group.children) observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => cancelReturn, [cancelReturn])
+  const toBottom = () => {
+    cancelReturn()
+    const root = historyRef.current!
+    const distance = Math.min(root.clientHeight * 1.5, root.scrollHeight - root.clientHeight - root.scrollTop)
+    const start = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - start) / 360))
+      root.scrollTop = root.scrollHeight - root.clientHeight - distance * (1 - t) ** 3
+      returning.current = t < 1 ? requestAnimationFrame(step) : 0
+      if (t === 1) {
+        followLatest.current = nearBottom.current = true
+        setShowDown(false)
+      }
+    }
+    returning.current = requestAnimationFrame(step)
+  }
 
-  const flash = (t: string) => {
+  const flash = useCallback((t: string) => {
     setToast(t)
     window.setTimeout(() => setToast(''), 1800)
-  }
+  }, [])
 
   const submit = () => {
     const text = draft.trim()
@@ -245,7 +317,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
       setEditing(null)
     } else {
       nearBottom.current = true
-      sendMessage({ kind: 'text', text, replyTo: replyTo?.id })
+      sendMessage({ kind: 'text', text, replyTo: replyTo?.id }, { afterAttachments: items.length > 0 })
       setReplyTo(null)
     }
     setDraft('')
@@ -253,12 +325,32 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     inputRef.current?.focus()
   }
 
-  const react = (m: ChatMsg, emoji: string) => {
+  const react = useCallback((m: ChatMsg, emoji: string) => {
     void toggleReaction(m.id, emoji).catch(() => flash('Не удалось изменить реакцию'))
-  }
+  }, [flash])
 
-  const byId = (id?: string) => (id ? chat.messages.find((m) => m.id === id) : undefined)
-  const scrollToMsg = (id: string) => document.getElementById(`m-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  // Only replies need random access. Avoid allocating a pair and a map
+  // entry for every message in the history on each update.
+  const byId = useMemo(() => {
+    const quotes = new Map<string, ChatMsg | undefined>()
+    for (const m of visible) if (m.replyTo) quotes.set(m.replyTo, undefined)
+    if (quotes.size) {
+      for (const m of chat.messages) if (quotes.has(m.id)) quotes.set(m.id, m)
+    }
+    return quotes
+  }, [chat.messages, visible])
+  const scrollToMsg = useCallback((id: string) => {
+    cancelReturn()
+    nearBottom.current = false
+    const row = document.getElementById('m-' + id)
+    if (row) return row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const i = visible.findIndex(m => m.id === id)
+    if (i >= 0 && historyRef.current) revealMessage(historyRef.current, prefix, i, id)
+  }, [cancelReturn, visible, prefix])
+  const revealHit = useEffectEvent(scrollToMsg)
+  useEffect(() => {
+    if (hitId) revealHit(hitId)
+  }, [hitId])
 
   const menuActions = (m: ChatMsg) => {
     const mine = m.author === me.id
@@ -302,7 +394,54 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
     <span>{status || ' '}</span>
   )
 
-  let lastDay = ''
+  // Voice playback chains to the next unheard recording, even across a gap
+  // of unmounted blocks. Preload that block while the current voice plays.
+  const [voiceId, setVoiceId] = useState('')
+  const onSelect = useCallback((id: string) => setSelecting(s => s && toggleSet(s, id)), [])
+  const onReply = useCallback((m: ChatMsg) => {
+    setReplyTo(m)
+    setEditing(null)
+    inputRef.current?.focus()
+  }, [])
+  const voiceIndex = useMemo(() => voiceId ? visible.findIndex(m => m.id === voiceId) : -1, [voiceId, visible])
+  const nextVoice = useMemo(() => {
+    return voiceIndex < 0 ? -1 : visible.findIndex((m, i) => i > voiceIndex && m.kind === 'voice' &&
+      m.author !== me.id && !m.deleted && !m.mediaRemoved && m.mediaId && !hasSeen(m.id))
+  }, [voiceIndex, visible, me.id])
+  const rows = useMemo(() => (
+    <History prefix={prefix} length={visible.length} voice={voiceIndex} nextVoice={nextVoice} observe={observeBlocks}>
+      {(start, end) => visible.slice(start, end).map((m, offset) => {
+        const i = start + offset
+        const prev = visible[i - 1]
+        const showDay = !prev || !sameDay(m.createdAt, prev.createdAt)
+        const next = visible[i + 1]
+        const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000
+        return (
+          <MessageEntry
+            key={m.opId ?? m.id}
+            m={m}
+            meId={me.id}
+            partner={partner}
+            marginTop={offset === 0 && prev ? (prev.author === m.author ? 3 : 4) : undefined}
+            enter={m.createdAt >= openedAt}
+            day={showDay ? dayLabel(m.createdAt) : undefined}
+            first={showDay || !near(prev)}
+            last={!near(next) || !sameDay(m.createdAt, next.createdAt)}
+            reply={m.replyTo ? byId.get(m.replyTo) : undefined}
+            selected={selecting?.has(m.id)}
+            onSelect={onSelect}
+            onLong={setMenuFor}
+            onReact={react}
+            onVoice={setVoiceId}
+            onQuote={m.replyTo ? scrollToMsg : undefined}
+            onReply={onReply}
+            query={search ? query : undefined}
+            hit={m.id === hitId}
+          />
+        )
+      })}
+    </History>
+  ), [observeBlocks, visible, prefix, byId, me.id, partner, openedAt, selecting, search, query, hitId, voiceIndex, nextVoice, scrollToMsg, onSelect, react, onReply])
   return (
     <div className="chat-shell live" ref={shellRef}>
       <ChatWallpaper />
@@ -330,7 +469,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
               />
             </label>
             <span className="chat-search-count" aria-live="polite">
-              {query.length < 2 ? '' : hits.length ? `${Math.min(hitIndex, hits.length - 1) + 1} из ${hits.length}` : 'Нет'}
+              {query.length < 2 ? '' : !chat.historyReady ? '…' : hits.length ? `${Math.min(hitIndex, hits.length - 1) + 1} из ${hits.length}` : 'Нет'}
             </span>
             <button className="icon-btn" aria-label="Раньше" disabled={hits.length < 2} onClick={() => setHitIndex((i) => Math.min(hits.length - 1, i + 1))}>
               <Icon name="back" size={20} style={{ transform: 'rotate(90deg)' }} />
@@ -403,51 +542,8 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
           )}
         </AnimatePresence>
 
-        <main ref={historyRef} className="history" aria-label="Переписка" aria-live="polite" onScroll={onScroll}>
-          {visible.map((m, i) => {
-            const day = dayLabel(m.createdAt)
-            const showDay = day !== lastDay
-            lastDay = day
-            const prev = visible[i - 1]
-            const next = visible[i + 1]
-            const near = (x?: ChatMsg) => x && x.author === m.author && Math.abs(x.createdAt - m.createdAt) < 5 * 60_000 && dayLabel(x.createdAt) === day
-            return (
-              <motion.div
-                key={m.opId ?? m.id}
-                id={`m-${m.id}`}
-                className={m.author === me.id ? 'row-wrap out' : 'row-wrap in'}
-                initial={m.createdAt >= openedAt ? (m.author === me.id ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
-                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-              >
-                {showDay && <div className="day-pill">{day}</div>}
-                <MessageRow
-                  m={m}
-                  mine={m.author === me.id}
-                  first={showDay || !near(prev)}
-                  last={!near(next)}
-                  partnerId={partner.id}
-                  meId={me.id}
-                  reply={byId(m.replyTo)}
-                  replyAuthor={(id) => (id === me.id ? 'Вы' : partner.name)}
-                  selected={selecting?.has(m.id)}
-                  onTap={selecting ? () => setSelecting((s) => toggleSet(s!, m.id)) : undefined}
-                  onLong={() => !selecting && !m.deleted && setMenuFor(m)}
-                  onReact={(e) => react(m, e)}
-                  onRetry={() => m.opId && retrySend(m.opId)}
-                  onQuote={() => m.replyTo && scrollToMsg(m.replyTo)}
-                  partner={partner}
-                  onReply={() => {
-                    setReplyTo(m)
-                    setEditing(null)
-                    inputRef.current?.focus()
-                  }}
-                  query={search ? query : undefined}
-                  hit={m.id === hitId}
-                />
-              </motion.div>
-            )
-          })}
+        <main ref={historyRef} className="history" aria-label="Переписка" aria-live="polite" onPointerDown={cancelReturn} onKeyDown={cancelReturn} onScroll={onScroll} onTouchStart={cancelReturn} onWheel={cancelReturn}>
+          <LayoutGroup>{rows}</LayoutGroup>
           {activityText && (
             <div className="row in">
               <div className="bubble in v-tail first last typing-bubble" aria-hidden>
@@ -645,7 +741,7 @@ export function ChatView({ onBack, onSaveToMemory, onWallpaper }: { onBack: () =
             name={partner.name}
             avatarMediaId={partner.avatarMediaId}
             status={statusLine}
-            messages={visible.filter((m) => !m.deleted)}
+            messages={visible}
             meId={me.id}
             onClose={() => setProfile(false)}
             onShow={(id) => {
@@ -871,37 +967,60 @@ function CallHistory({ message, mine }: { message: ChatMsg; mine: boolean }) {
   </div>
 }
 
-function MessageRow(props: {
+type RowProps = {
   m: ChatMsg
-  mine: boolean
   first: boolean
   last: boolean
-  partnerId: string
   meId: string
   reply?: ChatMsg
-  replyAuthor: (id: string) => string
   selected?: boolean
-  onTap?: () => void
-  onLong: () => void
-  onReact: (e: string) => void
-  onRetry: () => void
-  onQuote: () => void
+  onSelect: (id: string) => void
+  onLong: (m: ChatMsg) => void
+  onReact: (m: ChatMsg, emoji: string) => void
+  onVoice: (id: string) => void
+  onQuote?: (id: string) => void
   partner: Member
-  onReply: () => void
+  onReply: (m: ChatMsg) => void
   query?: string
   hit?: boolean
+}
+
+// A receipt changes one message. Keep other bubbles mounted and let LayoutGroup
+// coordinate their position animations when a neighbour actually changes size.
+const MessageEntry = memo(function MessageEntry({ enter, marginTop, day, ...row }: RowProps & {
+  marginTop?: number
+  enter: boolean
+  day?: string
 }) {
+  const { m } = row
+  const mine = m.author === row.meId
+  return (
+    <motion.div
+      id={`m-${m.id}`}
+      className={mine ? 'row-wrap out' : 'row-wrap in'}
+      style={marginTop ? { marginTop } : undefined}
+      initial={enter ? (mine ? { opacity: 0, y: 26, scale: 0.9 } : { opacity: 0, x: -18, scale: 0.94 }) : false}
+      animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+    >
+      {day && <div className="day-pill">{day}</div>}
+      <MessageRow {...row} mine={mine} />
+    </motion.div>
+  )
+})
+
+function MessageRow(props: RowProps & { mine: boolean }) {
   const { m, mine } = props
   const [heartReplay, setHeartReplay] = useState(0)
   const side = mine ? 'out' : 'in'
   const tappable = !m.deleted && ['text', 'gesture', 'file', 'voice', 'circle'].includes(m.kind)
   const { shift, handlers: press } = useBubbleGestures({
-    onMenu: props.selected === undefined && !m.deleted ? props.onLong : undefined,
-    onTap: props.onTap,
-    onReply: m.deleted ? undefined : props.onReply,
+    onMenu: props.selected === undefined && !m.deleted ? () => props.onLong(m) : undefined,
+    onTap: props.selected === undefined ? undefined : () => props.onSelect(m.id),
+    onReply: m.deleted ? undefined : () => props.onReply(m),
     onDouble: tappable ? () => {
       if (m.reactions['❤️']?.includes(props.meId)) setHeartReplay(count => count + 1)
-      else props.onReact('❤️')
+      else props.onReact(m, '❤️')
     } : undefined,
   })
 
@@ -911,13 +1030,13 @@ function MessageRow(props: {
     <span className="meta">
       {m.editedAt && !m.deleted && <span>изменено · </span>}
       {time(m.createdAt)}
-      {mine && <ReadMark m={m} partnerId={props.partnerId} />}
+      {mine && <ReadMark m={m} partnerId={props.partner.id} />}
     </span>
   )
   let body: ReactNode
   if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
   else if (m.mediaRemoved) body = <span className="text deleted">{removedLabel[m.kind] ?? 'Файл удалён'}, чтобы освободить место</span>
-  else if (m.kind === 'voice') body = <VoiceBubble m={m} />
+  else if (m.kind === 'voice') body = <VoiceBubble m={m} onVoice={props.onVoice} />
   else if (m.kind === 'file') body = <FileBubble message={m} />
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />
   else if (m.kind === 'video') body = <VideoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />
@@ -950,16 +1069,16 @@ function MessageRow(props: {
         {...press}
       >
         {props.reply && !m.deleted && (
-          <button className="reply-quote" onClick={(e) => (e.stopPropagation(), props.onQuote())}>
-            <b>{props.replyAuthor(props.reply.author)}</b>
+          <button className="reply-quote" onClick={(e) => (e.stopPropagation(), m.replyTo && props.onQuote?.(m.replyTo))}>
+            <b>{props.reply.author === props.meId ? 'Вы' : props.partner.name}</b>
             <span>{messageLabel(props.reply)}</span>
           </button>
         )}
         {mediaOnly ? <div className="media-frame">{body}{meta}</div> : <>{body}{meta}</>}
-        <MessageReactions reactions={m.reactions} meId={props.meId} heartReplay={heartReplay} onReact={props.onReact} />
+        <MessageReactions reactions={m.reactions} meId={props.meId} heartReplay={heartReplay} onReact={emoji => props.onReact(m, emoji)} />
       </div>
       {m.status === 'error' && (
-        <button className="retry" onClick={props.onRetry}>
+        <button className="retry" onClick={() => m.opId && retrySend(m.opId)}>
           Не отправлено · Повторить
         </button>
       )}

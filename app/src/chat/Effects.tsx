@@ -1,5 +1,6 @@
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef } from 'react'
+import { observePage } from '../app/coverage'
 
 // Эффекты на слова: новое сообщение с ключевой фразой один раз запускает сцену на весь экран.
 // Срабатывают только на свежие сообщения (свои и входящие), история при открытии чата их не повторяет.
@@ -28,7 +29,7 @@ const glyphs: Partial<Record<EffectKind, string[]>> = {
 }
 const confettiColors = ['#f2a6c8', '#c9618f', '#ffd36e', '#a9d8ff', '#c7a4f0', '#ff9a8b', '#ffffff']
 
-type P = { x: number; y: number; vx: number; vy: number; s: number; r: number; vr: number; g: string; life: number; max: number; color: string; w: number; h: number }
+type P = { x: number; y: number; vx: number; vy: number; s: number; r: number; vr: number; g: string; font?: string; life: number; max: number; color: string; w: number; h: number }
 
 export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id: number } | null; onDone: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -49,6 +50,8 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
     canvas.width = w * dpr
     canvas.height = h * dpr
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
     const rnd = (a: number, b: number) => a + Math.random() * (b - a)
     const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)]
     const { kind } = effect
@@ -80,6 +83,13 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
       }
     }
 
+    // Keep the original timeline behind an opaque viewer, including delayed bursts.
+    // Skip only painting, so a particle can still cross back into the frame.
+    let visible = true
+    const stop = observePage(shown => { visible = shown })
+    const outside = (p: P, margin: number) => !visible ||
+      p.x < -margin || p.y < -margin || p.x > w + margin || p.y > h + margin
+    let painted = false
     let raf = 0
     let last = performance.now()
     let elapsed = 0
@@ -87,8 +97,11 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
       const dt = Math.min(0.05, (t - last) / 1000)
       last = t
       elapsed += dt
-      ctx.clearRect(0, 0, w, h)
+      if (painted) ctx.clearRect(0, 0, w, h)
+      painted = false
       let alive = 0
+      let burstColor = ''
+      let burstAlpha = -1
       for (const p of parts) {
         p.life += dt
         if (p.life < 0 || p.life > p.max) continue
@@ -100,6 +113,8 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
           p.x += p.vx * dt
           p.y += p.vy * dt
           p.r += p.vr * dt
+          // Half the diagonal of the largest rotated 11 × 16 strip, plus antialiasing.
+          if (outside(p, 11)) continue
           ctx.save()
           ctx.globalAlpha = Math.max(0, fade)
           ctx.translate(p.x, p.y)
@@ -114,8 +129,10 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
           p.vy *= 1 - dt * 1.6
           p.x += p.vx * dt
           p.y += p.vy * dt
-          ctx.globalAlpha = Math.max(0, fade)
-          ctx.fillStyle = p.color
+          if (outside(p, p.s + 1)) continue
+          // A burst shares its paint. Keep individual arcs and blending order.
+          if (burstAlpha !== fade) ctx.globalAlpha = burstAlpha = fade
+          if (burstColor !== p.color) ctx.fillStyle = burstColor = p.color
           ctx.beginPath()
           ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2)
           ctx.fill()
@@ -123,27 +140,28 @@ export function EffectLayer({ effect, onDone }: { effect: { kind: EffectKind; id
           p.x += (p.vx + Math.sin(p.life * 2 + p.s) * 24) * dt
           p.y += p.vy * dt
           p.r += p.vr * dt
+          if (outside(p, 2 * p.s)) continue
           ctx.save()
           ctx.globalAlpha = Math.max(0, fade)
           ctx.translate(p.x, p.y)
           ctx.rotate(p.r)
-          ctx.font = `${p.s}px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif`
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'middle'
+          ctx.font = p.font ??= `${p.s}px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif`
           ctx.fillText(p.g, 0, 0)
           ctx.restore()
         }
+        painted = true
       }
-      ctx.globalAlpha = 1
       if (alive || elapsed < 0.5) raf = requestAnimationFrame(frame)
-      else {
-        ctx.clearRect(0, 0, w, h)
-        done.current()
-      }
+      else done.current()
     }
     raf = requestAnimationFrame(frame)
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      stop()
+      cancelAnimationFrame(raf)
+      // Discard the full-screen backing store even if the detached node survives a GC cycle.
+      canvas.width = 0
+    }
   }, [effect, reduce])
 
-  return <canvas ref={ref} className="effect-layer" aria-hidden />
+  return effect && !reduce ? <canvas ref={ref} className="effect-layer" aria-hidden /> : null
 }

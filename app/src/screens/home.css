@@ -655,10 +655,10 @@ button.pulse-row:active {
 @keyframes love-sheen {
   0%,
   70% {
-    left: -40%;
+    transform: translateX(0);
   }
   100% {
-    left: 120%;
+    transform: translateX(400%);
   }
 }
 .love-btn:active {
@@ -822,3 +822,9 @@ button.pulse-row:active {
 .touch-waves path { fill: none; stroke: var(--heart); stroke-width: 2; vector-effect: non-scaling-stroke; }
 @keyframes touch-wave { from { scale: 0.9; opacity: 0.9; } to { scale: 5.2; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .touch-waves { display: none; } }
+
+/* Preserve the exact animation phase while the page is fully covered. */
+:root[data-covered] .home-sky:not(.in-preview) .sky-blob,
+:root[data-covered] :is(.hero-heart-beat, .touch-waves svg),
+:root[data-covered] .avatar-orbit.spin::before,
+:root[data-covered] .love-btn::after { animation-play-state: paused; }

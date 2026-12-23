@@ -1,3 +1,4 @@
+import { observePage } from '../coverage'
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef } from 'react'
 import { currentSeason, type SeasonKind } from '../season'
@@ -6,7 +7,7 @@ import { currentSeason, type SeasonKind } from '../season'
 // Засыпает, когда вкладка скрыта. При уменьшении движения или выключенном «Живом фоне» — один статичный кадр.
 // gust: каждое новое значение даёт короткий вихрь от центра (раскрытие коробочки).
 
-type Bit = { x: number; y: number; r: number; vy: number; vx: number; sway: number; phase: number; a: number; rot: number; spin: number; tone: number }
+type Bit = { path?: Path2D; x: number; y: number; r: number; vy: number; vx: number; sway: number; phase: number; a: number; rot: number; spin: number; tone: number }
 type Spark = { x: number; y: number; s: number; phase: number; speed: number }
 
 function glowSprite(core: string, glow: string) {
@@ -33,30 +34,28 @@ function star(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
   ctx.fill()
 }
 
-function petal(ctx: CanvasRenderingContext2D, r: number) {
-  ctx.beginPath()
+function petal(r: number) {
+  const ctx = new Path2D()
   ctx.moveTo(0, -r)
   ctx.bezierCurveTo(r * 0.9, -r * 0.6, r * 0.7, r * 0.7, 0, r)
   ctx.bezierCurveTo(-r * 0.7, r * 0.7, -r * 0.9, -r * 0.6, 0, -r)
-  ctx.fill()
+  return ctx
 }
 
-function leaf(ctx: CanvasRenderingContext2D, r: number) {
-  ctx.beginPath()
+function leaf(r: number) {
+  const ctx = new Path2D()
   ctx.moveTo(0, -r * 1.3)
   ctx.quadraticCurveTo(r * 1.1, 0, 0, r * 1.3)
   ctx.quadraticCurveTo(-r * 1.1, 0, 0, -r * 1.3)
-  ctx.fill()
-  ctx.globalAlpha *= 0.5
-  ctx.fillRect(-0.4, -r * 1.1, 0.8, r * 2.2)
+  return ctx
 }
 
-function heart(ctx: CanvasRenderingContext2D, r: number) {
-  ctx.beginPath()
+function heart(r: number) {
+  const ctx = new Path2D()
   ctx.moveTo(0, r * 0.9)
   ctx.bezierCurveTo(-r * 1.6, -r * 0.2, -r * 0.7, -r * 1.4, 0, -r * 0.45)
   ctx.bezierCurveTo(r * 0.7, -r * 1.4, r * 1.6, -r * 0.2, 0, r * 0.9)
-  ctx.fill()
+  return ctx
 }
 
 const palette = {
@@ -92,12 +91,13 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
     const season = currentSeason()
     const type = kind ?? season.kind
     const colors = dark ? palette.dark : palette.light
-    const snowImg = dark ? glowSprite('rgba(255,250,253,.95)', 'rgba(255,190,222,.35)') : glowSprite('rgba(255,255,255,1)', 'rgba(236,160,195,.45)')
-    const flyImg = dark ? glowSprite('rgba(255,244,214,1)', 'rgba(255,186,140,.5)') : glowSprite('rgba(255,250,235,1)', 'rgba(240,150,120,.55)')
+    const snowImg = type === 'snow' && (dark ? glowSprite('rgba(255,250,253,.95)', 'rgba(255,190,222,.35)') : glowSprite('rgba(255,255,255,1)', 'rgba(236,160,195,.45)'))
+    const flyImg = type === 'fireflies' && (dark ? glowSprite('rgba(255,244,214,1)', 'rgba(255,186,140,.5)') : glowSprite('rgba(255,250,235,1)', 'rgba(240,150,120,.55)'))
     let w = 0
     let h = 0
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
     const resize = () => {
+      if (w && w === canvas.clientWidth && h === canvas.clientHeight) return
       w = canvas.clientWidth
       h = canvas.clientHeight
       canvas.width = w * dpr
@@ -115,6 +115,7 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
         x: rnd(0, w),
         y: anywhere || !fall ? rnd(0, h) : rnd(-40, -8),
         r,
+        path: type === 'petals' ? petal(r) : type === 'leaves' ? leaf(r) : type === 'hearts' ? heart(r) : undefined,
         vy: speed,
         vx: 0,
         sway: type === 'fireflies' ? rnd(10, 26) : rnd(8, 26),
@@ -133,33 +134,37 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
     const sparks = Array.from({ length: Math.round(12 * density * boost) }, makeSpark)
     const baseSpeed = (b: Bit) => (type === 'snow' ? 10 + b.r * 9 : type === 'fireflies' ? 0 : 14 + b.r * 3)
 
+    const sparkColors: string[] = []
     const drawBit = (b: Bit) => {
-      ctx.globalAlpha = b.a
-      if (type === 'snow') {
+      if (snowImg) {
+        ctx.globalAlpha = b.a
         const size = b.r * 4
         ctx.drawImage(snowImg, b.x - size / 2, b.y - size / 2, size, size)
         return
       }
-      if (type === 'fireflies') {
+      if (flyImg) {
         ctx.globalAlpha = b.a * (0.35 + 0.65 * Math.max(0, Math.sin(b.phase * 1.7)))
         const size = b.r * 6
         ctx.drawImage(flyImg, b.x - size / 2, b.y - size / 2, size, size)
         return
       }
+      ctx.globalAlpha = b.a
       ctx.save()
       ctx.translate(b.x, b.y)
       ctx.rotate(b.rot)
       if (type === 'petals') {
         ctx.scale(1, 0.55 + 0.45 * Math.abs(Math.sin(b.phase)))
         ctx.fillStyle = colors.petals[b.tone % colors.petals.length]
-        petal(ctx, b.r)
+        ctx.fill(b.path!)
       } else if (type === 'leaves') {
         ctx.scale(0.45 + 0.55 * Math.abs(Math.cos(b.phase)), 1)
         ctx.fillStyle = colors.leaves[b.tone % colors.leaves.length]
-        leaf(ctx, b.r)
+        ctx.fill(b.path!)
+        ctx.globalAlpha *= 0.5
+        ctx.fillRect(-0.4, -b.r * 1.1, 0.8, b.r * 2.2)
       } else {
         ctx.fillStyle = colors.hearts[b.tone % colors.hearts.length]
-        heart(ctx, b.r)
+        ctx.fill(b.path!)
       }
       ctx.restore()
     }
@@ -182,7 +187,7 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
       }
       for (const b of bits) {
         b.phase += dt * 0.9
-        b.rot += dt * b.spin
+        if (b.path) b.rot += dt * b.spin
         b.vx *= 1 - dt * 1.6
         if (fall) {
           b.vy += (baseSpeed(b) - b.vy) * dt * 1.2
@@ -195,14 +200,17 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
           b.y += (b.vy + Math.cos(b.phase * 0.5) * b.sway * 0.4) * dt
           if (b.y < -20 || b.y > h + 20 || b.x < -20 || b.x > w + 20) Object.assign(b, make(true))
         }
-        drawBit(b)
+        const margin = b.r * (flyImg ? 3 : 2) + 1
+        if (b.x > -margin && b.y > -margin && b.x < w + margin && b.y < h + margin) drawBit(b)
       }
       ctx.globalAlpha = 1
       for (const s of sparks) {
         s.phase += dt * s.speed * 1.4
         const a = still ? 0.6 : Math.max(0, Math.sin(s.phase))
         if (s.phase > Math.PI * 2) Object.assign(s, makeSpark(), { phase: 0 })
-        ctx.fillStyle = `${colors.spark}${(a * 0.75).toFixed(3)})`
+        if (!a) continue
+        const alpha = Math.round(a * 750)
+        ctx.fillStyle = sparkColors[alpha] ??= `${colors.spark}${(alpha / 1000).toFixed(3)})`
         star(ctx, s.x, s.y, s.s * (0.6 + a * 0.4))
       }
       if (!still) raf = requestAnimationFrame(frame)
@@ -213,17 +221,27 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
       last = performance.now()
       raf = requestAnimationFrame(frame)
     }
-    const onVisibility = () => (document.hidden ? cancelAnimationFrame(raf) : !still && start())
+    const onVisible = (visible: boolean) => {
+      if (!visible) cancelAnimationFrame(raf)
+      else if (!still) start()
+    }
+    const onVisibility = () => onVisible(!document.hidden)
     const onResize = () => {
       resize()
       if (still) frame(last)
     }
     window.addEventListener('resize', onResize)
-    document.addEventListener('visibilitychange', onVisibility)
+    // The call's own sky is above the page, so it remains animated.
+    const call = canvas.closest('.forever-call')
+    const stop = call ? undefined : observePage(onVisible)
+    if (call) {
+      document.addEventListener('visibilitychange', onVisibility)
+      onVisibility()
+    }
     if (still) frame(last)
-    else start()
     return () => {
       cancelAnimationFrame(raf)
+      stop?.()
       window.removeEventListener('resize', onResize)
       document.removeEventListener('visibilitychange', onVisibility)
     }

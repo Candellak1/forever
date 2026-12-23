@@ -6,6 +6,8 @@ export type PendingMessage = Outgoing & {
   profile: string
   opId: string
   createdAt: number
+  // Older queued messages and captions retain the original FIFO treatment.
+  independent?: boolean
   error?: string
 }
 
@@ -43,11 +45,28 @@ async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectSt
   })
 }
 
-export const pendingMessages = (profile: string) =>
-  transaction<PendingMessage[]>('readonly', store => store.index('byProfile').getAll(profile))
+// Some WebKit stores accept ArrayBuffer but reject Blob values. Preserve the
+// existing schema and operation id so retries and restarts remain idempotent.
+type StoredMessage = PendingMessage & { fileBytes?: ArrayBuffer; fileType?: string }
 
-export const storePending = (message: PendingMessage) =>
-  transaction('readwrite', store => store.put(message))
+export async function pendingMessages(profile: string): Promise<PendingMessage[]> {
+  const rows = await transaction<StoredMessage[]>('readonly', store => store.index('byProfile').getAll(profile))
+  return rows.map(({ fileBytes, fileType, ...message }) => fileBytes
+    ? { ...message, blob: new Blob([fileBytes], { type: fileType }) }
+    : message)
+}
+
+export async function storePending(message: PendingMessage) {
+  try {
+    return await transaction('readwrite', store => store.put(message))
+  } catch (error) {
+    const { blob, ...fields } = message
+    if (!blob || !(error instanceof DOMException) || error.name === 'QuotaExceededError' ||
+      (error.name !== 'DataCloneError' && !/blob/i.test(error.message))) throw error
+    const row: StoredMessage = { ...fields, fileBytes: await blob.arrayBuffer(), fileType: blob.type }
+    return transaction('readwrite', store => store.put(row))
+  }
+}
 
 export const removePending = (profile: string, opId: string) =>
   transaction('readwrite', store => store.delete([profile, opId]))

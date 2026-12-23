@@ -1,3 +1,4 @@
+import { coverPage } from '../app/coverage'
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { CALL_NOTICE, acceptCall, acknowledgeIncomingCall, endCall, switchCallCamera, toggleCallCamera, toggleCallMic, useCall } from '../data/calls'
@@ -147,6 +148,21 @@ function CallDialog({ call, partner, onChat }: { call: CallView; partner: Member
   const [soundBlocked, setSoundBlocked] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const [minimized, setMinimized] = useState(false)
+  useEffect(() => {
+    if (minimized) return
+    const mobile = matchMedia('(max-width: 600px)')
+    let release: (() => void) | undefined
+    const update = () => {
+      release?.()
+      release = mobile.matches ? coverPage() : undefined
+    }
+    update()
+    mobile.addEventListener('change', update)
+    return () => {
+      release?.()
+      mobile.removeEventListener('change', update)
+    }
+  }, [minimized])
   const [immersive, setImmersive] = useState(false)
   const [swapped, setSwapped] = useState(false)
   const [corner, setCorner] = useState<Corner>('br')
@@ -317,7 +333,7 @@ function CallDialog({ call, partner, onChat }: { call: CallView; partner: Member
         onCancel={event => { event.preventDefault(); setMenu(false); setMinimized(true) }}>
         <div className="call-stage" onClick={() => { if (video && !menu) setImmersive(value => !value) }}>
           {/* Сезонный фон, как дома: зимой тихо идёт снег. Без «Живого фона» и при уменьшении движения — неподвижно. */}
-          {!video && <div className="call-season" aria-hidden><Ambient key={theme} density={0.55} live={liveSky} /></div>}
+          {!video && <div className="call-season" aria-hidden>{!minimized && <Ambient key={theme} density={0.55} live={liveSky} />}</div>}
           {!video && (
             <div className="call-hero">
               <h2 id="call-partner">{partner.name}</h2>
@@ -334,7 +350,7 @@ function CallDialog({ call, partner, onChat }: { call: CallView; partner: Member
               {selfMain && pipBadge}
             </div>
           )}
-          {video && <div className="call-season over-video" aria-hidden><Ambient key={theme} density={0.22} live={liveSky} /></div>}
+          {video && <div className="call-season over-video" aria-hidden>{!minimized && <Ambient key={theme} density={0.22} live={liveSky} />}</div>}
           {selfOn && (
             <div className={selfMain ? 'call-tile main' : pipClass} {...(selfMain ? {} : pipHandlers)}>
               <video ref={bindStream(call.local)} className={call.front ? 'mirror' : ''} autoPlay playsInline muted />

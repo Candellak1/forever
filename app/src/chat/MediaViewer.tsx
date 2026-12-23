@@ -1,3 +1,5 @@
+import { coverPage } from '../app/coverage'
+import { useAttachment } from './useAttachment'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useBack } from '../app/back'
@@ -14,21 +16,53 @@ const clock = (seconds: number) => {
  * Фото или видео на весь экран. Касание прячет и показывает панели,
  * смахивание вниз закрывает. У видео внизу тонкая полоса прогресса, её можно тянуть.
  */
-export function MediaViewer({ kind, src, author, at, onClose }: {
+export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
   kind: 'photo' | 'video'
   src: string
+  originalId?: string
   author: string
   at: number
   onClose: () => void
 }) {
   useBack(true, onClose)
+  const original = useAttachment({ mediaId: originalId })
+  const download = originalId ? original.src : src
+  const [decoded, setDecoded] = useState('')
+  useEffect(() => {
+    if (!original.src) return
+    let disposed = false
+    const image = new Image()
+    const url = original.src
+    image.src = url
+    const ready = () => { if (!disposed) setDecoded(url) }
+    void image.decode().then(ready, ready)
+    return () => { disposed = true }
+  }, [original.src])
   const [chrome, setChrome] = useState(true)
   const [closing, setClosing] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    if (closing || dragging) return
+    let release: (() => void) | undefined
+    const timer = window.setTimeout(() => { release = coverPage() }, 260)
+    return () => {
+      window.clearTimeout(timer)
+      release?.()
+    }
+  }, [closing, dragging])
+  const shade = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const swipe = useRef<{ id: number; y: number; dy: number } | null>(null)
+  const closingTimer = useRef(0)
+  const dragFrame = useRef(0)
+  useEffect(() => () => {
+    window.clearTimeout(closingTimer.current)
+    cancelAnimationFrame(dragFrame.current)
+  }, [])
   const close = () => {
+    if (closingTimer.current) return
     setClosing(true)
-    window.setTimeout(onClose, 180)
+    closingTimer.current = window.setTimeout(onClose, 180)
   }
 
   const closeRef = useRef(close)
@@ -54,42 +88,52 @@ export function MediaViewer({ kind, src, author, at, onClose }: {
     const element = stage.current
     if (!state || state.id !== event.pointerId || !element) return
     state.dy = Math.max(0, event.clientY - state.y)
-    if (state.dy < 6) return
-    element.style.transition = 'none'
-    element.style.translate = `0 ${state.dy}px`
-    element.parentElement!.style.setProperty('--fade', String(Math.max(0.2, 1 - state.dy / 400)))
+    if (state.dy < 6 && !dragging) return
+    if (!dragging) setDragging(true)
+    if (dragFrame.current) return
+    dragFrame.current = requestAnimationFrame(() => {
+      dragFrame.current = 0
+      element.style.transition = 'none'
+      element.style.translate = `0 ${state.dy}px`
+      if (shade.current) shade.current.style.opacity = String(Math.max(0.2, 1 - state.dy / 400))
+    })
   }
   const onUp = (event: ReactPointerEvent) => {
     const state = swipe.current
     const element = stage.current
-    swipe.current = null
     if (!state || state.id !== event.pointerId || !element) return
+    swipe.current = null
+    cancelAnimationFrame(dragFrame.current)
+    dragFrame.current = 0
+    setDragging(false)
     element.style.transition = ''
-    if (state.dy > 110) return close()
+    if (event.type !== 'pointercancel' && state.dy > 110) return close()
     element.style.translate = ''
-    element.parentElement!.style.setProperty('--fade', '1')
-    if (state.dy < 6 && kind === 'photo') setChrome(value => !value)
+    shade.current?.removeAttribute('style')
+    if (!dragging && event.type !== 'pointercancel' && state.dy < 6 && kind === 'photo') setChrome(value => !value)
   }
 
   return createPortal(
     <div className={`media-viewer ${chrome ? '' : 'bare'} ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true"
       aria-label={kind === 'photo' ? 'Фото' : 'Видео'}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <div className="viewer-shade" ref={shade} />
       <header className="viewer-top">
         <button type="button" className="viewer-btn" aria-label="Закрыть" onClick={close}><Icon name="back" /></button>
         <div className="viewer-title">
           <b>{author}</b>
           <span>{new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} в {time(at)}</span>
         </div>
-        <a className="viewer-btn" href={src} download={kind === 'photo' ? 'forever-photo.jpg' : 'forever-video'} aria-label="Сохранить">
+        {original.failed ? <button className="viewer-btn" aria-label="Повторить загрузку оригинала" onClick={original.retry}>↻</button> :
+        <a className="viewer-btn" aria-disabled={!download} href={download} download={kind === 'photo' ? 'forever-photo.jpg' : 'forever-video'} aria-label="Сохранить">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" />
           </svg>
-        </a>
+        </a>}
       </header>
       <div ref={stage} className="viewer-stage">
         {kind === 'photo'
-          ? <img src={src} alt="Фото из переписки" draggable={false} />
+          ? <img src={decoded && decoded === original.src ? decoded : src} alt="Фото из переписки" draggable={false} />
           : <ViewerVideo src={src} chrome={chrome} onChrome={setChrome} />}
       </div>
     </div>,
@@ -116,7 +160,19 @@ function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; 
   useEffect(() => {
     const element = video.current
     if (!element) return
+    if (element.getAttribute('src') !== src) element.src = src
     void element.play().catch(() => setPaused(true))
+    return () => {
+      window.clearTimeout(hide.current)
+      element.pause()
+      element.removeAttribute('src')
+      element.load()
+    }
+  }, [src])
+
+  useEffect(() => {
+    const element = video.current
+    if (!element || paused) return
     let frame = 0
     // Полоса двигается плавно, а не раз в четверть секунды, как timeupdate.
     const tick = () => {
@@ -126,11 +182,8 @@ function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; 
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
-    return () => {
-      cancelAnimationFrame(frame)
-      window.clearTimeout(hide.current)
-    }
-  }, [src])
+    return () => cancelAnimationFrame(frame)
+  }, [src, paused])
 
   const toggle = () => {
     const element = video.current
@@ -165,7 +218,11 @@ function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; 
         onPause={() => setPaused(true)}
         onEnded={() => { setPaused(true); onChrome(true) }}
         onLoadedMetadata={event => setDuration(event.currentTarget.duration)}
-        onTimeUpdate={event => setCurrent(event.currentTarget.currentTime)} />
+        onTimeUpdate={event => {
+          const player = event.currentTarget
+          setCurrent(Math.floor(player.currentTime))
+          if (player.paused && player.duration && bar.current) bar.current.style.scale = `${player.currentTime / player.duration} 1`
+        }} />
       {paused && (
         <button type="button" className="viewer-play" aria-label="Смотреть" onClick={toggle}>
           <Icon name="play" size={30} />

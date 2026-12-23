@@ -1,9 +1,11 @@
+import { preview, forgetPreview } from './preview.mjs'
 // Сервер Forever для двоих: личные ссылки, переписка, реакции, медиа и обновления через WebSocket.
 // Запуск: npm run setup (один раз), затем npm run build && npm run server.
 // Данные лежат в server/data (папка в .gitignore): ключи ссылок хранятся только в виде хеша.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createZip } from './zip.mjs'
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { unlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,26 +54,30 @@ let queue = Promise.resolve()
 // Памятная дата «Вместе» по умолчанию (решение владельца от 2026-12-11): добавляется один раз,
 // дальше её можно изменить или убрать в «Памяти».
 if (!db.boxesSeeded) {
-  if (!(db.boxes ?? []).some((box) => box.kind === 'date' && box.featured)) {
-    db.boxes = [...(db.boxes ?? []), { id: randomUUID(), kind: 'date', title: 'Вместе', text: '', date: '2024-02-24', featured: true, author: config.members[0].id, createdAt: Date.now() }]
+  const boxes = [...(db.boxes ?? [])]
+  if (!boxes.some((box) => box.kind === 'date' && box.featured)) {
+    boxes.push({ id: randomUUID(), kind: 'date', title: 'Вместе', text: '', date: '2024-02-24', featured: true, author: config.members[0].id, createdAt: Date.now() })
   }
-  db.boxesSeeded = true
-  await save().catch(() => undefined)
+  await save({ boxes, boxesSeeded: true }).catch(() => undefined)
 }
 
-async function save() {
+// Writers run in the state queue. Build replacements for changed fields
+// without mutating shared records. Publish only after storage confirms them.
+async function save(changes) {
+  const next = { ...db, ...changes }
   if (hosted) {
     try {
-      await hosted.save(db)
+      await hosted.save(next)
     } catch (error) {
       refreshNeeded = true
       throw error
     }
-    return
+  } else {
+    const tmp = DB_FILE + '.tmp'
+    writeFileSync(tmp, JSON.stringify(next))
+    renameSync(tmp, DB_FILE)
   }
-  const tmp = DB_FILE + '.tmp'
-  writeFileSync(tmp, JSON.stringify(db))
-  renameSync(tmp, DB_FILE)
+  db = next
 }
 
 const sha = (s) => createHash('sha256').update(s).digest()
@@ -105,12 +111,7 @@ function forgetExpired(entry) {
     const previous = subscriptions()
     // A user could have replaced the subscription while the request was in flight.
     if (refreshNeeded || !previous.includes(entry)) return
-    db.push = previous.filter(item => item !== entry)
-    try {
-      await save()
-    } catch {
-      db.push = previous
-    }
+    await save({ push: previous.filter(item => item !== entry) })
   }).catch(() => undefined)
 }
 
@@ -150,16 +151,22 @@ function notifyPartner(message, owner) {
   }, pushAckDelay)
 }
 
-// Каждое изменение получает новый seq: клиент догружает всё, что новее его последнего seq.
-function touch(msg) {
-  msg.seq = ++db.seq
-  return msg
+// Copy the array of references once per batch. Only touched messages get
+// new objects, and a failed write cannot advance the committed cursor.
+function historyDraft() {
+  return { seq: db.seq, messages: db.messages.slice() }
+}
+
+function updateMessage(draft, index, fields) {
+  const updated = { ...draft.messages[index], ...fields, seq: ++draft.seq }
+  draft.messages[index] = updated
+  return updated
 }
 
 /** Представление сообщения для конкретного участника (учёт «удалить у меня»). */
 function view(msg, me) {
   if (msg.hiddenFor?.includes(me.id)) return { id: msg.id, seq: msg.seq, hidden: true }
-  const { hiddenFor, ...rest } = msg
+  const { hiddenFor: _hiddenFor, ...rest } = msg
   return rest
 }
 
@@ -181,17 +188,31 @@ function mediaUses() {
   return uses
 }
 
-async function dropMediaFile(id) {
-  const media = db.media[id]
-  if (!media) return
-  try {
-    if (hosted) await hosted.deleteMedia(media.file)
-    else if (existsSync(join(MEDIA, media.file))) unlinkSync(join(MEDIA, media.file))
-  } catch (error) {
-    console.error('Не удалось удалить файл', error?.message)
-    return
+// Commit removal of all references before touching the physical files.
+// If cleanup fails, the unreferenced entry stays eligible for the next sweep.
+async function dropMediaFiles(ids) {
+  const media = { ...db.media }
+  let removed = 0
+  for (const id of ids) {
+    const item = media[id]
+    if (!item) continue
+    try {
+      if (hosted) await hosted.deleteMedia(item.file)
+      else if (existsSync(join(MEDIA, item.file))) unlinkSync(join(MEDIA, item.file))
+    } catch (error) {
+      console.error('Не удалось удалить файл', error?.message)
+      continue
+    }
+    forgetPreview(id)
+    delete media[id]
+    removed++
   }
-  delete db.media[id]
+  if (removed) {
+    // Deletion of references is already committed. A failed metadata cleanup
+    // must not report that the user's change failed or suppress its events.
+    await save({ media }).catch(() => console.error('Уборку записей файлов нужно повторить'))
+  }
+  return removed
 }
 
 // Файлы без ссылок старше суток удаляются: сутки — запас для отправки, которая ждёт сети.
@@ -200,9 +221,7 @@ async function pruneMedia() {
   const uses = mediaUses()
   const now = Date.now()
   const orphans = Object.entries(db.media).filter(([id, m]) => !uses.has(id) && now - (m.createdAt ?? 0) > ORPHAN_AFTER).map(([id]) => id)
-  for (const id of orphans) await dropMediaFile(id)
-  if (orphans.length) await save()
-  return orphans.length
+  return orphans.length ? dropMediaFiles(orphans) : 0
 }
 
 // Раз в две недели сервер сам сохраняет снимок данных (без файлов) рядом с медиа и хранит четыре последних.
@@ -218,15 +237,19 @@ async function autoBackup(force = false) {
     writeFileSync(join(DATA, 'backups', name), bytes)
   }
   const list = [...(db.autoBackups ?? []), { name, at: Date.now(), size: bytes.length }]
+  try {
+    await save({ autoBackups: list.slice(-4), autoBackupAt: Date.now() })
+  } catch (error) {
+    // A remote save might have committed without a reply. Keep that copy.
+    if (!hosted) await unlink(join(DATA, 'backups', name)).catch(() => undefined)
+    throw error
+  }
   for (const old of list.slice(0, -4)) {
     try {
       if (hosted) await hosted.deleteMedia('backups/' + old.name)
       else if (existsSync(join(DATA, 'backups', old.name))) unlinkSync(join(DATA, 'backups', old.name))
     } catch { /* старый снимок уберём в следующий раз */ }
   }
-  db.autoBackups = list.slice(-4)
-  db.autoBackupAt = Date.now()
-  await save()
 }
 
 function housekeeping() {
@@ -267,6 +290,45 @@ function broadcast(event, msg) {
   for (const ws of sockets) {
     if (ws.readyState !== 1) continue
     ws.send(JSON.stringify(msg ? { type: event, message: view(msg, ws.member) } : event))
+  }
+}
+
+// Keep legacy clients on individual updates. Filter before encoding because
+// "delete for me" can give two recipients different views of the same read.
+const maxReadItems = 128
+const maxReadBytes = 64 * 1024
+function broadcastReads(changed) {
+  if (!changed.length) return
+  const prefix = '{"type":"read-batch","messages":['
+  const suffix = ']}'
+  const budget = maxReadBytes - prefix.length - suffix.length
+  for (const ws of sockets) {
+    if (ws.readyState !== 1) continue
+    const parts = []
+    let bytes = 0
+    const flush = () => {
+      if (!parts.length) return
+      ws.send(prefix + parts.join(',') + suffix)
+      parts.length = 0
+      bytes = 0
+    }
+    for (const msg of changed) {
+      const message = view(msg, ws.member)
+      if (!ws.readBatch || changed.length === 1) {
+        ws.send(JSON.stringify({ type: 'update', message }))
+        continue
+      }
+      const part = JSON.stringify(message)
+      const size = Buffer.byteLength(part)
+      if (parts.length >= maxReadItems || bytes + size + parts.length > budget) flush()
+      if (size > budget) {
+        ws.send(JSON.stringify({ type: 'update', message }))
+        continue
+      }
+      parts.push(part)
+      bytes += size
+    }
+    flush()
   }
 }
 
@@ -314,15 +376,13 @@ route('POST', /^\/api\/boxes$/, async (req, res, me) => {
   let boxes = (db.boxes ?? []).filter((b) => b.id !== box.id)
   // На главном показывается одна дата и одна фраза: новая отметка снимает прежнюю.
   if (box.featured) boxes = boxes.map((b) => (b.kind === box.kind && b.featured ? { ...b, featured: false } : b))
-  db.boxes = [...boxes, box].slice(-60)
-  await save()
+  await save({ boxes: [...boxes, box].slice(-60) })
   pushShared()
   send(res, 200, { box })
 })
 route('DELETE', /^\/api\/boxes\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   if (!(db.boxes ?? []).some((b) => b.id === id)) return send(res, 404, { error: 'Не найдено' })
-  db.boxes = db.boxes.filter((b) => b.id !== id)
-  await save()
+  await save({ boxes: db.boxes.filter((b) => b.id !== id) })
   pushShared()
   send(res, 200, { ok: true })
 })
@@ -343,7 +403,7 @@ adminRoute('PUT', /^\/api\/admin\/gift$/, async (req, res, me) => {
     if (!media || media.owner !== me.id || !media.type.startsWith('image/')) return send(res, 400, { error: 'Фото не найдено' })
     photoMediaId = body.photoMediaId
   }
-  db.gift = {
+  const gift = {
     title: clean(body.title, GIFT_LIMITS.title),
     lead: clean(body.lead, GIFT_LIMITS.lead),
     letter,
@@ -351,14 +411,13 @@ adminRoute('PUT', /^\/api\/admin\/gift$/, async (req, res, me) => {
     photoMediaId,
     updatedAt: Date.now(),
   }
-  await save()
-  send(res, 200, { gift: db.gift })
+  await save({ gift })
+  send(res, 200, { gift })
 })
 
 // Сброс: подарок снова показывает письмо по умолчанию из приложения.
 adminRoute('DELETE', /^\/api\/admin\/gift$/, async (req, res) => {
-  db.gift = null
-  await save()
+  await save({ gift: null })
   send(res, 200, { gift: null })
 })
 
@@ -382,8 +441,7 @@ adminRoute('GET', /^\/api\/admin\/status$/, async (req, res) => {
 
 adminRoute('PUT', /^\/api\/admin\/pause$/, async (req, res) => {
   const body = await readJson(req, 256)
-  db.paused = body.paused === true
-  await save()
+  await save({ paused: body.paused === true })
   broadcast({ type: 'paused', on: db.paused })
   // Партнёр на паузе отключается: его приложение покажет спокойный экран и будет ждать.
   if (db.paused) for (const ws of sockets) if (!isOwner(ws.member)) ws.close(4423, 'paused')
@@ -395,8 +453,7 @@ adminRoute('POST', /^\/api\/admin\/link$/, async (req, res, me) => {
   const body = await readJson(req, 256)
   const target = body.who === 'me' ? me : partnerOf(me)
   const key = randomBytes(24).toString('base64url')
-  db.keys = { ...db.keys, [target.id]: createHash('sha256').update(key).digest('hex') }
-  await save()
+  await save({ keys: { ...db.keys, [target.id]: createHash('sha256').update(key).digest('hex') } })
   for (const ws of sockets) if (ws.member.id === target.id) ws.close(4401, 'revoked')
   send(res, 200, { key, who: target.id === me.id ? 'me' : 'partner' })
 })
@@ -404,19 +461,21 @@ adminRoute('POST', /^\/api\/admin\/link$/, async (req, res, me) => {
 // Самые тяжёлые файлы: где используются и сколько весят. Размер старых файлов узнаём один раз.
 adminRoute('GET', /^\/api\/admin\/files$/, async (req, res) => {
   const uses = mediaUses()
-  let learned = false
+  let updated
   for (const [id, media] of Object.entries(db.media)) {
     if (Number.isFinite(media.size)) continue
+    let bytes
     try {
       if (hosted) {
         const { size, stream } = await hosted.getMedia(media.file)
         stream.destroy()
-        media.size = Number(size) || 0
-      } else media.size = statSync(join(MEDIA, media.file)).size
-      learned = true
-    } catch { media.size = 0 }
+        bytes = Number(size) || 0
+      } else bytes = statSync(join(MEDIA, media.file)).size
+    } catch { continue }
+    updated ??= { ...db.media }
+    updated[id] = { ...media, size: bytes }
   }
-  if (learned) await save()
+  if (updated) await save({ media: updated })
   const files = Object.entries(db.media)
     .map(([id, m]) => ({ id, type: m.type, size: m.size ?? 0, owner: m.owner, createdAt: m.createdAt ?? null, uses: uses.get(id) ?? [] }))
     .sort((a, b) => b.size - a.size)
@@ -427,22 +486,26 @@ adminRoute('GET', /^\/api\/admin\/files$/, async (req, res) => {
 // Удаление файла, чтобы освободить место. Сообщение остаётся в переписке с пометкой, что файл удалён.
 adminRoute('DELETE', /^\/api\/admin\/files\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   if (!db.media[id]) return send(res, 404, { error: 'Файл не найден' })
-  for (const m of db.messages) {
-    if (m.mediaId !== id) continue
-    Object.assign(m, { mediaId: undefined, mediaRemoved: true })
-    touch(m)
-    broadcast('update', m)
-  }
-  db.memories = (db.memories ?? []).flatMap((memory) => {
+  const draft = historyDraft()
+  const changed = []
+  db.messages.forEach((m, index) => {
+    if (m.mediaId === id) changed.push(updateMessage(draft, index, { mediaId: undefined, mediaRemoved: true }))
+  })
+  draft.memories = (db.memories ?? []).flatMap((memory) => {
     const ids = [...new Set([memory.mediaId, ...(memory.mediaIds ?? [])])].filter((x) => x && x !== id)
     if (!ids.length && !memory.text) return []
     return [{ ...memory, mediaId: ids[0], mediaIds: ids.length > 1 ? ids : undefined }]
   })
-  db.boxes = (db.boxes ?? []).filter((box) => box.mediaId !== id)
-  for (const profile of Object.values(db.profiles ?? {})) if (profile.avatarMediaId === id) profile.avatarMediaId = null
-  if (db.gift?.photoMediaId === id) db.gift = { ...db.gift, photoMediaId: undefined }
-  await dropMediaFile(id)
-  await save()
+  draft.boxes = (db.boxes ?? []).filter((box) => box.mediaId !== id)
+  for (const [key, profile] of Object.entries(db.profiles ?? {})) {
+    if (profile.avatarMediaId !== id) continue
+    draft.profiles ??= { ...db.profiles }
+    draft.profiles[key] = { ...profile, avatarMediaId: null }
+  }
+  if (db.gift?.photoMediaId === id) draft.gift = { ...db.gift, photoMediaId: undefined }
+  await save(draft)
+  for (const m of changed) broadcast('update', m)
+  await dropMediaFiles([id])
   pushShared()
   for (const member of config.members) broadcast({ type: 'profile', member: publicMember(member) })
   send(res, 200, { ok: true })
@@ -471,8 +534,7 @@ route('POST', /^\/api\/profile$/, async (req, res, me) => {
     patch.name = name
   }
   if (!Object.keys(patch).length) return send(res, 400, { error: 'Нечего сохранять' })
-  db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], ...patch } }
-  await save()
+  await save({ profiles: { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], ...patch } } })
   broadcast({ type: 'profile', member: publicMember(me) })
   send(res, 200, { member: publicMember(me) })
 })
@@ -483,8 +545,7 @@ route('PUT', /^\/api\/profile\/photo$/, async (req, res, me) => {
   if (mediaId !== null && (!media || media.owner !== me.id || !media.type.startsWith('image/'))) {
     return send(res, 400, { error: 'Фото профиля не найдено' })
   }
-  db.profiles = { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], avatarMediaId: mediaId } }
-  await save()
+  await save({ profiles: { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], avatarMediaId: mediaId } } })
   const member = publicMember(me)
   broadcast({ type: 'profile', member })
   send(res, 200, { member })
@@ -518,16 +579,14 @@ route('POST', /^\/api\/memories$/, async (req, res, me) => {
   const text = clean(body.text, 1000)
   if (!mediaId && !text) return send(res, 400, { error: 'Добавь фото или пару слов' })
   const memory = { id: randomUUID(), opId, author: me.id, mediaId, mediaIds: ordered.length > 1 ? ordered : undefined, text, date: isoDate(body.date) ?? new Date().toISOString().slice(0, 10), messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined, createdAt: Date.now() }
-  db.memories = [...(db.memories ?? []), memory]
-  await save()
+  await save({ memories: [...(db.memories ?? []), memory] })
   pushShared()
   send(res, 200, { memory })
 })
 
 route('DELETE', /^\/api\/memories\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   if (!(db.memories ?? []).some((m) => m.id === id)) return send(res, 404, { error: 'Не найдено' })
-  db.memories = db.memories.filter((m) => m.id !== id)
-  await save()
+  await save({ memories: db.memories.filter((m) => m.id !== id) })
   pushShared()
   send(res, 200, { ok: true })
 })
@@ -538,8 +597,7 @@ route('POST', /^\/api\/plans$/, async (req, res, me) => {
   const date = isoDate(body.date)
   if (!title || !date) return send(res, 400, { error: 'Нужны название и дата' })
   const plan = { id: randomUUID(), author: me.id, title, date, note: clean(body.note, 400), createdAt: Date.now() }
-  db.plans = [...(db.plans ?? []), plan]
-  await save()
+  await save({ plans: [...(db.plans ?? []), plan] })
   pushShared()
   send(res, 200, { plan })
 })
@@ -551,16 +609,14 @@ route('PATCH', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   const title = clean(body.title, 80)
   const date = isoDate(body.date)
   if (!title || !date) return send(res, 400, { error: 'Нужны название и дата' })
-  db.plans = db.plans.map((p) => (p.id === id ? { ...p, title, date, note: clean(body.note, 400), editedAt: Date.now() } : p))
-  await save()
+  await save({ plans: db.plans.map((p) => (p.id === id ? { ...p, title, date, note: clean(body.note, 400), editedAt: Date.now() } : p)) })
   pushShared()
   send(res, 200, { ok: true })
 })
 
 route('DELETE', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   if (!(db.plans ?? []).some((p) => p.id === id)) return send(res, 404, { error: 'Не найдено' })
-  db.plans = db.plans.filter((p) => p.id !== id)
-  await save()
+  await save({ plans: db.plans.filter((p) => p.id !== id) })
   pushShared()
   send(res, 200, { ok: true })
 })
@@ -574,8 +630,7 @@ route('POST', /^\/api\/mood$/, async (req, res, me) => {
   const moods = { ...db.moods }
   if (mood) moods[me.id] = mood
   else delete moods[me.id]
-  db.moods = moods
-  await save()
+  await save({ moods })
   broadcast({ type: 'mood', from: me.id, mood })
   send(res, 200, { mood })
 })
@@ -594,8 +649,7 @@ route('PUT', /^\/api\/push$/, async (req, res, me) => {
   if (others.filter(entry => entry.owner === me.id).length >= 8) {
     return send(res, 409, { error: 'Достигнут лимит устройств для уведомлений' })
   }
-  db.push = [...others, { id, owner: me.id, subscription }]
-  await save()
+  await save({ push: [...others, { id, owner: me.id, subscription }] })
   send(res, 200, { id })
 })
 
@@ -604,8 +658,8 @@ route('DELETE', /^\/api\/push$/, async (req, res, me) => {
   if (!endpoint) return send(res, 400, { error: 'Подписка отсутствует' })
   const id = subscriptionId(endpoint)
   const previous = subscriptions()
-  db.push = previous.filter(entry => entry.id !== id || entry.owner !== me.id)
-  if (db.push.length !== previous.length) await save()
+  const push = previous.filter(entry => entry.id !== id || entry.owner !== me.id)
+  if (push.length !== previous.length) await save({ push })
   send(res, 200, { ok: true })
 })
 
@@ -625,6 +679,34 @@ route('POST', /^\/api\/push\/test$/, async (req, res, me) => {
 
 route('GET', /^\/api\/messages$/, async (req, res, me, url) => {
   const after = Number(url.searchParams.get('after') ?? 0)
+  if (url.searchParams.get('pages') === '1') {
+    // History is append-only. Edits and deletions replace records in place,
+    // so an exclusive array offset stays stable even when their seq changes.
+    const before = Number(url.searchParams.get('before') ?? db.messages.length)
+    if (!Number.isSafeInteger(before) || before < 0 || before > db.messages.length ||
+        !Number.isSafeInteger(after) || after < 0) {
+      return send(res, 400, { error: 'Неверная граница истории' })
+    }
+    const limit = !after && !url.searchParams.has('before') ? 384 : 2048
+    const rows = []
+    let bytes = 128 // envelope
+    let i = after === db.seq ? 0 : before
+    while (i > 0) {
+      const m = db.messages[i - 1]
+      if (m.seq > after) {
+        if (rows.length === limit) break
+        const row = JSON.stringify(view(m, me))
+        const size = Buffer.byteLength(row) + 1
+        if (rows.length && bytes + size > 512 * 1024) break
+        rows.push(row)
+        bytes += size
+      }
+      i--
+    }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(`{"seq":${db.seq},"before":${i},"messages":[${rows.reverse().join(',')}]}`)
+    return
+  }
   const items = db.messages.filter((m) => m.seq > after).map((m) => view(m, me))
   send(res, 200, { seq: db.seq, messages: items })
 })
@@ -648,9 +730,10 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
       return send(res, 400, { error: 'Файл не найден или не подходит к сообщению' })
     }
   }
-  const replyTo = db.messages.some((m) => m.id === body.replyTo) ? body.replyTo : undefined
-  const msg = touch({
+  const replyTo = body.replyTo && db.messages.some((m) => m.id === body.replyTo) ? body.replyTo : undefined
+  const msg = {
     id: randomUUID(),
+    seq: db.seq + 1,
     opId,
     author: me.id,
     kind,
@@ -665,125 +748,136 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
     createdAt: Date.now(),
     reactions: {},
     readBy: [me.id],
-  })
-  db.messages.push(msg)
-  await save()
+  }
+  await save({ seq: msg.seq, messages: db.messages.concat(msg) })
   broadcast('message', msg)
   send(res, 200, { message: view(msg, me) })
   notifyPartner(msg, partnerOf(me).id)
 })
 
-function findMsg(id, res) {
-  const m = db.messages.find((x) => x.id === id)
-  if (!m) send(res, 404, { error: 'Сообщение не найдено' })
-  return m
+function findMessageIndex(id, res) {
+  const index = db.messages.findIndex((x) => x.id === id)
+  if (index < 0) send(res, 404, { error: 'Сообщение не найдено' })
+  return index
 }
 
 route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) => {
-  const m = findMsg(id, res)
-  if (!m) return
+  const index = findMessageIndex(id, res)
+  if (index < 0) return
+  const m = db.messages[index]
   if (m.author !== me.id || m.kind !== 'text' || m.deleted) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
   const body = await readJson(req)
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (!text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
-  m.text = text
-  m.editedAt = Date.now()
-  touch(m)
-  await save()
-  broadcast('update', m)
-  send(res, 200, { message: view(m, me) })
+  const draft = historyDraft()
+  const edited = updateMessage(draft, index, { text, editedAt: Date.now() })
+  await save(draft)
+  broadcast('update', edited)
+  send(res, 200, { message: view(edited, me) })
 })
 
 route('DELETE', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) => {
-  const m = findMsg(id, res)
-  if (!m) return
-  if (url.searchParams.get('scope') === 'all') {
-    if (m.author !== me.id) return send(res, 403, { error: 'Удалить у обоих можно только своё сообщение' })
-    const mediaId = m.mediaId
-    Object.assign(m, { deleted: true, text: '', mediaId: undefined, reactions: {}, pinned: false })
-    // Файл удалённого у обоих сообщения больше никому не нужен, если на него не ссылается «Память».
-    if (mediaId && !mediaUses().has(mediaId)) await dropMediaFile(mediaId)
-  } else {
-    m.hiddenFor = [...new Set([...(m.hiddenFor ?? []), me.id])]
-    const mediaId = m.mediaId
-    if (mediaId && !mediaUses().has(mediaId)) await dropMediaFile(mediaId)
-  }
-  touch(m)
-  await save()
-  broadcast('update', m)
+  const index = findMessageIndex(id, res)
+  if (index < 0) return
+  const m = db.messages[index]
+  const both = url.searchParams.get('scope') === 'all'
+  if (both && m.author !== me.id) return send(res, 403, { error: 'Удалить у обоих можно только своё сообщение' })
+  const draft = historyDraft()
+  const deleted = updateMessage(draft, index, both
+    ? { deleted: true, text: '', mediaId: undefined, reactions: {}, pinned: false }
+    : { hiddenFor: [...new Set([...(m.hiddenFor ?? []), me.id])] })
+  await save(draft)
+  broadcast('update', deleted)
+  if (m.mediaId && !mediaUses().has(m.mediaId)) await dropMediaFiles([m.mediaId])
   send(res, 200, { ok: true })
 })
 
 route('POST', /^\/api\/messages\/([\w-]+)\/react$/, async (req, res, me, url, [id]) => {
-  const m = findMsg(id, res)
-  if (!m) return
+  const index = findMessageIndex(id, res)
+  if (index < 0) return
+  const m = db.messages[index]
   if (m.deleted) return send(res, 409, { error: 'Сообщение удалено' })
   const { emoji } = await readJson(req)
   if (typeof emoji !== 'string' || !emoji || emoji.length > 16 || /^[\w$]+$/.test(emoji)) return send(res, 400, { error: 'Неверная реакция' })
   // У каждого одна реакция на сообщение: та же снимается, другая заменяет прежнюю.
-  const had = m.reactions[emoji]?.includes(me.id)
+  const reactions = {}
   for (const [e, who] of Object.entries(m.reactions)) {
-    m.reactions[e] = who.filter((x) => x !== me.id)
-    if (!m.reactions[e].length) delete m.reactions[e]
+    const remaining = who.filter((x) => x !== me.id)
+    if (remaining.length) reactions[e] = remaining
   }
-  if (!had) m.reactions[emoji] = [...(m.reactions[emoji] ?? []), me.id]
-  touch(m)
-  await save()
-  broadcast('update', m)
-  send(res, 200, { message: view(m, me) })
+  if (!m.reactions[emoji]?.includes(me.id)) reactions[emoji] = [...(reactions[emoji] ?? []), me.id]
+  const draft = historyDraft()
+  const reacted = updateMessage(draft, index, { reactions })
+  await save(draft)
+  broadcast('update', reacted)
+  send(res, 200, { message: view(reacted, me) })
 })
 
 // «Прослушано»: получатель включил голосовое. Отправитель видит сердечко вместо галочек.
 route('POST', /^\/api\/messages\/([\w-]+)\/heard$/, async (req, res, me, url, [id]) => {
-  const m = findMsg(id, res)
-  if (!m) return
+  const index = findMessageIndex(id, res)
+  if (index < 0) return
+  const m = db.messages[index]
   if (m.kind !== 'voice' || m.author === me.id) return send(res, 400, { error: 'Отметить можно только чужое голосовое' })
-  if (!m.heardBy?.includes(me.id)) {
-    m.heardBy = [...(m.heardBy ?? []), me.id]
-    touch(m)
-    await save()
-    broadcast('update', m)
-  }
-  send(res, 200, { message: view(m, me) })
+  if (m.heardBy?.includes(me.id)) return send(res, 200, { message: view(m, me) })
+  const draft = historyDraft()
+  const heard = updateMessage(draft, index, { heardBy: [...(m.heardBy ?? []), me.id] })
+  await save(draft)
+  broadcast('update', heard)
+  send(res, 200, { message: view(heard, me) })
 })
 
 route('POST', /^\/api\/messages\/([\w-]+)\/pin$/, async (req, res, me, url, [id]) => {
-  const m = findMsg(id, res)
-  if (!m) return
+  const index = findMessageIndex(id, res)
+  if (index < 0) return
+  const m = db.messages[index]
   if (m.deleted) return send(res, 409, { error: 'Сообщение удалено' })
-  const pin = !m.pinned
+  const draft = historyDraft()
   const changed = []
-  // Закреплённое сообщение одно: новое закрепление снимает предыдущее.
-  if (pin)
-    for (const other of db.messages)
-      if (other.pinned) {
-        other.pinned = false
-        touch(other)
-        changed.push(other)
-      }
-  m.pinned = pin
-  touch(m)
-  await save()
+  if (!m.pinned) db.messages.forEach((other, i) => {
+    if (other.pinned) changed.push(updateMessage(draft, i, { pinned: false }))
+  })
+  const target = updateMessage(draft, index, { pinned: !m.pinned })
+  await save(draft)
   for (const other of changed) broadcast('update', other)
-  broadcast('update', m)
-  send(res, 200, { message: view(m, me) })
+  broadcast('update', target)
+  send(res, 200, { message: view(target, me) })
 })
 
 route('POST', /^\/api\/read$/, async (req, res, me) => {
   const { upTo } = await readJson(req)
+  let draft
   const changed = []
-  for (const m of db.messages)
+  db.messages.forEach((m, index) => {
     if (m.seq <= upTo && m.author !== me.id && !m.readBy.includes(me.id)) {
-      m.readBy.push(me.id)
-      touch(m)
-      changed.push(m)
+      draft ??= historyDraft()
+      changed.push(updateMessage(draft, index, { readBy: [...m.readBy, me.id] }))
     }
-  if (changed.length) await save()
-  for (const m of changed) broadcast('update', m)
+  })
+  if (draft) await save(draft)
+  broadcastReads(changed)
   send(res, 200, { ok: true })
 })
 
-route('POST', /^\/api\/media$/, async (req, res, me) => {
+// Keep at most one upload body per participant in memory. An aborted or
+// stalled upload must not own the state queue while waiting on either network.
+const uploads = new Map()
+function queueUpload(req, res, me) {
+  const previous = uploads.get(me.id) ?? Promise.resolve()
+  const task = previous.then(async () => {
+    if (res.destroyed || authorize(req, res) !== me) return
+    await receiveUpload(req, res, me)
+  }).catch(() => {
+    if (res.destroyed || res.headersSent) return
+    send(res, hosted ? 503 : 500, { error: 'Не получилось загрузить файл. Попробуйте ещё раз.' })
+  }).finally(() => {
+    if (uploads.get(me.id) === task) uploads.delete(me.id)
+  })
+  uploads.set(me.id, task)
+  return task
+}
+
+async function receiveUpload(req, res, me) {
   const type = String(req.headers['content-type'] ?? '').split(';')[0].trim()
   if (!Object.hasOwn(MEDIA_TYPES, type)) return send(res, 415, { error: 'Этот формат не поддерживается' })
   const ext = MEDIA_TYPES[type]
@@ -799,27 +893,54 @@ route('POST', /^\/api\/media$/, async (req, res, me) => {
     if (size > MAX_MEDIA) return send(res, 413, { error: 'Файл слишком большой' })
     chunks.push(c)
   }
-  const bytes = Buffer.concat(chunks)
+  const bytes = Buffer.concat(chunks, size)
+  chunks.length = 0
   if (!bytes.length) return send(res, 400, { error: 'Пустой файл' })
   if (type.startsWith('image/') && !isImage(type, bytes)) return send(res, 415, { error: 'Не удалось прочитать фото' })
   const digest = operation && sha(bytes).toString('hex')
-  if (operation) {
-    const existing = Object.entries(db.media).find(([, media]) => media.owner === me.id && media.operation === operation)
-    if (existing) {
-      const [mediaId, media] = existing
-      return media.type === type && media.digest === digest
-        ? send(res, 200, { mediaId })
-        : send(res, 409, { error: 'Файл этой попытки уже сохранён' })
-    }
-  }
   const id = operation ? sha(JSON.stringify([me.id, operation, type, digest])).toString('hex') : randomUUID()
   const file = id + ext
-  if (hosted) await hosted.putMedia(file, type, bytes)
-  else writeFileSync(join(MEDIA, file), bytes)
-  db.media[id] = { type, owner: me.id, file, operation, digest, size: bytes.length, createdAt: Date.now() }
-  await save()
-  send(res, 200, { mediaId: id })
-})
+
+  // Both checks run against committed state, including key rotation, pause
+  // and a possible reload after a hosted write conflict.
+  function canStore() {
+    if (authorize(req, res) !== me) return false
+    if (!operation) return true
+    const existing = Object.entries(db.media).find(([, media]) => media.owner === me.id && media.operation === operation)
+    if (!existing) return true
+    const [mediaId, media] = existing
+    if (media.type === type && media.digest === digest) send(res, 200, { mediaId })
+    else send(res, 409, { error: 'Файл этой попытки уже сохранён' })
+    return false
+  }
+
+  if (!await withState(canStore)) return
+  async function commit() {
+    if (!canStore()) return
+    const item = { type, owner: me.id, file, operation, digest, size, createdAt: Date.now() }
+    await save({ media: { ...db.media, [id]: item } })
+    send(res, 200, { mediaId: id })
+    return true
+  }
+
+  let committed = false
+  try {
+    if (hosted) await hosted.putMedia(file, type, bytes)
+    else await writeFile(join(MEDIA, file), bytes)
+    committed = await withState(commit)
+  } finally {
+    // A hosted save can succeed but lose its response. Reload before removing
+    // an unreferenced object. If its status is unknown, preserve it for retry.
+    if (!committed && await withState(() => !db.media[id]).catch(() => false)) {
+      try {
+        if (hosted) await hosted.deleteMedia(file)
+        else await unlink(join(MEDIA, file))
+      } catch {
+        console.error('Не удалось очистить незавершённую загрузку')
+      }
+    }
+  }
+}
 
 function isImage(type, bytes) {
   if (type === 'image/jpeg') return bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
@@ -837,7 +958,21 @@ route('GET', /^\/api\/media\/([\w-]+)$/, async (req, res, me, url, [id]) => {
     return send(res, 404, { error: 'Файл не найден' })
   }
   const path = join(MEDIA, m.file)
-  const media = hosted ? await hosted.getMedia(m.file) : { size: statSync(path).size, stream: createReadStream(path) }
+  const read = () => hosted ? hosted.getMedia(m.file) : { size: statSync(path).size, stream: createReadStream(path) }
+  if (url.searchParams.get('preview') === '1' && m.type === 'image/jpeg') {
+    // Do not block messages or calls while the separate preview queue runs.
+    void preview(id, read, () => !res.destroyed && db.media[id] === m).then(data => {
+      if (res.destroyed) return
+      if (!data || db.media[id] !== m) return send(res, 404, { error: 'Файл не найден' })
+      res.writeHead(200, {
+        'content-type': m.type, 'content-length': data.length,
+        'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+      })
+      res.end(data)
+    }).catch(() => res.destroy())
+    return
+  }
+  const media = await read()
   res.writeHead(200, {
     'content-type': m.type, ...(media.size == null ? {} : { 'content-length': media.size }),
     'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
@@ -880,19 +1015,46 @@ async function sendBackup(req, res, token) {
     // Ключи ссылок и адреса push-подписок в копию не попадают.
     const { keys: _keys, push: _push, ...data } = db
     await zip.add('forever.json', Buffer.from(JSON.stringify({ exportedAt: Date.now(), members: config.members.map(publicMember), ...data }, null, 1)))
-    for (const [id, media] of Object.entries(db.media ?? {})) {
+    for (const [id, media] of Object.entries(data.media ?? {})) {
       // Пропавший файл не ломает всю копию: его просто нет в архиве.
       if (!hosted && !existsSync(join(MEDIA, media.file))) continue
       const source = hosted ? await hosted.getMedia(media.file).catch(() => null) : { stream: createReadStream(join(MEDIA, media.file)) }
       if (source) await zip.add(`media/${id}${extname(media.file)}`, source.stream)
     }
     await zip.finish()
-    db.lastBackupAt = Date.now()
-    queue = queue.then(() => save()).catch(() => undefined)
+    const lastBackupAt = Date.now()
+    void withState(() => save({ lastBackupAt })).catch(() => undefined)
   } catch (error) {
     console.error('Резервная копия не собралась', error?.message)
     res.destroy()
   }
+}
+
+function authorize(req, res, session = false) {
+  const me = memberByKey(req.headers['x-forever-key'])
+  if (!me) return send(res, 401, { error: 'Откройте свою личную ссылку ещё раз' })
+  if (db.paused && !isOwner(me) && !session) return send(res, 423, { error: 'Forever отдыхает', paused: true })
+  return me
+}
+
+async function refreshState() {
+  if (!refreshNeeded) return
+  db = await hosted.load()
+  refreshNeeded = false
+  for (const ws of sockets) ws.close(1012, 'refresh')
+}
+
+function serialize(action) {
+  const result = queue.then(action)
+  queue = result.catch(() => {})
+  return result
+}
+
+function withState(action) {
+  return serialize(async () => {
+    await refreshState()
+    return action()
+  })
 }
 
 const server = createServer(async (req, res) => {
@@ -900,33 +1062,24 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/health' && req.method === 'GET') return send(res, 200, { ok: true })
   if (url.pathname.startsWith('/backup/') && req.method === 'GET') return sendBackup(req, res, url.pathname.slice(8))
   if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname)
-  const me = memberByKey(req.headers['x-forever-key'])
-  if (!me) return send(res, 401, { error: 'Откройте свою личную ссылку ещё раз' })
-  if (db.paused && !isOwner(me) && url.pathname !== '/api/session') return send(res, 423, { error: 'Forever отдыхает', paused: true })
+  const me = authorize(req, res, url.pathname === '/api/session')
+  if (!me) return
+  if (req.method === 'POST' && url.pathname === '/api/media') return queueUpload(req, res, me)
   for (const r of routes) {
     const m = req.method === r.method && url.pathname.match(r.pattern)
     if (!m) continue
     const handle = async () => {
-      let previous
       try {
-        if (refreshNeeded) {
-          db = await hosted.load()
-          refreshNeeded = false
-          for (const ws of sockets) ws.close(1012, 'refresh')
-        }
-        if (req.method !== 'GET') previous = structuredClone(db)
+        await refreshState()
         await r.handler(req, res, me, url, m.slice(1))
       } catch (error) {
-        if (previous) db = previous
         console.error(req.method, r.pattern.source, error.status ?? (hosted ? 503 : 500))
         if (res.headersSent) return res.destroy()
         send(res, error.status ?? (hosted ? 503 : 500), { error: 'Не получилось. Попробуйте ещё раз.' })
       }
     }
     if (!hosted && req.method === 'GET') return handle()
-    const result = queue.then(handle)
-    queue = result.catch(() => {})
-    return result
+    return serialize(handle)
   }
   send(res, 404, { error: 'Не найдено' })
 })
@@ -947,14 +1100,7 @@ function recordCall(call, attempts = 3) {
       id: randomUUID(), opId, seq: db.seq + 1, kind: 'call', author: call.caller, text,
       callKind: call.kind, outcome, duration, createdAt: call.endedAt, reactions: {}, readBy: [call.caller],
     }
-    const previous = db
-    db = { ...db, seq: message.seq, messages: [...db.messages, message] }
-    try {
-      await save()
-    } catch (error) {
-      db = previous
-      throw error
-    }
+    await save({ seq: message.seq, messages: db.messages.concat(message) })
     broadcast('message', message)
   }).catch(() => {
     if (attempts > 1) setTimeout(() => recordCall(call, attempts - 1), 1500)
@@ -1001,14 +1147,7 @@ function saveLastSeen(memberId, at, attempts = 3) {
       refreshNeeded = false
     }
     if ((db.lastSeen?.[memberId] ?? 0) >= at) return
-    const previous = db.lastSeen
-    db.lastSeen = { ...previous, [memberId]: at }
-    try {
-      await save()
-    } catch (error) {
-      db.lastSeen = previous
-      throw error
-    }
+    await save({ lastSeen: { ...db.lastSeen, [memberId]: at } })
   }).catch(() => {
     if (attempts > 1) setTimeout(() => saveLastSeen(memberId, at, attempts - 1), 2000)
     else console.error('Не удалось сохранить время последнего визита')
@@ -1059,11 +1198,12 @@ function relayTouch(socket, on) {
 }
 
 wss.on('connection', (ws, req) => {
-  const key = new URL(req.url ?? '', 'http://local').searchParams.get('key')
-  const me = memberByKey(key)
+  const params = new URL(req.url ?? '', 'http://local').searchParams
+  const me = memberByKey(params.get('key'))
   if (!me) return ws.close(4401, 'unauthorized')
   if (db.paused && !isOwner(me)) return ws.close(4423, 'paused')
   ws.member = me
+  ws.readBatch = params.get('readBatch') === '1'
   sockets.add(ws)
   const partner = partnerOf(me)
   ws.send(JSON.stringify(presenceEvent(partner.id)))

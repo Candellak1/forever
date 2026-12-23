@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { sendMessage, useChat, type ChatMsg } from '../data/chat'
 import { senderCaption, type ProfileName } from '../data/nameCases'
@@ -284,6 +284,16 @@ export function LoveSheet({ start, onClose, onSent }: { start?: Gesture; onClose
 // ——— Огонёк любви ———
 // Зажми и держи — огонёк разгорается. Когда разгорится полностью, он отправляется: вспыхивает у вас обоих.
 const FLAME_HOLD = 1400
+
+function lastFlame(messages: ChatMsg[]) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.kind !== 'gesture' || m.gesture !== 'flame' || m.deleted) continue
+    const date = new Date(m.createdAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    return { author: m.author, date }
+  }
+}
+
 export function FlameCard({ onSent }: { onSent?: () => void }) {
   const chat = useChat()
   const reduce = useReducedMotion()
@@ -291,7 +301,9 @@ export function FlameCard({ onSent }: { onSent?: () => void }) {
   const [hint, setHint] = useState('')
   const raf = useRef(0)
   const startAt = useRef(0)
-  const last = [...chat.messages].reverse().find((m) => m.kind === 'gesture' && m.gesture === 'flame' && !m.deleted)
+  // Charge changes every frame while the message history normally stays the same.
+  const messages = chat.messages
+  const last = useMemo(() => lastFlame(messages), [messages])
   const lastSender = last?.author === chat.me.id ? 'от тебя' : senderCaption(chat.partner)
 
   const stop = () => {
@@ -356,7 +368,7 @@ export function FlameCard({ onSent }: { onSent?: () => void }) {
       <div className="flame-text">
         <b>Огонёк любви</b>
         <span>{hint || (charge > 0 ? 'Разгорается…' : 'Зажми и держи — огонёк вспыхнет у вас обоих')}</span>
-        {last && <small>Последний огонёк · {lastSender} · {new Date(last.createdAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>}
+        {last && <small>Последний огонёк · {lastSender} · {last.date}</small>}
       </div>
     </section>
   )

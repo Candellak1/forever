@@ -1,5 +1,6 @@
 import { AnimatePresence } from 'motion/react'
 import { useBack } from './back'
+import { recentStart } from '../data/merge'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { GestureOverlay, LetterReader } from '../love/Love'
 import { playGesture } from '../love/store'
@@ -56,24 +57,28 @@ export function App() {
   const prefs = usePrefs()
   const chat = useChat()
   const lastMessage = useMemo(() => {
-    const m = chat.messages.filter((x) => !x.hidden && !x.deleted).at(-1)
+    if (tab !== 'home') return null
+    const m = chat.messages.findLast((x) => !x.hidden && !x.deleted)
     if (!m) return null
     const label: Record<string, string> = { voice: 'Голосовое', photo: 'Фото', video: 'Видео', circle: 'Видеокружок', file: 'Файл', gesture: 'Знак внимания' }
     const time = new Date(m.createdAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
     return { text: m.kind === 'text' ? m.text : m.kind === 'gesture' ? (m.gesture === 'openwhen' ? `Письмо: открой, когда ${m.topic ?? '…'}` : `${gestureById(m.gesture).title} ♡`) : (label[m.kind] ?? m.text), time, mine: m.author === chat.me.id }
-  }, [chat.messages, chat.me.id])
+  }, [chat.messages, chat.me.id, tab])
   // Знак внимания на весь экран: свой — сразу при отправке, от партнёра — если пришёл, пока приложение открыто.
   const [openedAt] = useState(() => Date.now() - 1500)
   const playedGestures = useRef(new Set<string>())
   useEffect(() => {
-    for (const m of chat.messages) {
+    for (let i = recentStart(chat.messages, openedAt); i < chat.messages.length; i++) {
+      const m = chat.messages[i]
       const key = m.opId ?? m.id
       if (m.kind !== 'gesture' || m.deleted || m.createdAt < openedAt || playedGestures.current.has(key)) continue
       playedGestures.current.add(key)
       playGesture(m.gesture, m.text, m.author === chat.me.id ? undefined : chat.partner, m.topic)
     }
   }, [chat.messages, chat.me.id, chat.partner, openedAt])
-  const unread = chat.messages.filter((m) => !m.hidden && m.author !== chat.me.id && !m.readBy.includes(chat.me.id)).length
+  const unread = useMemo(() => tab === 'chat' ? 0 : chat.messages.reduce((count, m) =>
+    !m.hidden && m.author !== chat.me.id && !m.readBy.includes(chat.me.id) ? count + 1 : count, 0),
+  [chat.messages, chat.me.id, tab])
 
   const finishGift = useCallback(() => {
     markGiftDone()
@@ -133,7 +138,7 @@ export function App() {
       {(stage === 'main' || stage === 'splash') && (
         <div className={`app-shell ${prefs.glass ? 'glass' : ''} ${stage === 'splash' ? 'arriving' : ''} ${landed ? 'landed' : ''}`}>
           {tab === 'chat' ? (
-            <ChatView onBack={() => setTab('home')} onWallpaper={() => setSettings('wallpaper')} onSaveToMemory={(m) => saveMessageToMemory(m)} />
+            <ChatView key={chat.mode + chat.me.id} onBack={() => setTab('home')} onWallpaper={() => setSettings('wallpaper')} onSaveToMemory={(m) => saveMessageToMemory(m)} />
           ) : (
             <>
               <div className="app-page">

@@ -1,5 +1,6 @@
+import { coverPage } from '../app/coverage'
 import { motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../ui/Icons'
 import { useObjectUrl, useAttachment } from './useAttachment'
@@ -25,8 +26,8 @@ function videoLength(blob: Blob) {
   })
 }
 
-export function FileBubble({ message }: { message: ChatMsg }) {
-  const { src, failed, retry } = useAttachment(message)
+export function FileBubble({ message, enabled = true }: { message: ChatMsg; enabled?: boolean }) {
+  const { src, failed, retry } = useAttachment(message, enabled)
   if (failed) return <button onClick={retry}>Загрузить повторно</button>
   return <a className="file-link" href={src} download={message.text}><Icon name="clip" />{message.text}</a>
 }
@@ -43,6 +44,7 @@ export function Thumbnail({ item, remove }: { item: Item; remove: () => void }) 
 
 // Камера на весь экран внутри приложения. Если браузер не дал камеру — системная съёмка.
 function CameraView({ capture, fallback, onClose }: { capture: (file: File) => void; fallback: () => void; onClose: () => void }) {
+  useLayoutEffect(coverPage, [])
   const video = useRef<HTMLVideoElement>(null)
   const [failed, fail] = useState(false)
   const [front, flip] = useState(false)

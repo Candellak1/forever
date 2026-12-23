@@ -1,3 +1,4 @@
+import { compactMessage, mergeHistory, mergeOne, messageOrder } from './merge'
 import { useSyncExternalStore } from 'react'
 import { demoNames } from './names'
 import { disconnectCall, leaveCall, receiveCallSignal, startCall, type CallKind, type CallSignal } from './calls'
@@ -24,6 +25,7 @@ export type ChatMsg = {
   /** Файл удалён владельцем в админ-панели, чтобы освободить место. */
   mediaRemoved?: boolean
   localUrl?: string
+  pendingBlob?: Blob
   duration?: number
   callKind?: CallKind
   outcome?: 'answered' | 'declined' | 'cancelled' | 'missed'
@@ -42,7 +44,7 @@ export type ChatMsg = {
   hidden?: boolean
   pinned?: boolean
   reactions: Record<string, string[]>
-  readBy: string[]
+  readBy: readonly string[]
   status?: SendStatus
   error?: string
 }
@@ -62,6 +64,8 @@ type State = {
   me: Member
   partner: Member
   messages: ChatMsg[]
+  historyReady: boolean
+  historyPrefix: number
   partnerTyping: boolean
   partnerOnline: boolean
   partnerLastSeen: number | null
@@ -150,6 +154,8 @@ let state: State = {
   me: { id: 'a', name: demoNames.me },
   partner: { id: 'b', name: demoNames.partner },
   messages: [],
+  historyReady: !key,
+  historyPrefix: 0,
   partnerTyping: false,
   partnerOnline: false,
   partnerLastSeen: null,
@@ -170,12 +176,7 @@ function set(patch: Partial<State>) {
   listeners.forEach((l) => l())
 }
 function upsert(msg: ChatMsg) {
-  const list = state.messages.slice()
-  const i = list.findIndex((m) => m.id === msg.id || (msg.opId && m.opId === msg.opId && m.author === msg.author))
-  if (i >= 0) list[i] = { ...list[i], ...msg, localUrl: msg.localUrl ?? list[i].localUrl }
-  else list.push(msg)
-  list.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.seq ?? 0) - (b.seq ?? 0))
-  set({ messages: list })
+  set({ messages: mergeOne(state.messages, msg) })
   if (state.mode === 'demo') persistDemo()
 }
 
@@ -206,15 +207,92 @@ export function pushApi<T>(path = '', init?: RequestInit) {
   return api<T>('/api/push' + path, init)
 }
 
-function fromServer(m: ChatMsg): ChatMsg {
-  if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
-  return { ...m, status: 'sent' }
+function preparePage(messages: ChatMsg[]) {
+  // Share repeated metadata before the next request, even when a download
+  // is suspended. Advance read receipts only once we publish the page.
+  for (const m of messages) {
+    compactMessage(m)
+    m.status = 'sent'
+  }
+  return messages
 }
 
-async function sync() {
-  const data = await api<{ seq: number; messages: ChatMsg[] }>(`/api/messages?after=${syncCursor}`)
-  data.messages.forEach(m => acceptMessage(fromServer(m)))
-  syncCursor = Math.max(syncCursor, data.seq)
+function acceptBatch(incoming: ChatMsg[], { complete = false, prepend = false } = {}) {
+  for (const m of incoming) {
+    if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
+    if (outbox.size) acknowledge(m)
+  }
+  const messages = incoming.length ? mergeHistory(state.messages, incoming) : state.messages
+  if (prepend && !state.historyReady) {
+    // Preserve block keys for the visible tail when older rows appear above it.
+    const first = state.messages.find(m => !m.hidden)
+    let historyPrefix = 0
+    if (first) {
+      for (const m of messages) {
+        if (m.id === first.id) break
+        if (!m.hidden) historyPrefix++
+      }
+    }
+    set({ messages, historyReady: complete, historyPrefix })
+  } else if (complete && !state.historyReady) set({ messages, historyReady: true })
+  else if (messages !== state.messages) set({ messages })
+}
+
+type HistoryPage = { seq: number; before?: number; messages: ChatMsg[] }
+let partial: { seq: number; before: number; rows: ChatMsg[] } | undefined
+const syncing = new WeakMap<WebSocket, Promise<void>>()
+
+function connected(socket: WebSocket) {
+  return socket === ws && socket.readyState === WebSocket.OPEN
+}
+
+async function downloadHistory(socket: WebSocket) {
+  // The first page fixes the high water mark. A later page may already see
+  // edits to a page we passed, so its higher seq cannot advance our cursor.
+  const resumed = Boolean(partial)
+  if (!partial) {
+    const page = await api<HistoryPage>(`/api/messages?after=${syncCursor}&pages=1`)
+    if (!connected(socket)) return
+    preparePage(page.messages)
+    if (!page.before) {
+      // Also accepts the complete response from a pre-pagination server.
+      acceptBatch(page.messages, { complete: true })
+      syncCursor = Math.max(syncCursor, page.seq)
+      return
+    }
+    const preview = !state.historyReady && !syncCursor
+    partial = { seq: page.seq, before: page.before, rows: preview ? [] : page.messages }
+    if (preview) acceptBatch(page.messages)
+  }
+  const download = partial
+  while (download.before) {
+    const page = await api<HistoryPage>(`/api/messages?after=${syncCursor}&pages=1&before=${download.before}`)
+      .catch(error => {
+        if (connected(socket) && error.status === 400) partial = undefined
+        throw error
+      })
+    if (!connected(socket)) return
+    if (page.before === undefined || page.before >= download.before || page.seq < download.seq) {
+      // Server rolled back or switched versions during a download.
+      partial = undefined
+      throw new Error('История изменилась во время загрузки')
+    }
+    download.rows.push(...preparePage(page.messages))
+    download.before = page.before
+  }
+  partial = undefined
+  acceptBatch(download.rows, { complete: !resumed, prepend: !syncCursor })
+  syncCursor = Math.max(syncCursor, download.seq)
+  // After an interruption, also cover changes missed while disconnected.
+  if (resumed) await downloadHistory(socket)
+}
+
+function sync(socket: WebSocket) {
+  const running = syncing.get(socket)
+  if (running) return running
+  const task = downloadHistory(socket).finally(() => syncing.delete(socket))
+  syncing.set(socket, task)
+  return task
 }
 
 let ws: WebSocket | null = null
@@ -268,17 +346,20 @@ function connect() {
   if (!key || ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN || !navigator.onLine || state.authError) return
   set({ connection: 'connecting' })
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-  ws = new WebSocket(`${proto}://${location.host}/ws?key=${encodeURIComponent(key)}`)
+  ws = new WebSocket(`${proto}://${location.host}/ws?key=${encodeURIComponent(key)}&readBatch=1`)
   const socket = ws
   socket.onopen = async () => {
     if (ws !== socket) return
     publishPresence()
     try {
       await openSession()
-      await sync()
+      if (!connected(socket)) return
+      // Shared screens and the gift can load alongside a long chat history.
+      const history = sync(socket)
       void api<{ memories: Memory[]; plans: Plan[]; boxes?: Box[] }>('/api/shared').then((d) => set({ memories: d.memories, plans: d.plans, boxes: d.boxes ?? [] })).catch(() => undefined)
       void loadGift().catch(() => undefined)
-      if (ws !== socket || socket.readyState !== WebSocket.OPEN) return
+      await history
+      if (!connected(socket)) return
       retry = 0
       set({ connection: 'online' })
       publishActivity()
@@ -291,7 +372,8 @@ function connect() {
     if (ws !== socket) return
     const data = JSON.parse(e.data)
     if (data.type === 'call') return receiveCallSignal(data.id, data, sendCallSignal)
-    if (data.type === 'message' || data.type === 'update') acceptMessage(fromServer(data.message))
+    if (data.type === 'read-batch') return acceptBatch(preparePage(data.messages))
+    if (data.type === 'message' || data.type === 'update') acceptMessage(data.message)
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
@@ -342,12 +424,28 @@ async function bootServer() {
   await restoreOutbox()
   if (!navigator.onLine) set({ connection: 'offline' })
   connect()
-  document.addEventListener('visibilitychange', () => publishPresence())
+  // A failed foreground check must not interrupt a call on a healthy socket.
+  const catchUp = (socket: WebSocket) => {
+    if (!connected(socket) || document.hidden || syncing.has(socket)) return
+    void sync(socket).catch(() => {
+      window.setTimeout(() => {
+        if (connected(socket) && !document.hidden) void sync(socket).catch(() => undefined)
+      }, 2000)
+    })
+  }
+  const resume = () => {
+    publishPresence()
+    if (document.hidden) return
+    const socket = ws
+    if (!socket || !connected(socket)) connect()
+    else if (state.connection === 'online') catchUp(socket)
+  }
+  document.addEventListener('visibilitychange', resume)
   window.addEventListener('pagehide', () => {
     leaveCall()
     publishPresence(false)
   })
-  window.addEventListener('pageshow', () => { connect(); publishPresence() })
+  window.addEventListener('pageshow', event => { if (event.persisted) resume() })
   window.addEventListener('offline', () => {
     set({ connection: 'offline' })
     ws?.close()
@@ -372,9 +470,10 @@ async function openSession() {
 // ——— Отправка с повтором: один opId на все попытки ———
 const outbox = new Map<string, PendingMessage>()
 const saving = new Set<string>()
-let flushing = false
-let sendRetryTimer = 0
-let sendBackoff = 1000
+// One sender for uploads and ordered groups, one for standalone messages.
+// Retries on either connection must not stall or reset the other sender.
+const senders = [false, true].map(independent => ({ independent, active: false, timer: 0, backoff: 1000 }))
+type Sender = typeof senders[number]
 let authReady = false
 let latestQueuedAt = 0
 
@@ -386,9 +485,10 @@ function accountScope() {
 let profileScope: Promise<string> | undefined
 
 function pendingMessage(item: PendingMessage, status: SendStatus, error?: string) {
-  const existing = state.messages.find(m => m.id === 'local-' + item.opId)
+  const id = 'local-' + item.opId
+  const existing = state.mode === 'demo' && item.blob ? state.messages.findLast(m => m.id === id) : undefined
   upsert({
-    id: 'local-' + item.opId,
+    id,
     opId: item.opId,
     author: state.me.id,
     kind: item.kind,
@@ -399,7 +499,8 @@ function pendingMessage(item: PendingMessage, status: SendStatus, error?: string
     shape: item.shape,
     topic: item.topic,
     gesture: item.gesture,
-    localUrl: existing?.localUrl ?? (item.blob ? URL.createObjectURL(item.blob) : undefined),
+    pendingBlob: state.mode === 'server' ? item.blob : undefined,
+    localUrl: state.mode === 'demo' && item.blob ? existing?.localUrl ?? URL.createObjectURL(item.blob) : undefined,
     createdAt: item.createdAt,
     reactions: {},
     readBy: [state.me.id],
@@ -408,7 +509,7 @@ function pendingMessage(item: PendingMessage, status: SendStatus, error?: string
   })
 }
 
-export function sendMessage(outgoing: Outgoing) {
+export function sendMessage(outgoing: Outgoing, { afterAttachments = false } = {}) {
   latestQueuedAt = Math.max(Date.now(), latestQueuedAt + 1)
   const item: PendingMessage = { ...outgoing, profile: '', opId: uid(), createdAt: latestQueuedAt }
   if (state.mode === 'demo') {
@@ -421,6 +522,9 @@ export function sendMessage(outgoing: Outgoing) {
     }, 350)
     return
   }
+  // Keep the relative order of messages composed offline. A separate online
+  // text may reach the server before a large attachment finishes uploading.
+  item.independent = navigator.onLine && !item.blob && !afterAttachments
   outbox.set(item.opId, item)
   pendingMessage(item, 'sending')
   void enqueue(item)
@@ -439,7 +543,7 @@ async function enqueue(item: PendingMessage) {
   } finally {
     saving.delete(item.opId)
   }
-  void flushQueue()
+  flushQueue()
 }
 
 async function restoreOutbox() {
@@ -465,17 +569,24 @@ async function restoreOutbox() {
 }
 
 function acceptMessage(message: ChatMsg) {
-  const current = state.messages.find(m => m.id === message.id)
-  if (current?.seq && message.seq && current.seq > message.seq) return
+  if (message.seq) lastSeq = Math.max(lastSeq, message.seq)
+  compactMessage(message)
+  const current = state.messages.findLast(m => m.id === message.id)
+  if (current?.seq && message.seq && current.seq >= message.seq) return
+  acknowledge(message)
+  upsert({ ...message, pendingBlob: undefined, status: 'sent', error: undefined })
+}
+
+function acknowledge(message: ChatMsg) {
   const local = message.author === state.me.id && message.opId ? outbox.get(message.opId) : undefined
   if (local) {
     outbox.delete(local.opId)
     if (local.profile) void removePending(local.profile, local.opId).catch(() => undefined)
   }
-  upsert({ ...message, status: 'sent', error: undefined })
+
 }
 
-async function deliver(item: PendingMessage) {
+async function deliver(item: PendingMessage, sender: Sender) {
   const { opId, kind } = item
   if (kind === 'voice' || kind === 'circle') {
     mediaUploads.set(opId, kind)
@@ -492,8 +603,8 @@ async function deliver(item: PendingMessage) {
       method: 'POST',
       body: JSON.stringify({ opId, kind, text: item.text, replyTo: item.replyTo, mediaId, duration: item.duration, wave: item.wave, shape: item.shape, topic: item.topic, gesture: item.gesture }),
     })
-    acceptMessage(fromServer(message))
-    sendBackoff = 1000
+    acceptMessage(message)
+    sender.backoff = 1000
     return true
   } catch (error) {
     if (!outbox.has(opId)) return true
@@ -501,8 +612,11 @@ async function deliver(item: PendingMessage) {
     if (!status || status === 401 || status === 408 || status === 429 || status >= 500) {
       pendingMessage(item, 'queued')
       if (status !== 401 && navigator.onLine) {
-        sendRetryTimer = window.setTimeout(() => { sendRetryTimer = 0; void flushQueue() }, sendBackoff)
-        sendBackoff = Math.min(sendBackoff * 2, 15000)
+        sender.timer = window.setTimeout(() => {
+          sender.timer = 0
+          void flushSender(sender)
+        }, sender.backoff)
+        sender.backoff = Math.min(sender.backoff * 2, 15000)
       }
       return false
     }
@@ -522,24 +636,31 @@ export function retrySend(opId: string) {
   void enqueue(item)
 }
 
-async function flushQueue() {
-  if (flushing || !authReady || !navigator.onLine || state.authError || sendRetryTimer) return
-  flushing = true
+async function flushSender(sender: Sender) {
+  if (sender.active || sender.timer || !authReady || !navigator.onLine || state.authError) return
+  sender.active = true
   try {
     for (const item of outbox.values()) {
-      if (saving.has(item.opId) || !navigator.onLine) break
-      if (!item.error && !await deliver(item)) break
+      if (Boolean(item.independent) !== sender.independent) continue
+      if (saving.has(item.opId) || !navigator.onLine || state.authError) break
+      if (!item.error && !await deliver(item, sender)) break
     }
   } finally {
-    flushing = false
+    sender.active = false
   }
 }
 
+function flushQueue() {
+  for (const sender of senders) void flushSender(sender)
+}
+
 function resumeSending() {
-  window.clearTimeout(sendRetryTimer)
-  sendRetryTimer = 0
-  sendBackoff = 1000
-  void flushQueue()
+  for (const sender of senders) {
+    window.clearTimeout(sender.timer)
+    sender.timer = 0
+    sender.backoff = 1000
+  }
+  flushQueue()
 }
 
 // ——— Действия с сообщением ———
@@ -552,7 +673,7 @@ async function act(id: string, run: () => Promise<{ message?: ChatMsg }>, demo: 
     return
   }
   const res = await run()
-  if (res.message) upsert(fromServer(res.message))
+  if (res.message) acceptMessage(res.message)
 }
 
 export const editMessage = (id: string, text: string) =>
@@ -612,9 +733,13 @@ export const togglePin = (id: string) =>
 
 export function markRead() {
   // The server sends only an ID and sequence for messages hidden from this profile.
-  const unread = state.messages.filter((m) => !m.hidden && m.author !== state.me.id && !m.readBy.includes(state.me.id))
-  if (!unread.length) return
-  if (state.mode === 'demo') return unread.forEach((m) => upsert({ ...m, readBy: [...m.readBy, state.me.id] }))
+  const unread = (m: ChatMsg) => !m.hidden && m.author !== state.me.id && !m.readBy.includes(state.me.id)
+  if (!state.historyReady || !state.messages.some(unread)) return
+  if (state.mode === 'demo') {
+    set({ messages: state.messages.map(m => unread(m) ? { ...m, readBy: [...m.readBy, state.me.id] } : m) })
+    persistDemo()
+    return
+  }
   void api('/api/read', { method: 'POST', body: JSON.stringify({ upTo: lastSeq }) }).catch(() => undefined)
 }
 
@@ -645,9 +770,9 @@ export function signalTyping(on: boolean) {
   ws.send(JSON.stringify({ type: 'typing', on }))
 }
 
-export async function mediaUrl(mediaId: string, signal?: AbortSignal): Promise<string | undefined> {
-  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}`, { headers: { 'x-forever-key': key ?? '' }, signal })
-  return res.ok ? URL.createObjectURL(await res.blob()) : undefined
+export async function mediaBlob(mediaId: string, signal?: AbortSignal, preview = false): Promise<Blob | undefined> {
+  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}${preview ? "?preview=1" : ""}`, { headers: { 'x-forever-key': key ?? '' }, signal })
+  return res.ok ? res.blob() : undefined
 }
 
 // ——— Имя ———
@@ -821,7 +946,13 @@ function loadDemo() {
   }
   try {
     const saved = JSON.parse(safeGet(DEMO_STORAGE) ?? 'null') as ChatMsg[] | null
-    set({ messages: saved?.length ? saved.map((m) => ({ ...m, localUrl: undefined })) : demoSeed() })
+    if (saved?.length) {
+      for (const m of saved) {
+        compactMessage(m)
+        m.localUrl = undefined
+      }
+    }
+    set({ messages: saved?.length ? saved.sort(messageOrder) : demoSeed() })
   } catch {
     set({ messages: demoSeed() })
   }

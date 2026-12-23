@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useBack } from './back'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { DraftPhoto } from './DraftPhoto'
 import { preparePhoto } from '../chat/preparePhoto'
 import { useAttachment } from '../chat/useAttachment'
 import { addMemory, removeMemory, useChat, type ChatMsg, type Memory } from '../data/chat'
@@ -25,10 +26,18 @@ const shotsOf = (m: Memory): Shot[] => {
   return m.mediaId || m.localUrl ? [{ mediaId: m.mediaId, localUrl: m.localUrl }] : []
 }
 
-function MemoryPhoto({ shot }: { shot: Shot }) {
-  const { src, failed, retry } = useAttachment(shot, Boolean(shot.mediaId || shot.localUrl))
+function MemoryPhoto({ shot, cover = false }: { shot: Shot; cover?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [near, setNear] = useState(!cover)
+  useEffect(() => {
+    if (!cover || !ref.current?.parentElement) return
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: '400px' })
+    observer.observe(ref.current.parentElement)
+    return () => observer.disconnect()
+  }, [cover])
+  const { src, failed, retry } = useAttachment(shot, near, cover)
   if (failed) return <button className="polaroid-wait" onClick={retry}>Повторить</button>
-  return src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span className="polaroid-wait" />
+  return src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <span ref={ref} className="polaroid-wait" style={near ? undefined : { animationPlayState: 'paused' }} />
 }
 
 function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }) {
@@ -50,7 +59,7 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
       <span className="tape" aria-hidden />
       {photo ? (
         <span className="polaroid-photo">
-          <MemoryPhoto shot={shots[0]} />
+          <MemoryPhoto cover shot={shots[0]} />
           {shots.length > 1 && <span className="polaroid-count" aria-hidden><Icon name="memory" size={13} />{shots.length}</span>}
         </span>
       ) : (
@@ -66,6 +75,10 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
 function ShotCarousel({ shots }: { shots: Shot[] }) {
   const track = useRef<HTMLSpanElement>(null)
   const [index, setIndex] = useState(0)
+  const onScroll = (element: HTMLSpanElement) => {
+    const slide = Math.round(element.scrollLeft / Math.max(1, element.clientWidth))
+    setIndex(Math.max(0, Math.min(shots.length - 1, slide)))
+  }
   const go = (next: number) => {
     const element = track.current
     if (!element) return
@@ -73,8 +86,12 @@ function ShotCarousel({ shots }: { shots: Shot[] }) {
   }
   return (
     <span className="polaroid-photo carousel">
-      <span ref={track} className="carousel-track" onScroll={(e) => setIndex(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}>
-        {shots.map((shot, n) => <span key={shot.mediaId ?? shot.localUrl ?? n} className="carousel-slide"><MemoryPhoto shot={shot} /></span>)}
+      <span ref={track} className="carousel-track" onScroll={(e) => onScroll(e.currentTarget)}>
+        {shots.map((shot, n) => (
+          <span key={shot.mediaId ?? shot.localUrl ?? n} className="carousel-slide">
+            {Math.abs(index - n) <= 1 && <MemoryPhoto shot={shot} />}
+          </span>
+        ))}
       </span>
       {shots.length > 1 && (
         <>
@@ -93,7 +110,8 @@ const MAX_SHOTS = 10
 
 function AddMemory({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
-  const [photos, setPhotos] = useState<{ blob: Blob; url: string }[]>([])
+  const nextId = useRef(0)
+  const [photos, setPhotos] = useState<{ id: number; blob: Blob }[]>([])
   const [text, setText] = useState('')
   const [date, setDate] = useState(today())
   const [busy, setBusy] = useState(false)
@@ -103,20 +121,21 @@ function AddMemory({ onClose }: { onClose: () => void }) {
     setError('')
     const room = MAX_SHOTS - photos.length
     if (files.length > room) setError(`В одно воспоминание помещается до ${MAX_SHOTS} фото`)
-    const added: { blob: Blob; url: string }[] = []
+    const added: typeof photos = []
     for (const file of files.slice(0, Math.max(0, room))) {
+      // The form may have closed while decoding the previous file.
+      if (!input.current) return
       try {
         const blob = await preparePhoto(file)
-        added.push({ blob, url: URL.createObjectURL(blob) })
+        added.push({ id: nextId.current++, blob })
       } catch (e) {
         setError(e instanceof Error && e.message ? e.message : 'Не удалось открыть фото')
       }
     }
     setPhotos((list) => [...list, ...added])
   }
-  const remove = (url: string) => {
-    URL.revokeObjectURL(url)
-    setPhotos((list) => list.filter((p) => p.url !== url))
+  const remove = (id: number) => {
+    setPhotos((list) => list.filter((p) => p.id !== id))
   }
   const save = async () => {
     if (busy || (!photos.length && !text.trim())) return
@@ -144,10 +163,10 @@ function AddMemory({ onClose }: { onClose: () => void }) {
         ) : (
           <div className="memory-shots">
             {photos.map((p, n) => (
-              <motion.span key={p.url} className="memory-shot" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} layout>
-                <img src={p.url} alt={`Фото ${n + 1}`} />
+              <motion.span key={p.id} className="memory-shot" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} layout>
+                <DraftPhoto blob={p.blob} alt={`Фото ${n + 1}`} />
                 {n === 0 && <small className="memory-cover">Обложка</small>}
-                <button type="button" aria-label={`Убрать фото ${n + 1}`} onClick={() => remove(p.url)}><Icon name="close" size={14} /></button>
+                <button type="button" aria-label={`Убрать фото ${n + 1}`} onClick={() => remove(p.id)}><Icon name="close" size={14} /></button>
               </motion.span>
             ))}
             {photos.length < MAX_SHOTS && (
@@ -317,7 +336,9 @@ export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
 export async function saveMessageToMemory(m: ChatMsg) {
   const photo = m.kind === 'photo' && m.mediaId ? m.mediaId : undefined
   // В демо у фото нет серверного файла — берём локальную копию.
-  const blob = m.kind === 'photo' && !m.mediaId && m.localUrl ? await fetch(m.localUrl).then((r) => r.blob()) : undefined
+  const blob = m.kind === 'photo' && !m.mediaId
+    ? m.pendingBlob ?? (m.localUrl ? await fetch(m.localUrl).then(r => r.blob()) : undefined)
+    : undefined
   const label: Record<string, string> = { voice: 'Голосовое из чата', circle: 'Кружок из чата', file: m.text }
   const text = m.kind === 'text' || m.kind === 'gesture' ? m.text : m.kind === 'photo' ? '' : (label[m.kind] ?? '')
   await addMemory({ mediaId: photo, blob, text, date: new Date(m.createdAt).toISOString().slice(0, 10), messageId: m.id })
