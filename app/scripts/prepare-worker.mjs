@@ -19,7 +19,4 @@ const indexHash = createHash('sha256').update(stampedIndex).digest('hex')
 await writeFile(new URL('index.html', dist), stampedIndex)
 await writeFile(new URL('app-build.json', dist), JSON.stringify({ version }))
 
-await writeFile(worker, source.replace(
-  'const offlineShell = null',
-  () => 'const offlineShell = ' + JSON.stringify({ cache: 'forever-shell-' + version, indexHash, files }),
-))
+await writeFile(new URL('app-shell.json', dist), JSON.stringify({ version, indexHash, files }))

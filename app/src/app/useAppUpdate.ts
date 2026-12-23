@@ -1,75 +1,124 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { buildLabel, fromLegacyButton, installBuild, runningBuild } from './installBuild'
+
+type Status = 'checking' | 'current' | 'available' | 'offline' | 'error' | 'installing' | 'failed'
+const receipt = 'forever.update.requested'
+
+async function latestBuild(signal: AbortSignal) {
+  const response = await fetch('/app-build.json?manual=1', { cache: 'no-store', signal })
+  if (!response.ok) throw new Error('Сборка пока недоступна')
+  const { version } = await response.json()
+  if (typeof version !== 'string' || !/^[a-f0-9]{16}$/.test(version)) throw new Error('Нет номера сборки')
+  return version
+}
 
 export function useAppUpdate() {
-  const [available, setAvailable] = useState(false)
+  const [status, setStatus] = useState<Status>('checking')
+  const [installed, setInstalled] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [latest, setLatest] = useState<string>()
+  const installing = useRef(false)
+  const available = saveFailed || (!!latest && latest !== runningBuild)
 
   useEffect(() => {
-    if (!import.meta.env.PROD) return
-    const worker = navigator.serviceWorker
-    const runningBuild = document.querySelector<HTMLMetaElement>('meta[name="forever-build"]')?.content
-    let registration: ServiceWorkerRegistration | undefined
-    let versionRequest: AbortController | undefined
-    let workerCheck = false
+    if (!runningBuild) return
+    let disposed = false
     let retry = 0
     let retryTimer = 0
-    let disposed = false
+    let request: AbortController | undefined
+    void navigator.serviceWorker?.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined)
+
+    // First launch or a tap in the previous client. Never cache a different version here.
+    void installBuild(runningBuild, true).then(saved => {
+      if (!saved || disposed) return
+      let confirmed = fromLegacyButton
+      try {
+        confirmed ||= sessionStorage.getItem(receipt) === runningBuild
+        sessionStorage.removeItem(receipt)
+      } catch { /* The installed version remains visible in Settings. */ }
+      if (confirmed) setInstalled(true)
+    }).catch(() => {
+      if (!disposed) setSaveFailed(true)
+    })
 
     const check = () => {
-      if (disposed || document.hidden || !navigator.onLine) return
-      if (registration && !workerCheck) {
-        workerCheck = true
-        void registration.update().catch(() => undefined).finally(() => { workerCheck = false })
-      }
-      if (!runningBuild || versionRequest) return
-      const request = new AbortController()
-      versionRequest = request
+      if (disposed || document.hidden || request || installing.current) return
+      if (!navigator.onLine) return setStatus('offline')
+      request = new AbortController()
       window.clearTimeout(retryTimer)
-      const timeout = window.setTimeout(() => request.abort(), 9000)
-
-      // An updated worker may have claimed this tab before React mounted.
-      // Compare the loaded HTML's build with the server, regardless of controller events.
-      void fetch('/app-build.json', { cache: 'no-store', signal: request.signal })
-        .then(async response => {
-          if (!response.ok) throw new Error('Сборка пока недоступна')
-          const { version } = await response.json()
-          if (typeof version !== 'string' || !/^[a-f0-9]{16}$/.test(version)) throw new Error('Нет номера сборки')
-          if (!disposed) setAvailable(version !== runningBuild)
-          retry = 0
-        })
-        .catch(() => {
-          if (!disposed && !document.hidden && retry++ < 10) retryTimer = window.setTimeout(check, 5000)
-        })
-        .finally(() => {
-          window.clearTimeout(timeout)
-          versionRequest = undefined
-        })
+      const pending = request
+      const timeout = window.setTimeout(() => pending.abort(), 9000)
+      void latestBuild(pending.signal).then(version => {
+        if (disposed || installing.current) return
+        setLatest(version)
+        setStatus(version === runningBuild ? 'current' : 'available')
+        retry = 0
+      }).catch(() => {
+        if (disposed || installing.current) return
+        setStatus(navigator.onLine ? 'error' : 'offline')
+        if (!document.hidden && retry++ < 10) retryTimer = window.setTimeout(check, 5000)
+      }).finally(() => {
+        window.clearTimeout(timeout)
+        request = undefined
+      })
     }
 
-    worker?.addEventListener('controllerchange', check)
-    void worker?.register('/sw.js', { updateViaCache: 'none' }).then(result => {
-      if (disposed) return
-      registration = result
-      check()
-    }).catch(() => undefined)
     check()
     document.addEventListener('visibilitychange', check)
     window.addEventListener('pageshow', check)
     window.addEventListener('focus', check)
     window.addEventListener('online', check)
+    window.addEventListener('offline', check)
     const timer = window.setInterval(check, 60_000)
-
     return () => {
       disposed = true
-      versionRequest?.abort()
+      request?.abort()
       window.clearTimeout(retryTimer)
-      worker?.removeEventListener('controllerchange', check)
+      window.clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
       window.removeEventListener('pageshow', check)
       window.removeEventListener('focus', check)
       window.removeEventListener('online', check)
-      window.clearInterval(timer)
+      window.removeEventListener('offline', check)
     }
   }, [])
 
-  return available
+  async function update(chat: boolean) {
+    if (installing.current || !runningBuild) return
+    if (!navigator.onLine) return setStatus('offline')
+    installing.current = true
+    setStatus(available ? 'installing' : 'checking')
+    try {
+      const version = await latestBuild(AbortSignal.timeout(12000))
+      setLatest(version)
+      // A check never installs a release the user has not yet been offered.
+      if (version === runningBuild && saveFailed) {
+        if (!await installBuild(version)) throw new Error('Не удалось сохранить')
+        setSaveFailed(false)
+        setInstalled(true)
+        setStatus('current')
+        return
+      }
+      if (version === runningBuild || latest !== version) {
+        setStatus(version === runningBuild ? 'current' : 'available')
+        return
+      }
+      const cached = await installBuild(version)
+      if (!cached && navigator.serviceWorker?.controller) throw new Error('Версия изменилась')
+      try { sessionStorage.setItem(receipt, version) } catch { /* Storage is optional. */ }
+      const url = new URL(location.href)
+      url.pathname = cached && navigator.serviceWorker?.controller ? '/' : '/open'
+      if (chat) url.searchParams.set('chat', '1')
+      location.replace(url)
+    } catch {
+      setStatus(!navigator.onLine ? 'offline' : available ? 'failed' : 'error')
+    } finally {
+      installing.current = false
+    }
+  }
+
+  const displayStatus = saveFailed && status === 'current' ? 'failed' : status
+  return { available, installed, status: displayStatus, buildLabel, update, dismiss: () => setInstalled(false) }
 }
+
+export type AppUpdate = ReturnType<typeof useAppUpdate>

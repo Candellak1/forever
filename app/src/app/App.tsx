@@ -95,16 +95,9 @@ export function App() {
     if (forceFirst && params.has('first')) history.replaceState(null, '', location.pathname)
   }, [forceFirst])
 
-  const updateAvailable = useAppUpdate()
-  const reload = useCallback(() => {
-    const url = new URL(location.href)
-    url.pathname = '/open'
-    if (tab === 'chat') url.searchParams.set('chat', '1')
-    location.replace(url)
-  }, [tab])
-  useEffect(() => {
-    if (updateAvailable && stage === 'splash' && !firstSplash) reload()
-  }, [updateAvailable, stage, firstSplash, reload])
+  const update = useAppUpdate()
+  const installing = update.status === 'installing'
+  const install = () => void update.update(tab === 'chat')
 
   useEffect(() => {
     const openChat = (event: MessageEvent) => {
@@ -141,7 +134,7 @@ export function App() {
             <ChatView key={chat.mode + chat.me.id} onBack={() => setTab('home')} onWallpaper={() => setSettings('wallpaper')} onSaveToMemory={(m) => saveMessageToMemory(m)} />
           ) : (
             <>
-              <div className="app-page">
+              <div className={update.available || update.installed ? 'app-page with-update' : 'app-page'}>
                 {tab === 'home' && (
                   <HomeScreen
                     withNav={false}
@@ -166,15 +159,24 @@ export function App() {
               </div>
             </>
           )}
-          <AnimatePresence>{settings && <SettingsScreen key="settings" focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} onPreviewGift={() => { setSettings(false); setStage('gift') }} />}</AnimatePresence>
+          <AnimatePresence>{settings && <SettingsScreen key="settings" update={update} onUpdate={install} focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} onPreviewGift={() => { setSettings(false); setStage('gift') }} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
           {chat.paused && chat.admin && (
             <div className="paused-pill" role="status">🌙 Forever на паузе <button type="button" onClick={() => void setPaused(false)}>Снять</button></div>
           )}
           <CallOverlay partner={chat.partner} onChat={() => { setSettings(false); setTab('chat') }} />
-          {updateAvailable && stage === 'main' && (
-            <button type="button" className="app-update pill-btn" onClick={reload}>Обновить Forever</button>
+          {stage === 'main' && !settings && update.available && (
+            <div className="app-update pane">
+              <span role="status">{installing ? 'Загружаем обновление…' : update.status === 'offline' ? 'Нет сети' : update.status === 'failed' ? 'Не удалось обновить' : 'Доступна новая версия'}</span>
+              <button type="button" className="pill-btn small" onClick={install} disabled={installing}>Обновить Forever</button>
+            </div>
+          )}
+          {stage === 'main' && !settings && update.installed && !update.available && (
+            <div className="app-update pane">
+              <span role="status">Forever обновлён ♡<small>Сборка {update.buildLabel}</small></span>
+              <button type="button" className="pill-btn small" onClick={update.dismiss}>Готово</button>
+            </div>
           )}
           <AnimatePresence>{chat.partnerTouch && tab !== 'home' && <TouchToast name={chat.partner.name} />}</AnimatePresence>
         </div>

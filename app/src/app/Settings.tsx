@@ -8,6 +8,7 @@ import { renameMe, setProfilePhoto, useChat } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { PushSettings } from './PushSettings'
+import type { AppUpdate } from './useAppUpdate'
 import { setPrefs, setWallPhoto, usePrefs, useWallPhoto, type ThemePref } from './prefs'
 import { ChatWallpaper, wallpapers } from './Wallpaper'
 import './settings.css'
@@ -211,7 +212,13 @@ function WallpaperPicker() {
   )
 }
 
-export function SettingsScreen({ onClose, focus, onPreviewGift }: { onClose: () => void; focus?: 'wallpaper'; onPreviewGift: () => void }) {
+export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate }: {
+  onClose: () => void
+  focus?: 'wallpaper'
+  onPreviewGift: () => void
+  update: AppUpdate
+  onUpdate: () => void
+}) {
   const prefs = usePrefs()
   const { mode, admin } = useChat()
   const onEntered = useOpaqueSlide()
@@ -235,6 +242,29 @@ export function SettingsScreen({ onClose, focus, onPreviewGift }: { onClose: () 
           <NameEditor />
           {mode === 'server' && <ProfilePhotoPicker />}
         </Section>
+
+        {update.buildLabel && (
+          <Section title="Обновления">
+            <div className="set-row set-update">
+              <span>
+                <b>Сборка {update.buildLabel}</b>
+                <small role="status">{{
+                  checking: 'Проверяем версию…',
+                  current: 'Установлена последняя версия',
+                  available: 'Доступна новая версия',
+                  installing: 'Загружаем обновление…',
+                  offline: 'Нет сети. Проверь подключение.',
+                  error: 'Не удалось проверить версию',
+                  failed: 'Не удалось обновить. Попробуй ещё раз.',
+                }[update.status]}</small>
+              </span>
+              <button className="pill-btn small" type="button" onClick={onUpdate}
+                disabled={update.status === 'installing' || update.status === 'checking'}>
+                {update.available ? 'Обновить Forever' : 'Проверить'}
+              </button>
+            </div>
+          </Section>
+        )}
 
         <Section title="Оформление" note="Твоё оформление не меняет экран второго.">
           <div className="theme-grid" role="radiogroup" aria-label="Тема">
