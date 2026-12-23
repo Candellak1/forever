@@ -35,18 +35,22 @@ export function hostedStorage(env) {
       const response = await request(statePath + '&select=revision,state')
       const [row] = await response.json()
       if (!row) throw new Error('Запусти hosted-schema.sql в отдельном проекте Supabase')
+      if (!Number.isSafeInteger(row.revision) || row.revision < 0) throw new Error('Неизвестная версия чата')
       revision = row.revision
       return row.state
     },
     async save(state) {
-      const response = await request(statePath + '&revision=eq.' + revision, {
+      const next = revision + 1
+      if (!Number.isSafeInteger(next)) throw new Error('Неизвестная версия чата')
+      const response = await request(statePath + '&revision=eq.' + revision + '&select=revision', {
         method: 'PATCH',
         headers: { 'content-type': 'application/json', Prefer: 'return=representation' },
-        body: JSON.stringify({ state, revision: revision + 1 }),
+        body: JSON.stringify({ state, revision: next }),
       })
-      const [row] = await response.json()
-      if (!row) throw new Error('Состояние чата обновлено другим процессом')
-      revision = row.revision
+      const rows = await response.json()
+      if (Array.isArray(rows) && rows.length === 0) throw new Error('Состояние чата обновлено другим процессом')
+      if (!Array.isArray(rows) || rows.length !== 1 || rows[0]?.revision !== next) throw new Error('Не подтверждена версия чата')
+      revision = rows[0].revision
     },
     async putMedia(file, type, bytes) {
       const response = await request(`${bucketPath}/forever-media/${encodeURIComponent(file)}`, {

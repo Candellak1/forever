@@ -18,7 +18,7 @@ globalThis.fetch = async (url, options) => {
         throw new Error('test: lost reply after commit')
       }
     }
-    return Response.json([row])
+    return Response.json(url.searchParams.get('select') === 'revision' ? [{revision:row.revision}] : [row])
   }
   const file = url.pathname.split('/').at(-1)
   if (options.method === 'POST') {
