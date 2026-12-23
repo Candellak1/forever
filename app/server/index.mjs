@@ -272,6 +272,45 @@ function broadcast(event, msg) {
   }
 }
 
+// Keep legacy clients on individual updates. Filter before encoding because
+// "delete for me" can give two recipients different views of the same read.
+const maxReadItems = 128
+const maxReadBytes = 64 * 1024
+function broadcastReads(changed) {
+  if (!changed.length) return
+  const prefix = '{"type":"read-batch","messages":['
+  const suffix = ']}'
+  const budget = maxReadBytes - prefix.length - suffix.length
+  for (const ws of sockets) {
+    if (ws.readyState !== 1) continue
+    const parts = []
+    let bytes = 0
+    const flush = () => {
+      if (!parts.length) return
+      ws.send(prefix + parts.join(',') + suffix)
+      parts.length = 0
+      bytes = 0
+    }
+    for (const msg of changed) {
+      const message = view(msg, ws.member)
+      if (!ws.readBatch || changed.length === 1) {
+        ws.send(JSON.stringify({ type: 'update', message }))
+        continue
+      }
+      const part = JSON.stringify(message)
+      const size = Buffer.byteLength(part)
+      if (parts.length >= maxReadItems || bytes + size + parts.length > budget) flush()
+      if (size > budget) {
+        ws.send(JSON.stringify({ type: 'update', message }))
+        continue
+      }
+      parts.push(part)
+      bytes += size
+    }
+    flush()
+  }
+}
+
 const routes = []
 const route = (method, pattern, handler) => routes.push({ method, pattern, handler })
 
@@ -781,7 +820,7 @@ route('POST', /^\/api\/read$/, async (req, res, me) => {
       changed.push(m)
     }
   if (changed.length) await save()
-  for (const m of changed) broadcast('update', m)
+  broadcastReads(changed)
   send(res, 200, { ok: true })
 })
 
@@ -1075,11 +1114,12 @@ function relayTouch(socket, on) {
 }
 
 wss.on('connection', (ws, req) => {
-  const key = new URL(req.url ?? '', 'http://local').searchParams.get('key')
-  const me = memberByKey(key)
+  const params = new URL(req.url ?? '', 'http://local').searchParams
+  const me = memberByKey(params.get('key'))
   if (!me) return ws.close(4401, 'unauthorized')
   if (db.paused && !isOwner(me)) return ws.close(4423, 'paused')
   ws.member = me
+  ws.readBatch = params.get('readBatch') === '1'
   sockets.add(ws)
   const partner = partnerOf(me)
   ws.send(JSON.stringify(presenceEvent(partner.id)))

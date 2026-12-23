@@ -213,14 +213,19 @@ function fromServer(m: ChatMsg): ChatMsg {
   return { ...m, pendingBlob: undefined, status: 'sent' }
 }
 
+function acceptBatch(incoming: ChatMsg[]) {
+  if (!incoming.length) return
+  const batch = incoming.map(fromServer)
+  const messages = mergeHistory(state.messages, batch)
+  batch.forEach(acknowledge)
+  set({ messages })
+}
+
 async function sync() {
   const data = await api<{ seq: number; messages: ChatMsg[] }>(`/api/messages?after=${syncCursor}`)
-  if (data.messages.length) {
-    const batch = data.messages.map(fromServer)
-    const messages = mergeHistory(state.messages, batch)
-    batch.forEach(acknowledge)
-    set({ messages })
-  }
+  acceptBatch(data.messages)
+  // Only a complete sync covers every change through this cursor. A live
+  // read batch may be one of several frames interrupted by a disconnect.
   syncCursor = Math.max(syncCursor, data.seq)
 }
 
@@ -275,7 +280,7 @@ function connect() {
   if (!key || ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN || !navigator.onLine || state.authError) return
   set({ connection: 'connecting' })
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-  ws = new WebSocket(`${proto}://${location.host}/ws?key=${encodeURIComponent(key)}`)
+  ws = new WebSocket(`${proto}://${location.host}/ws?key=${encodeURIComponent(key)}&readBatch=1`)
   const socket = ws
   socket.onopen = async () => {
     if (ws !== socket) return
@@ -298,6 +303,7 @@ function connect() {
     if (ws !== socket) return
     const data = JSON.parse(e.data)
     if (data.type === 'call') return receiveCallSignal(data.id, data, sendCallSignal)
+    if (data.type === 'read-batch') return acceptBatch(data.messages)
     if (data.type === 'message' || data.type === 'update') acceptMessage(fromServer(data.message))
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
@@ -565,7 +571,7 @@ async function act(id: string, run: () => Promise<{ message?: ChatMsg }>, demo: 
     return
   }
   const res = await run()
-  if (res.message) upsert(fromServer(res.message))
+  if (res.message) acceptMessage(fromServer(res.message))
 }
 
 export const editMessage = (id: string, text: string) =>
@@ -625,9 +631,13 @@ export const togglePin = (id: string) =>
 
 export function markRead() {
   // The server sends only an ID and sequence for messages hidden from this profile.
-  const unread = state.messages.filter((m) => !m.hidden && m.author !== state.me.id && !m.readBy.includes(state.me.id))
-  if (!unread.length) return
-  if (state.mode === 'demo') return unread.forEach((m) => upsert({ ...m, readBy: [...m.readBy, state.me.id] }))
+  const unread = (m: ChatMsg) => !m.hidden && m.author !== state.me.id && !m.readBy.includes(state.me.id)
+  if (!state.messages.some(unread)) return
+  if (state.mode === 'demo') {
+    set({ messages: state.messages.map(m => unread(m) ? { ...m, readBy: [...m.readBy, state.me.id] } : m) })
+    persistDemo()
+    return
+  }
   void api('/api/read', { method: 'POST', body: JSON.stringify({ upTo: lastSeq }) }).catch(() => undefined)
 }
 
