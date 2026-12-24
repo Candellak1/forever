@@ -185,17 +185,22 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
           b.vy -= (dy / d) * 160 + 60
         }
       }
+      // Only opening a gift changes a particle's velocity. The normal sky
+      // starts at terminal speed, including after each respawn.
+      const disturbed = gustRef.current !== 0
       for (const b of bits) {
         b.phase += dt * 0.9
         if (b.path) b.rot += dt * b.spin
-        b.vx *= 1 - dt * 1.6
+        if (disturbed) {
+          b.vx *= 1 - dt * 1.6
+          if (fall) b.vy += (baseSpeed(b) - b.vy) * dt * 1.2
+          else b.vy *= 1 - dt * 1.6
+        }
         if (fall) {
-          b.vy += (baseSpeed(b) - b.vy) * dt * 1.2
           b.x += (b.vx + Math.sin(b.phase) * b.sway * 0.6) * dt
           b.y += b.vy * dt
           if (b.y > h + 16 || b.x < -30 || b.x > w + 30) Object.assign(b, make(false))
         } else {
-          b.vy *= 1 - dt * 1.6
           b.x += (b.vx + Math.sin(b.phase * 0.7) * b.sway * 0.5) * dt
           b.y += (b.vy + Math.cos(b.phase * 0.5) * b.sway * 0.4) * dt
           if (b.y < -20 || b.y > h + 20 || b.x < -20 || b.x > w + 20) Object.assign(b, make(true))
@@ -244,6 +249,8 @@ export function Ambient({ gust = 0, density = 1, kind, live = true }: { gust?: n
       stop?.()
       window.removeEventListener('resize', onResize)
       document.removeEventListener('visibilitychange', onVisibility)
+      // Release full-screen backing storage when switching screens/themes.
+      canvas.width = 0
     }
   }, [still, density, kind])
 

@@ -115,6 +115,11 @@ with sync_playwright() as pw:
             page.close()
     references={}
     for dist in builds:
+        # Give each build the same initial WebKit rasterizer state. Sharing
+        # one warmed process can change antialiasing of rotated confetti.
+        if os.getenv('WEBKIT') and len(builds) > 1:
+            browser.close()
+            browser = pw.webkit.launch()
         for phrase in ['люблю','целую','обнимаю','скучаю','поздравляю','с новым годом']:
             # Separate contexts keep demo replies and renderer state out of the next scene.
             page=browser.new_page(viewport={'width':375,'height':812},device_scale_factor=2,service_workers='block')
