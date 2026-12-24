@@ -1,4 +1,5 @@
 import { hasSeen } from '../data/seen'
+import { indexHistory } from './indexHistory'
 import { History } from './HistoryBlock'
 import { revealMessage } from './historyWindow'
 import { Calls, Phone } from './Calls'
@@ -134,8 +135,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   useEffect(() => () => signalTyping(false), [])
   const chat = useChat()
   const { me, partner } = chat
-  const visible = useMemo(() => chat.messages.filter((m) => !m.hidden), [chat.messages])
-  const pinned = useMemo(() => visible.find((m) => m.pinned && !m.deleted), [visible])
+  const { visible, pinned, byId } = useMemo(() => indexHistory(chat.messages), [chat.messages])
 
   const [draft, setDraft] = useState('')
   const [replyTo, setReplyTo] = useState<ChatMsg | null>(null)
@@ -339,16 +339,6 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     void toggleReaction(m.id, emoji).catch(() => flash('Не удалось изменить реакцию'))
   }, [flash])
 
-  // Only replies need random access. Avoid allocating a pair and a map
-  // entry for every message in the history on each update.
-  const byId = useMemo(() => {
-    const quotes = new Map<string, ChatMsg | undefined>()
-    for (const m of visible) if (m.replyTo) quotes.set(m.replyTo, undefined)
-    if (quotes.size) {
-      for (const m of chat.messages) if (quotes.has(m.id)) quotes.set(m.id, m)
-    }
-    return quotes
-  }, [chat.messages, visible])
   const scrollToMsg = useCallback((id: string) => {
     cancelReturn()
     nearBottom.current = false

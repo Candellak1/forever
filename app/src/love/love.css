@@ -140,10 +140,14 @@
 }
 
 /* Сцена на весь экран */
+.gesture-backdrop,
 .gesture-overlay {
   position: fixed;
   inset: 0;
   z-index: 70;
+  overflow: hidden;
+}
+.gesture-overlay {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -151,13 +155,15 @@
   gap: 6px;
   padding: 24px;
   text-align: center;
+  cursor: pointer;
+}
+.gesture-backdrop {
+  pointer-events: none;
   background: radial-gradient(70% 55% at 50% 45%, rgba(255, 246, 250, 0.97), rgba(249, 218, 233, 0.95) 60%, rgba(236, 196, 220, 0.94));
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-  cursor: pointer;
-  overflow: hidden;
 }
-:root[data-theme='dark'] .gesture-overlay {
+:root[data-theme='dark'] .gesture-backdrop {
   background: radial-gradient(70% 55% at 50% 45%, rgba(74, 47, 66, 0.97), rgba(40, 26, 38, 0.96) 60%, rgba(24, 15, 22, 0.95));
 }
 .gesture-stage {
@@ -181,23 +187,20 @@
   font-size: 17px;
   color: var(--muted);
 }
-.gesture-burst span {
-  position: absolute;
-  bottom: -40px;
-  pointer-events: none;
-}
 
 /* ——— Сцена: свет, волна, частицы ——— */
 .gesture-rays {
   position: absolute;
   left: 50%;
   top: 42%;
-  width: 160vmax;
-  height: 160vmax;
+  /* The old 160vmax square faded to zero at 55% of its half diagonal.
+     Keep that radius and trim only the transparent border. */
+  width: 126vmax;
+  height: 126vmax;
   translate: -50% -50%;
   background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0.28) 0deg 6deg, transparent 6deg 18deg);
-  -webkit-mask: radial-gradient(circle, #000 0%, transparent 55%);
-  mask: radial-gradient(circle, #000 0%, transparent 55%);
+  -webkit-mask: radial-gradient(circle 62.2254vmax, #000 0%, transparent 100%);
+  mask: radial-gradient(circle 62.2254vmax, #000 0%, transparent 100%);
   animation: rays-spin 18s linear infinite;
   pointer-events: none;
 }
@@ -235,7 +238,7 @@
   position: absolute;
   left: -0.5em;
   top: -0.5em;
-  bottom: auto;
+  opacity: 0;
 }
 .gesture-stage {
   position: relative;
@@ -339,6 +342,7 @@
   rotate: -90deg;
 }
 .flame-ring circle {
+  stroke-dasharray: var(--charge, 0) 1;
   fill: none;
   stroke: #f6a35c;
   stroke-width: 4;

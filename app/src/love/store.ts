@@ -27,8 +27,9 @@ function createStore<T>(initial: T) {
 // Для «Открой, когда…» показываем только повод: само письмо открывается отдельно.
 export type Show = { key: number; id: GestureId; text: string; from?: ProfileName; topic?: string }
 export const showStore = createStore<Show | null>(null)
+let nextShow = 0
 export function playGesture(id: string | undefined, text: string, from?: ProfileName, topic?: string) {
-  showStore.set({ key: Date.now(), id: gestureById(id).id, text, from, topic })
+  showStore.set({ key: ++nextShow, id: gestureById(id).id, text, from, topic })
 }
 export const closeGesture = () => showStore.set(null)
 

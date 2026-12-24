@@ -37,4 +37,5 @@ export const specials: Gesture[] = [
 
 export const openWhenTopics = ['грустно', 'скучаешь', 'не спится', 'хочется обнять', 'устала', 'нужна поддержка', 'хочется улыбнуться']
 
-export const gestureById = (id?: string) => [...gestures, ...specials, ...retired].find((g) => g.id === id) ?? gestures[0]
+const byId = new Map<string, Gesture>([...gestures, ...specials, ...retired].map(g => [g.id, g]))
+export const gestureById = (id?: string) => byId.get(id ?? '') ?? gestures[0]

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { sendMessage, useChat, type ChatMsg } from '../data/chat'
 import { senderCaption, type ProfileName } from '../data/nameCases'
@@ -14,7 +14,7 @@ import './love.css'
 const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern)
 
 // ——— Сцена на весь экран ———
-export function GestureOverlay() {
+export const GestureOverlay = memo(function GestureOverlay() {
   const show = showStore.use()
   const reduce = useReducedMotion()
   useEffect(() => {
@@ -30,9 +30,14 @@ export function GestureOverlay() {
   const sender = show?.from ? senderCaption(show.from) : undefined
   return createPortal(
     <AnimatePresence>
+      {/* Keep one blur and one rotating light field during a crossfade. */}
+      {show && (
+        <motion.div key="backdrop" className="gesture-backdrop" aria-hidden initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.45 } }}>
+          {!reduce && <div className="gesture-rays" />}
+        </motion.div>
+      )}
       {show && g && (
         <motion.div key={show.key} className="gesture-overlay" role="status" aria-label={sender ? `${title}, ${sender}` : title} onClick={closeGesture} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.45 } }}>
-          {!reduce && <div className="gesture-rays" aria-hidden />}
           {!reduce && <Shockwave />}
           {!reduce && <Burst glyphs={g.burst} />}
           <motion.div className="gesture-stage" initial={{ scale: 0.4, y: 40, rotate: -6 }} animate={{ scale: 1, y: 0, rotate: 0 }} transition={{ type: 'spring', stiffness: 170, damping: 13 }}>
@@ -61,7 +66,7 @@ export function GestureOverlay() {
     </AnimatePresence>,
     document.body,
   )
-}
+})
 
 function Shockwave() {
   return (
@@ -73,25 +78,55 @@ function Shockwave() {
   )
 }
 
-// Частицы сначала разлетаются из центра, потом мягко всплывают.
+// The flight eases twice (outward, then upward). Spin and opacity share
+// one easing over the entire flight. Build these paths once for every sign.
+const burstPaths = Array.from({ length: 22 }, (_, i) => {
+  const angle = (i / 22) * Math.PI * 2 + (i % 3) * 0.2
+  const radius = 120 + ((i * 37) % 90)
+  const x = Math.cos(angle) * radius
+  const y = Math.sin(angle) * radius * 0.8
+  const turn = x / 8
+  return {
+    size: 18 + ((i * 7) % 20),
+    delay: 250 + (i % 5) * 50,
+    flight: [
+      { translate: '0px 0px', scale: '0.3', easing: 'ease-out' },
+      { translate: `${x}px ${y}px`, scale: '1', offset: 0.22, easing: 'ease-out' },
+      { translate: `${x * 1.1}px ${y - 260}px`, scale: '0.9' },
+    ],
+    spin: [
+      { rotate: '0deg', opacity: 0 },
+      { rotate: `${turn * 0.22}deg`, opacity: 1, offset: 0.22 },
+      { rotate: `${turn}deg`, opacity: 0 },
+    ],
+  }
+})
+
 function Burst({ glyphs }: { glyphs: string[] }) {
-  const items = Array.from({ length: 22 }, (_, i) => {
-    const a = (i / 22) * Math.PI * 2 + (i % 3) * 0.2
-    const r = 120 + ((i * 37) % 90)
-    return { g: glyphs[i % glyphs.length], x: Math.cos(a) * r, y: Math.sin(a) * r * 0.8, size: 18 + ((i * 7) % 20), delay: (i % 5) * 0.05 }
-  })
+  const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = root.current!
+    const start = performance.now()
+    const animations: Animation[] = []
+    // Leave the opening frames to the illustration. All particles are still
+    // invisible here. Subtract preparation time to keep their original cues.
+    const timer = window.setTimeout(() => {
+      const elapsed = performance.now() - start
+      burstPaths.forEach((path, i) => {
+        const part = node.children[i]
+        const timing = { duration: 3200, delay: path.delay - elapsed, fill: 'both' } as const
+        animations.push(part.animate(path.flight, timing), part.animate(path.spin, { ...timing, easing: 'ease-out' }))
+      })
+    }, 90)
+    return () => {
+      window.clearTimeout(timer)
+      animations.forEach(a => a.cancel())
+    }
+  }, [])
   return (
-    <div className="gesture-burst" aria-hidden>
-      {items.map((it, i) => (
-        <motion.span
-          key={i}
-          style={{ fontSize: it.size }}
-          initial={{ x: 0, y: 0, opacity: 0, scale: 0.3 }}
-          animate={{ x: [0, it.x, it.x * 1.1], y: [0, it.y, it.y - 260], opacity: [0, 1, 0], scale: [0.3, 1, 0.9], rotate: [0, it.x / 8] }}
-          transition={{ duration: 3.2, delay: 0.25 + it.delay, times: [0, 0.22, 1], ease: 'easeOut' }}
-        >
-          {it.g}
-        </motion.span>
+    <div ref={root} className="gesture-burst" aria-hidden>
+      {burstPaths.map((path, i) => (
+        <span key={i} style={{ fontSize: path.size }}>{glyphs[i % glyphs.length]}</span>
       ))}
     </div>
   )
@@ -161,7 +196,7 @@ function GestureCardButton({ g, i, onPick, pinned }: { g: Gesture; i: number; on
   )
 }
 
-export function GestureGrid({ onPick, compact = false }: { onPick: (g: Gesture) => void; compact?: boolean }) {
+export const GestureGrid = memo(function GestureGrid({ onPick, compact = false }: { onPick: (g: Gesture) => void; compact?: boolean }) {
   const pins = pinsStore.use()
   const pinned = pins.map((id) => gestures.find((g) => g.id === id)).filter((g): g is Gesture => Boolean(g))
   const rest = gestures.filter((g) => !pins.includes(g.id))
@@ -188,7 +223,7 @@ export function GestureGrid({ onPick, compact = false }: { onPick: (g: Gesture) 
       <p className="love-tip">Зажми знак, чтобы закрепить его наверху.</p>
     </>
   )
-}
+})
 
 function Preview({ g, onBack, onSent }: { g: Gesture; onBack?: () => void; onSent: () => void }) {
   const [replay, setReplay] = useState(0)
@@ -297,34 +332,43 @@ function lastFlame(messages: ChatMsg[]) {
 export function FlameCard({ onSent }: { onSent?: () => void }) {
   const chat = useChat()
   const reduce = useReducedMotion()
-  const [charge, setCharge] = useState(0)
+  const button = useRef<HTMLButtonElement>(null)
+  const [charging, setCharging] = useState(false)
+  const reset = useRef(0)
   const [hint, setHint] = useState('')
   const raf = useRef(0)
   const startAt = useRef(0)
-  // Charge changes every frame while the message history normally stays the same.
   const messages = chat.messages
   const last = useMemo(() => lastFlame(messages), [messages])
   const lastSender = last?.author === chat.me.id ? 'от тебя' : senderCaption(chat.partner)
 
+  // Update just the ring and glow while holding. React owns the text.
+  const clearCharge = () => {
+    button.current?.style.setProperty('--charge', '0')
+    setCharging(false)
+  }
   const stop = () => {
     cancelAnimationFrame(raf.current)
     if (startAt.current) {
       startAt.current = 0
-      setCharge(0)
+      clearCharge()
     }
   }
   const start = () => {
+    if (startAt.current) return
+    window.clearTimeout(reset.current)
     setHint('')
     startAt.current = performance.now()
+    setCharging(true)
     buzz(10)
     const tick = () => {
       const p = Math.min(1, (performance.now() - startAt.current) / FLAME_HOLD)
-      setCharge(p)
+      button.current?.style.setProperty('--charge', String(p))
       if (p >= 1) {
         startAt.current = 0
         buzz([20, 40, 60])
         sendMessage({ kind: 'gesture', gesture: 'flame', text: 'Наш огонёк горит' })
-        window.setTimeout(() => setCharge(0), 300)
+        reset.current = window.setTimeout(clearCharge, 300)
         onSent?.()
         return
       }
@@ -332,14 +376,17 @@ export function FlameCard({ onSent }: { onSent?: () => void }) {
     }
     raf.current = requestAnimationFrame(tick)
   }
-  useEffect(() => () => cancelAnimationFrame(raf.current), [])
+  useEffect(() => () => {
+    cancelAnimationFrame(raf.current)
+    window.clearTimeout(reset.current)
+  }, [])
 
   return (
     <section className="flame-card pane">
       <button
         className="flame-button"
         aria-label="Огонёк любви. Зажми и держи, чтобы раздуть"
-        style={{ ['--charge' as string]: charge }}
+        ref={button}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId)
           start()
@@ -359,7 +406,7 @@ export function FlameCard({ onSent }: { onSent?: () => void }) {
         onKeyUp={stop}
       >
         <svg className="flame-ring" viewBox="0 0 100 100" aria-hidden>
-          <circle cx="50" cy="50" r="46" pathLength={1} strokeDasharray={`${charge} 1`} />
+          <circle cx="50" cy="50" r="46" pathLength={1} />
         </svg>
         <span className={`flame-art ${reduce ? '' : 'flicker'}`}>
           <Scene id="flame" />
@@ -367,7 +414,7 @@ export function FlameCard({ onSent }: { onSent?: () => void }) {
       </button>
       <div className="flame-text">
         <b>Огонёк любви</b>
-        <span>{hint || (charge > 0 ? 'Разгорается…' : 'Зажми и держи — огонёк вспыхнет у вас обоих')}</span>
+        <span>{hint || (charging ? 'Разгорается…' : 'Зажми и держи — огонёк вспыхнет у вас обоих')}</span>
         {last && <small>Последний огонёк · {lastSender} · {last.date}</small>}
       </div>
     </section>
@@ -375,20 +422,41 @@ export function FlameCard({ onSent }: { onSent?: () => void }) {
 }
 
 // ——— Открой, когда… ———
-export function OpenWhenCard({ onOpen }: { onOpen: () => void }) {
+function useLetters(messages: ChatMsg[], me: string) {
+  return useMemo(() => {
+    const mine: ChatMsg[] = []
+    const forMe: ChatMsg[] = []
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]
+      if (m.kind !== 'gesture' || m.gesture !== 'openwhen' || m.deleted) continue
+      const list = m.author === me ? mine : forMe
+      list.push(m)
+    }
+    return { mine, forMe }
+  }, [messages, me])
+}
+
+export function OpenWhenCard() {
+  const [open, setOpen] = useState(false)
   const chat = useChat()
-  const sealed = chat.messages.filter((m) => m.kind === 'gesture' && m.gesture === 'openwhen' && m.author !== chat.me.id && !m.deleted).length
+  const letters = useLetters(chat.messages, chat.me.id)
+  const sealed = letters.forMe.length
   return (
-    <motion.button className="openwhen-card pane" onClick={onOpen} whileTap={{ scale: 0.97 }}>
-      <span className="openwhen-art">
-        <Scene id="openwhen" />
-      </span>
-      <span className="flame-text">
-        <b>Открой, когда…</b>
-        <span>Письма на особые случаи: запечатай сейчас, а откроется, когда понадобится</span>
-        {sealed > 0 && <small>Писем для тебя: {sealed}</small>}
-      </span>
-    </motion.button>
+    <>
+      <motion.button className="openwhen-card pane" onClick={() => setOpen(true)} whileTap={{ scale: 0.97 }}>
+        <span className="openwhen-art">
+          <Scene id="openwhen" />
+        </span>
+        <span className="flame-text">
+          <b>Открой, когда…</b>
+          <span>Письма на особые случаи: запечатай сейчас, а откроется, когда понадобится</span>
+          {sealed > 0 && <small>Писем для тебя: {sealed}</small>}
+        </span>
+      </motion.button>
+      <AnimatePresence>
+        {open && <OpenWhenSheet key="letters" onClose={() => setOpen(false)} partner={chat.partner} {...letters} />}
+      </AnimatePresence>
+    </>
   )
 }
 
@@ -412,11 +480,12 @@ export function openLetter(m: ChatMsg, from?: ProfileName) {
   readingStore.set({ id: m.id, topic: m.topic ?? '…', text: m.text, from })
 }
 
-export function OpenWhenSheet({ onClose, onSent }: { onClose: () => void; onSent?: () => void }) {
-  const chat = useChat()
-  const letters = chat.messages.filter((m) => m.kind === 'gesture' && m.gesture === 'openwhen' && !m.deleted).reverse()
-  const mine = letters.filter((m) => m.author === chat.me.id)
-  const forMe = letters.filter((m) => m.author !== chat.me.id)
+function OpenWhenSheet({ onClose, partner, mine, forMe }: {
+  onClose: () => void
+  partner: ProfileName
+  mine: ChatMsg[]
+  forMe: ChatMsg[]
+}) {
   const [tab, setTab] = useState<'inbox' | 'write'>(forMe.length ? 'inbox' : 'write')
   const [topic, setTopic] = useState(openWhenTopics[0])
   const [own, setOwn] = useState('')
@@ -427,7 +496,6 @@ export function OpenWhenSheet({ onClose, onSent }: { onClose: () => void; onSent
     buzz([15, 30, 15])
     sendMessage({ kind: 'gesture', gesture: 'openwhen', topic: finalTopic, text: text.trim().slice(0, 2000) })
     onClose()
-    onSent?.()
   }
   return (
     <Sheet title="Открой, когда…" onClose={onClose}>
@@ -446,9 +514,9 @@ export function OpenWhenSheet({ onClose, onSent }: { onClose: () => void; onSent
       </nav>
       {tab === 'inbox' ? (
         <div className="letter-list">
-          {forMe.length === 0 && <p className="profile-empty">Пока писем нет. Когда {chat.partner.name} запечатает письмо, оно появится здесь.</p>}
+          {forMe.length === 0 && <p className="profile-empty">Пока писем нет. Когда {partner.name} запечатает письмо, оно появится здесь.</p>}
           {forMe.map((m) => (
-            <LetterRow key={m.id} m={m} from={chat.partner} />
+            <LetterRow key={m.id} m={m} from={partner} />
           ))}
           {mine.length > 0 && <h3 className="profile-month">Твои письма</h3>}
           {mine.map((m) => (

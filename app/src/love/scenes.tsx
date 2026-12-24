@@ -1,5 +1,5 @@
 import { motion, useReducedMotion, type Transition } from 'motion/react'
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import { LOOP_PATH, MARK_HEART_PATH } from '../brand/Brand'
 import type { GestureId } from './gestures'
 
@@ -478,7 +478,7 @@ export const scenes: Record<GestureId, (props: SceneProps) => ReactNode> = {
   forever: Forever,
 }
 
-export function Scene({ id, play = false }: { id: GestureId; play?: boolean }) {
+export const Scene = memo(function Scene({ id, play = false }: { id: GestureId; play?: boolean }) {
   const Component = scenes[id] ?? Hug
   return <Component play={play} />
-}
+})
