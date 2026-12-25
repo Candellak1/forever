@@ -45,18 +45,6 @@
 }
 .love-card { min-width: 0; }
 @media (max-width: 340px) { .love-card-title { font-size: 13px; } }
-/* Пятый ряд прокручивается над нижней навигацией, в том числе с избранным. */
-.app-page:has(> .page > .love-grid) {
-  height: calc(100dvh - 74px - max(12px, env(safe-area-inset-bottom, 0px)));
-  min-height: 0;
-  padding-bottom: 0;
-  overflow-y: auto;
-}
-@media (max-height: 890px) {
-  .page .love-grid { gap: 8px; }
-  .page .love-card { padding-block: 8px; }
-  .page .love-card-art { width: clamp(60px, 8dvh, 74px); }
-}
 .love-grid.compact .love-card {
   padding: 8px 4px 10px;
   font-size: 13px;

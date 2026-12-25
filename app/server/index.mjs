@@ -25,9 +25,9 @@ const CONFIG_FILE = join(DATA, 'config.json')
 
 const MAX_TEXT = 4000
 // Настроения из src/data/moods.ts.
-const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad'])
+const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad', 'kiss', 'near', 'thinking', 'inspired', 'festive', 'drained', 'anxious', 'support'])
 const MAX_MEDIA = 25 * 1024 * 1024
-const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
+const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/wav': '.wav', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 
 const hosted = hostedStorage(process.env)
 const push = createPush()
@@ -553,7 +553,16 @@ route('PUT', /^\/api\/profile\/photo$/, async (req, res, me) => {
 
 // ——— Общие «Память» и «Планы» ———
 // Небольшие списки: при любом изменении обоим уходит свежая копия.
-const shared = () => ({ memories: db.memories ?? [], plans: db.plans ?? [], meetingDate: db.meetingDate ?? null, boxes: db.boxes ?? [] })
+// Derive the order from stored files, including after an attachment is removed.
+function withMemoryKinds(memory) {
+  const ids = memory.mediaIds ?? (memory.mediaId ? [memory.mediaId] : [])
+  const mediaKinds = ids.map(id => {
+    const type = db.media[id]?.type ?? ''
+    return type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : 'photo'
+  })
+  return mediaKinds.some(kind => kind !== 'photo') ? { ...memory, mediaKinds } : memory
+}
+const shared = () => ({ memories: (db.memories ?? []).map(withMemoryKinds), plans: db.plans ?? [], meetingDate: db.meetingDate ?? null, boxes: db.boxes ?? [] })
 const pushShared = () => broadcast({ type: 'shared', ...shared() })
 const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
 const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -565,23 +574,23 @@ route('POST', /^\/api\/memories$/, async (req, res, me) => {
   const opId = String(body.opId ?? '')
   if (!/^[\w-]{8,64}$/.test(opId)) return send(res, 400, { error: 'Нужен идентификатор операции' })
   const existing = (db.memories ?? []).find((m) => m.opId === opId && m.author === me.id)
-  if (existing) return send(res, 200, { memory: existing })
-  // Несколько фото в одном воспоминании: первое — обложка (mediaId), все вместе — mediaIds.
+  if (existing) return send(res, 200, { memory: withMemoryKinds(existing) })
+  // Вложения в одном воспоминании: первое — обложка (mediaId), все вместе — mediaIds.
   const requested = [...new Set([...(Array.isArray(body.mediaIds) ? body.mediaIds : []), ...(body.mediaId ? [body.mediaId] : [])])]
-  if (requested.length > 10) return send(res, 400, { error: 'Не больше 10 фото' })
+  if (requested.length > 10) return send(res, 400, { error: 'Не больше 10 вложений' })
   for (const id of requested) {
     const media = typeof id === 'string' && db.media[id]
-    const fromChat = db.messages.some((m) => m.mediaId === id && !m.hiddenFor?.includes(me.id))
-    if (!media || !media.type.startsWith('image/') || (media.owner !== me.id && !fromChat)) return send(res, 400, { error: 'Фото не найдено' })
+    const fromChat = db.messages.some((m) => m.mediaId === id && !m.deleted && !m.hiddenFor?.includes(me.id))
+    if (!media || !/^(image|video|audio)\//.test(media.type) || (media.owner !== me.id && !fromChat)) return send(res, 400, { error: 'Вложение недоступно' })
   }
   const ordered = requested
   const mediaId = ordered[0]
   const text = clean(body.text, 1000)
-  if (!mediaId && !text) return send(res, 400, { error: 'Добавь фото или пару слов' })
+  if (!mediaId && !text) return send(res, 400, { error: 'Добавь файл или пару слов' })
   const memory = { id: randomUUID(), opId, author: me.id, mediaId, mediaIds: ordered.length > 1 ? ordered : undefined, text, date: isoDate(body.date) ?? new Date().toISOString().slice(0, 10), messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined, createdAt: Date.now() }
   await save({ memories: [...(db.memories ?? []), memory] })
   pushShared()
-  send(res, 200, { memory })
+  send(res, 200, { memory: withMemoryKinds(memory) })
 })
 
 route('DELETE', /^\/api\/memories\/([\w-]+)$/, async (req, res, me, url, [id]) => {

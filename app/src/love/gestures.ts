@@ -20,13 +20,13 @@ export const gestures: Gesture[] = [
   { id: 'cheer', title: 'Ты справишься', phrase: 'Ты справишься, я в тебя верю', burst: ['💪', '⭐', '💗'] },
   { id: 'proud', title: 'Горжусь тобой', phrase: 'Я так тобой горжусь', burst: ['🏅', '🌟', '💛'] },
   { id: 'forever', title: 'Навсегда', phrase: 'Ты и я. Навсегда', burst: ['♾️', '💗', '✨'] },
-  { id: 'tea', title: 'Чаёк', phrase: 'Наливаю тебе чашечку тепла', burst: ['☕', '🍪', '🤎'] },
-  { id: 'miss', title: 'Скучаю', phrase: 'Вот бы сейчас оказаться рядом с тобой', burst: ['💌', '☁️', '💕'] },
-  { id: 'umbrella', title: 'Под зонтом', phrase: 'Вместе с тобой и дождь в радость', burst: ['☔', '💧', '💜'] },
 ]
 
 // Убранные из каталога знаки: остаются только для старых сообщений в истории.
 const retired: Gesture[] = [
+  { id: 'tea', title: 'Чаёк', phrase: 'Наливаю тебе чашечку тепла', burst: ['☕', '🍪', '🤎'] },
+  { id: 'miss', title: 'Скучаю', phrase: 'Вот бы сейчас оказаться рядом с тобой', burst: ['💌', '☁️', '💕'] },
+  { id: 'umbrella', title: 'Под зонтом', phrase: 'Вместе с тобой и дождь в радость', burst: ['☔', '💧', '💜'] },
   { id: 'teddy', title: 'Мишутка', phrase: '', burst: ['🧸', '💗', '✨'] },
   { id: 'surprise', title: 'Сюрприз', phrase: '', burst: ['🎁', '🎉', '✨'] },
   { id: 'magic', title: 'Волшебство', phrase: '', burst: ['✨', '💫', '⭐'] },

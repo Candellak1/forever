@@ -1,3 +1,4 @@
+import { voiceMime } from './voiceMime'
 import { buzz } from '../app/haptics'
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -8,11 +9,6 @@ import { useAttachment } from './useAttachment'
 import { announcePlayback, PlaybackBar, PLAYBACK_START } from './PlaybackBar'
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-
-function pickMime() {
-  const options = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm']
-  return options.find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(t))
-}
 
 type VoiceProps = { onStart: () => void; onSend: (blob: Blob, duration: number, wave?: string) => void; onError: (text: string) => void }
 
@@ -174,7 +170,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
       } catch {
         /* без живой волны запись всё равно идёт */
       }
-      const mimeType = pickMime()
+      const mimeType = voiceMime()
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
       const chunks: Blob[] = []
       current.recorder = recorder

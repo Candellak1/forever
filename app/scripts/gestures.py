@@ -96,7 +96,9 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
             p.locator('.love-sheet').wait_for(state='detached')
         else:
             p.locator('.love-shortcut').click()
-        p.locator('.love-card-title', has_text='Чаёк' if via_home else 'Скучаю').first.click()
+        p.locator('.love-card-title').first.wait_for()
+        assert not {'Чаёк', 'Скучаю', 'Под зонтом'}.intersection(p.locator('.love-card-title').all_text_contents())
+        p.locator('.love-card-title', has_text='Цветочек' if via_home else 'Поцелуй').first.click()
         p.locator('.love-actions .pill-btn').click()
         check(p, False)
         p.locator('.history').wait_for()

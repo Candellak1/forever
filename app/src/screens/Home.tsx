@@ -243,6 +243,11 @@ function ago(at: number) {
 // Выбор своего настроения. Видно обоим, через сутки исчезает само.
 function MoodSheet({ current, onClose }: { current: MoodId | null; onClose: () => void }) {
   useBack(true, onClose)
+  const grid = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const selected = grid.current?.querySelector<HTMLElement>('.on')
+    if (selected && grid.current) grid.current.scrollTop = selected.offsetTop - grid.current.offsetTop - grid.current.clientHeight / 2 + selected.clientHeight / 2
+  }, [])
   const [picked, setPicked] = useState<MoodId | null>(current)
   const [error, setError] = useState('')
   const choose = async (id: MoodId | null) => {
@@ -276,7 +281,7 @@ function MoodSheet({ current, onClose }: { current: MoodId | null; onClose: () =
             <Icon name="close" />
           </button>
         </header>
-        <div className="mood-grid" role="radiogroup" aria-label="Настроение">
+        <div ref={grid} className="mood-grid" role="radiogroup" aria-label="Настроение">
           {moods.map((m) => {
             const on = picked === m.id
             return (
