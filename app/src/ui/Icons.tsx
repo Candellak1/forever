@@ -59,6 +59,13 @@ const paths = {
   forward: <path d="m14 4 7 6.5-7 6.5v-4c-5 0-8.5 2-11 6 .5-7 4-11 11-11Z" />,
   pin: <path d="m3 21 6.5-6.5M5 10l9 9 1-3.5 4-4 1.5-.5a1 1 0 0 0 .4-1.7L14.7 3a1 1 0 0 0-1.7.4L12.5 5l-4 4Z" />,
   edit: <path d="M4 20h4L19.5 8.5a2.8 2.8 0 0 0-4-4L4 16Z" />,
+  pencil: (
+    <g className="pencil">
+      <path d="m2.8 21.2 1.5-6.3L15.6 3.6a2.4 2.4 0 0 1 3.4 0L20.4 5a2.4 2.4 0 0 1 0 3.4L9.1 19.7Z" />
+      <path d="m13.3 5.9 4.8 4.8M4.3 14.9l4.8 4.8" />
+      <path d="m2.8 21.2.7-3 2.3 2.3Z" fill="currentColor" stroke="none" />
+    </g>
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="3" />

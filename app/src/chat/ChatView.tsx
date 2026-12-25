@@ -452,7 +452,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   const menuActions = (m: ChatMsg) => {
     const list: MessageAction[] = [{ icon: 'reply', label: 'Ответить', run: () => onReply(m) }]
     if (m.text) list.push({ icon: 'copy', label: 'Копировать', run: () => void copy(m.text) })
-    if (canEdit(m, me.id)) list.push({ icon: 'edit', label: 'Изменить', run: () => edit(m) })
+    if (canEdit(m, me.id)) list.push({ icon: 'pencil', label: 'Изменить', run: () => edit(m) })
     if (canForward(m)) list.push({ icon: 'forward', label: 'Переслать', run: () => setSheet({ kind: 'forward', messages: [m] }) })
     list.push({ icon: 'pin', label: m.pinned ? 'Открепить' : 'Закрепить', run: () => void togglePin(m.id).catch(() => flash('Не удалось изменить закрепление')) })
     if (onSaveToMemory) list.push({ icon: 'memory', label: 'Сохранить в Память', run: () => void onSaveToMemory(m).then(() => flash('Сохранено в Память ♡'), () => flash('Не получилось сохранить в Память')) })
@@ -668,7 +668,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
         <AnimatePresence>
           {(replyTo || editing) && (
             <motion.div className="compose-ctx" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
-              <Icon name={editing ? 'edit' : 'reply'} size={18} />
+              <Icon name={editing ? 'pencil' : 'reply'} size={18} />
               <span>
                 <b>{editing ? 'Изменение' : replyTo!.author === me.id ? 'Ответ себе' : replyCaption(partner)}</b>
                 <span>{messageLabel((editing ?? replyTo)!)}</span>

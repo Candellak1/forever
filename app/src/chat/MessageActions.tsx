@@ -35,7 +35,7 @@ export function SelectionHeader({ count, onClose, onEdit, onReply, onCopy, onMed
       <button className="icon-btn" aria-label="Отменить выбор" onClick={onClose}><Icon name="close" /></button>
       <b aria-live="polite">Выбрано: {count}</b>
       {onReply && <button className="icon-btn" aria-label="Ответить" onClick={onReply}><Icon name="reply" /></button>}
-      {onEdit && <button className="icon-btn" aria-label="Изменить" onClick={onEdit}><Icon name="edit" size={22} /></button>}
+      {onEdit && <button className="icon-btn" aria-label="Изменить" onClick={onEdit}><Icon name="pencil" size={22} /></button>}
       {onMediaMenu ? (
         <button className="icon-btn" aria-label="Ещё действия" onClick={onMediaMenu}>
           <Icon name="more" style={{ transform: 'rotate(90deg)' }} />

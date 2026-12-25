@@ -204,19 +204,12 @@
   flex-basis: 100%;
   text-align: right;
 }
-/* Выбор сообщений: мягкая подсветка строки и сердечко вместо кружка. */
-.row {
-  transition: background-color 220ms ease;
-}
+/* Выбор отмечаем только сердечком, сохраняя исходную форму сообщения. */
 .row:has(.select-toggle) {
-  border-radius: 18px;
   cursor: pointer;
   touch-action: pan-y;
   -webkit-touch-callout: none;
   user-select: none;
-}
-.row.selected {
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 .selecting .bubble > * {
   pointer-events: none;
@@ -255,6 +248,17 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .select-heart.on { animation: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live :is(.selection-header, .action-list) .pencil {
+    transform-origin: 3px 21px;
+    animation: pencil-tilt 220ms var(--spring) 60ms both;
+  }
+}
+@keyframes pencil-tilt {
+  from { transform: rotate(-12deg) scale(.9); }
+  65% { transform: rotate(4deg); }
+  to { transform: none; }
 }
 
 .typing-bubble {
