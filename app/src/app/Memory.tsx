@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DraftPhoto } from './DraftPhoto'
 import { preparePhoto } from '../chat/preparePhoto'
-import { useMemoryVoice } from './useMemoryVoice'
+import { useVoiceDraft } from './useVoiceDraft'
+import { VoiceDraftControls } from './VoiceDraftControls'
 import { useAttachment, useObjectUrl } from '../chat/useAttachment'
 import { addMemory, memoryKind, type MemoryKind, removeMemory, useChat, type ChatMsg, type Memory } from '../data/chat'
 import { Icon } from '../ui/Icons'
@@ -180,8 +181,7 @@ function AddMemory({ onClose, onSaved }: { onClose: () => void; onSaved: (id: st
   const [preparing, setPreparing] = useState(false)
   const [upload, setUpload] = useState(0)
   const [error, setError] = useState('')
-  const voice = useMemoryVoice(blob => {
-    if (blob.size > MAX_BYTES) return setError('Запись больше 25 МБ. Попробуй записать покороче.')
+  const voice = useVoiceDraft(blob => {
     const id = nextId.current++
     setFiles(list => [...list, { id, blob }])
     setReview(id)
@@ -260,21 +260,7 @@ function AddMemory({ onClose, onSaved }: { onClose: () => void; onSaved: (id: st
           </>
         )}
         <input hidden ref={input} type="file" accept="image/*,video/*,audio/*" multiple disabled={locked} onChange={(e) => { const selected = Array.from(e.target.files ?? []); e.target.value = ''; void choose(selected) }} />
-        {voice.seconds !== null ? (
-          <div className="memory-recording">
-            <button className="icon-btn" aria-label="Отменить запись" onClick={voice.cancel}><Icon name="close" /></button>
-            {voice.seconds < 0 ? 'Ждём доступа к микрофону…' : (
-              <>
-                <span>{Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, '0')} / 5:00</span>
-                <button className="memory-record" onClick={voice.stop}>Завершить</button>
-              </>
-            )}
-          </div>
-        ) : files.length < MAX_SHOTS && (
-          <button className="memory-record" disabled={locked} onClick={() => { finishInput(); setReview(null); void voice.start() }}>
-            <Icon name="mic" size={20} />Записать голосовое
-          </button>
-        )}
+        {files.length < MAX_SHOTS && <VoiceDraftControls voice={voice} disabled={locked} beforeStart={() => setReview(null)} />}
         <label className="memory-field">
           <span>Подпись</span>
           <textarea disabled={busy} {...doneText} rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Что это был за день?" />
@@ -443,7 +429,7 @@ export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
 }
 
 export async function saveMessageToMemory(m: ChatMsg) {
-  const attachment = ['photo', 'video', 'circle', 'voice'].includes(m.kind)
+  const attachment = ['photo', 'video', 'circle', 'voice'].includes(m.kind) || (m.kind === 'gesture' && m.gesture === 'openwhen')
   const mediaId = attachment ? m.mediaId : undefined
   const blob = attachment && !mediaId
     ? m.pendingBlob ?? (m.localUrl ? await fetch(m.localUrl).then(r => r.blob()) : undefined)

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { gestureById, type GestureId } from './gestures'
+import type { ChatMsg } from '../data/chat'
 import type { ProfileName } from '../data/nameCases'
 
 function createStore<T>(initial: T) {
@@ -34,7 +35,7 @@ export function playGesture(id: string | undefined, text: string, from?: Profile
 export const closeGesture = () => showStore.set(null)
 
 // ——— Письмо «Открой, когда…» для чтения ———
-export type Reading = { id: string; topic: string; text: string; from?: ProfileName }
+export type Reading = { id: string; topic: string; text: string; from?: ProfileName; audio?: Pick<ChatMsg, 'mediaId' | 'pendingBlob' | 'localUrl' | 'mediaRemoved'> }
 export const readingStore = createStore<Reading | null>(null)
 
 // ——— Закреплённые знаки (на этом устройстве) ———

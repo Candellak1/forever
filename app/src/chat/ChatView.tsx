@@ -1174,7 +1174,7 @@ function MessageRow(props: RowProps & { mine: boolean }) {
   )
   let body: ReactNode
   if (m.deleted) body = <span className="text deleted">Сообщение удалено</span>
-  else if (m.mediaRemoved) body = <span className="text deleted">{removedLabel[m.kind] ?? 'Файл удалён'}, чтобы освободить место</span>
+  else if (m.mediaRemoved && !(m.kind === 'gesture' && m.gesture === 'openwhen')) body = <span className="text deleted">{removedLabel[m.kind] ?? 'Файл удалён'}, чтобы освободить место</span>
   else if (m.kind === 'voice') body = <VoiceBubble m={m} onVoice={props.onVoice} />
   else if (m.kind === 'file') body = <FileBubble message={m} />
   else if (m.kind === 'photo') body = <PhotoBubble m={m} selecting={props.selected !== undefined} author={mine ? 'Вы' : props.partner.name} />

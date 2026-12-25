@@ -1,0 +1,112 @@
+"""Loopback action coverage with fake subscriptions. No push provider or real devices."""
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import time
+from uuid import uuid4
+
+from playwright.sync_api import sync_playwright
+from history_fixture import ROOT, server_for
+
+# Copy code only. The test transport writes event codes inside this temporary directory.
+with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+    root = Path(folder)
+    (root/'server').mkdir()
+    (root/'dist').symlink_to(ROOT/'dist')
+    (root/'node_modules').symlink_to(ROOT/'node_modules')
+    for file in (ROOT/'server').glob('*.mjs'):
+        shutil.copy(file, root/'server')
+    (root/'server/push.mjs').write_text("""
+        import { appendFileSync } from 'node:fs'
+        export const pushEndpoint = s => s
+        export const readSubscription = s => s
+        import { createHash } from 'node:crypto'
+        export const subscriptionId = endpoint => createHash('sha256').update(endpoint).digest('hex')
+        export const createPush = () => ({
+          async send({endpoint}, payload) {
+            appendFileSync('events', JSON.stringify([endpoint,payload])+'\\n')
+            return 201
+          }
+        })
+    """)
+    with server_for([], root=root) as (base, keys):
+        a, b = [pw.request.new_context(base_url=base+'/api/', extra_http_headers={'x-forever-key':key}) for key in keys]
+        for client, device in [(a, 'first'), (b, 'second'), (b, 'other')]:
+            assert client.put('push', data={'endpoint':device}).ok
+
+        def post(client, route, **data):
+            result = client.post(route, data={'opId':str(uuid4()), **data})
+            assert result.ok, (result.status, route)
+            return result.json()
+
+        secret = 'Тестовое содержимое'
+        msg = post(a, 'messages', text=secret)['message']
+        mid = 'messages/'+msg['id']
+        post(a, 'messages', text=secret, opId=msg['opId'])
+        post(b, 'messages', text=secret, replyTo=msg['id'])
+        for emoji in ['🤗', '✨', '✨']:
+            post(b, mid+'/react', emoji=emoji)
+        assert a.patch(mid, data={'text':secret+'!'}).ok
+        post(b, mid+'/pin')
+        post(b, mid+'/pin')
+        post(a, 'messages', kind='gesture', gesture='hug', text=secret)
+        post(a, 'messages', kind='gesture', gesture='openwhen', text=secret, topic=secret)
+        audio = a.post('media', headers={'content-type':'audio/webm'}, data=b'sample').json()['mediaId']
+        post(a, 'messages', kind='gesture', gesture='openwhen', mediaId=audio, topic=secret)
+        assert b.post('messages', data=dict(kind='gesture', gesture='openwhen', mediaId=audio, opId=str(uuid4()))).status == 400
+        assert a.post('messages', data=dict(kind='gesture', gesture='openwhen', opId=str(uuid4()))).status == 400
+        post(b, 'mood', id='worried')
+        post(b, 'mood', id='worried')
+        post(b, 'mood', id=None)
+        post(b, 'memories', text=secret)
+        post(b, 'plans', title=secret, date='2030-01-02')
+        assert b.put('meeting', data={'date':'2030-01-02'}).ok
+        post(b, 'read', upTo=msg['seq'])
+        assert b.delete('push', data={'endpoint':'other'}).ok
+        time.sleep(1.6)
+        events = [json.loads(line) for line in (root/'events').read_text().splitlines()]
+        expected = {
+            'first':['reply', 'reaction-added', 'reaction-changed', 'reaction-removed', 'pinned', 'unpinned',
+                     'mood', 'mood-removed', 'memory', 'plan', 'meeting'],
+            'second':['text', 'edited', 'gesture', 'letter', 'voice-letter'],
+        }
+        for device, event in events:
+            assert device in expected and set(event) <= {'event', 'tab', 'female'}
+            assert event['tab'] in ['home', 'memory', 'plans', 'chat']
+            if event['event'].startswith('reaction-'):
+                assert event['female'] is True
+        for device, codes in expected.items():
+            actual = [event['event'] for target, event in events if target == device]
+            assert sorted(actual) == sorted(codes), actual
+        assert secret not in json.dumps(events, ensure_ascii=False)
+        print('Neutral events, reaction changes, private letter media, retries and unsubscribe OK')
+
+        # A visible section acknowledges the update only on this device.
+        browser = pw.chromium.launch(executable_path=os.getenv('CHROME_BIN'))
+        page = browser.new_page(service_workers='block')
+        page.set_default_timeout(10000)
+        page.add_init_script("""localStorage.setItem('forever.gift.done','1')
+          Object.defineProperty(navigator.serviceWorker, 'getRegistration', {value: async () => ({
+            pushManager: {getSubscription: async () => ({endpoint:'second'})}
+          })})""")
+        page.goto(base+'/#key='+keys[1])
+        page.locator('.splash-screen').wait_for(state='detached')
+        page.locator('button.pulse-row').first.wait_for()
+        assert b.put('push', data={'endpoint':'other'}).ok
+        post(a, 'mood', id='grateful')
+        page.locator('.pulse-row').get_by_text('Как хорошо, что ты есть').wait_for()
+        post(a, 'memories', text=secret)
+        page.wait_for_timeout(1500)
+        page.locator('.tabbar').get_by_text('Чат', exact=True).click()
+        page.locator('.history').wait_for()
+        post(a, mid+'/react', emoji='🤗')
+        post(a, 'messages', text=secret)
+        page.wait_for_timeout(1600)
+        recent = [json.loads(line) for line in (root/'events').read_text().splitlines()[len(events):]]
+        assert sorted((device, data['event']) for device, data in recent) == [
+            ('other','memory'), ('other','mood'), ('other','reaction-added'), ('other','text'), ('second','memory')
+        ], recent
+        browser.close()
+        print('Only the visible section on the active subscription suppresses push OK')

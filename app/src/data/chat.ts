@@ -341,6 +341,10 @@ let ws: WebSocket | null = null
 let retry = 0
 let presenceHeartbeat = 0
 let openChatViews = 0
+let visibleSection: string | null = null
+export function trackPushSection(section: string | null) {
+  visibleSection = section
+}
 let pushDeviceId: string | null = null
 
 export async function pushSubscriptionId(endpoint: string) {
@@ -357,11 +361,12 @@ export function observeOpenChat() {
   return () => { openChatViews-- }
 }
 
-function acknowledgeVisibleChat(socket: WebSocket, message: ChatMsg) {
-  if (!pushDeviceId || message.author === state.me.id || openChatViews === 0 || document.hidden) return
+function acknowledgeVisibleEvent(socket: WebSocket, messageId: string, tab: string) {
+  const visible = () => visibleSection === tab && (tab !== 'chat' || openChatViews > 0) && !document.hidden && document.hasFocus()
+  if (!pushDeviceId || !visible()) return
   requestAnimationFrame(() => {
-    if (pushDeviceId && openChatViews > 0 && !document.hidden && document.hasFocus() && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'push-seen', messageId: message.id, subscriptionId: pushDeviceId }))
+    if (pushDeviceId && visible() && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'push-seen', messageId, subscriptionId: pushDeviceId }))
     }
   })
 }
@@ -430,7 +435,8 @@ function connect() {
     if (data.type === 'call') return receiveCallSignal(data.id, data, sendCallSignal)
     if (data.type === 'read-batch') return acceptBatch(preparePage(data.messages))
     if (data.type === 'message' || data.type === 'update') acceptMessage(data.message)
-    if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
+    if (data.type === 'message' && data.message.author !== state.me.id) acknowledgeVisibleEvent(socket, data.message.id, 'chat')
+    if (data.type === 'push-check') acknowledgeVisibleEvent(socket, data.token, data.tab)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
     if (data.type === 'shared') applyShared(data)

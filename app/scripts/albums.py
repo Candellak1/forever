@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from playwright.sync_api import sync_playwright, expect
 from history_fixture import server_for
+from fake_voice import install_mic
 from synthetic_video import record_clip
 
 with server_for([]) as (base, keys), sync_playwright() as pw:
@@ -18,17 +19,8 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
                              color_scheme=theme, service_workers='block')
         p.set_default_timeout(10000)
         p.on('pageerror', lambda error: errors.append(str(error)))
-        p.add_init_script("""localStorage.setItem('forever.gift.done','1')
-          window.testMic = async () => {
-            const ctx = new AudioContext()
-            const out = ctx.createMediaStreamDestination()
-            const osc = ctx.createOscillator()
-            osc.connect(out)
-            osc.start()
-            window.fakeMic = out.stream
-            return out.stream
-          }
-          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: window.testMic })""")
+        p.add_init_script("localStorage.setItem('forever.gift.done','1')")
+        install_mic(p)
         p.goto(base + '/#key=' + keys[index])
         p.locator('.splash-screen').wait_for(state='detached')
         p.locator('button.pulse-row').first.wait_for()

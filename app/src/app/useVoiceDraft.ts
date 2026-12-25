@@ -9,8 +9,8 @@ function release(take: Take) {
   take.stream?.getTracks().forEach(track => track.stop())
 }
 
-// A private draft. No recording indicator in chat, no upload until Save.
-export function useMemoryVoice(onReady: (blob: Blob) => void, onError: (message: string) => void) {
+// A private draft. No recording indicator in chat, no upload until confirmed.
+export function useVoiceDraft(onReady: (blob: Blob) => void, onError: (message: string) => void) {
   const active = useRef<Take | null>(null)
   const [seconds, setSeconds] = useState<number | null>(null)
   useEffect(() => () => {
@@ -28,7 +28,7 @@ export function useMemoryVoice(onReady: (blob: Blob) => void, onError: (message:
   const start = async () => {
     if (active.current) return
     const type = voiceMime()
-    if (!type || !navigator.mediaDevices?.getUserMedia) return onError('Запись недоступна. Можно добавить аудиофайл.')
+    if (!type || !navigator.mediaDevices?.getUserMedia) return onError('Запись недоступна в этом браузере.')
     onError('')
     const take: Take = {}
     active.current = take
@@ -50,7 +50,8 @@ export function useMemoryVoice(onReady: (blob: Blob) => void, onError: (message:
         if (active.current !== take) return
         cancel()
         const blob = new Blob(chunks, { type: (recorder.mimeType || type).split(';')[0] })
-        if (blob.size) onReady(blob)
+        if (blob.size > 25 * 1024 * 1024) onError('Запись больше 25 МБ. Попробуй записать покороче.')
+        else if (blob.size) onReady(blob)
         else onError('Запись пустая. Попробуй ещё раз.')
       }
       recorder.start(500)
