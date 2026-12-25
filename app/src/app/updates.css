@@ -1,3 +1,16 @@
+.home-gear { position: relative; }
+.update-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--pane-solid);
+  border-radius: 50%;
+  background: linear-gradient(140deg, #ffd3df, #ff78ae 70%, #ce457f);
+  box-shadow: 0 0 10px #ff86b956;
+}
+
 /* Оставляем прокрутку над навигацией, даже если на главной есть ещё и настроение партнёра. */
 .app-page:has(.home-update) {
   height: calc(100dvh - 74px - max(12px, env(safe-area-inset-bottom, 0px)));
@@ -32,6 +45,14 @@
   background: radial-gradient(130px 82px at 7% 0%, var(--pill), transparent), var(--pane);
 }
 .home-update > *, .release-panel > * { position: relative; }
+.release-details {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  text-align: left;
+  min-height: 46px;
+  gap: 11px;
+}
 .release-icon {
   display: grid;
   place-items: center;
@@ -52,6 +73,7 @@
   font-size: 13px;
   margin-top: 1px;
 }
+.release-details small svg { transform: rotate(180deg); }
 .pill-btn.release-action {
   flex: none;
   margin-left: auto;
@@ -83,7 +105,7 @@
 :root[data-theme='dark'] .glass .release-panel.pane {
   background: radial-gradient(150px 140px at 86% 20%, #ffa6d442, transparent), linear-gradient(135deg, #a9567c69, #86436f3b);
 }
-.release-panel svg {
+.release-panel > svg {
   grid-area: 1 / 2 / 3;
   width: 110%;
   justify-self: center;
@@ -99,7 +121,7 @@
 }
 @media (max-width: 359px) {
   .release-panel h2 { grid-column: 1 / -1; }
-  .release-panel svg { grid-area: 2 / 2; }
+  .release-panel > svg { grid-area: 2 / 2; }
 }
 .release-panel p {
   margin-top: 6px;
@@ -113,3 +135,41 @@
   margin: 16px 0 0;
   font-size: 15px;
 }
+
+.release-changes {
+  min-width: 0;
+  border-top: 1px solid var(--pane-line);
+  overflow-wrap: anywhere;
+}
+.release-panel .release-changes {
+  grid-column: 1 / -1;
+  margin: 14px 0 -9px;
+}
+.release-changes summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  padding-inline: 2px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--word);
+}
+.release-changes summary::-webkit-details-marker { display: none; }
+.release-changes summary svg { transform: rotate(-90deg); }
+.release-changes[open] summary svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .release-changes summary svg { transition: transform .2s ease; }
+}
+.release-changes ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0 2px 12px 19px;
+  list-style: disc;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.release-changes li::marker { color: var(--word); }
+.release-changes strong { color: var(--word); font-weight: 650; }

@@ -1,4 +1,5 @@
 import { Icon } from '../ui/Icons'
+import releaseNotes from '../../release-notes.txt?raw'
 import type { AppUpdate } from './useAppUpdate'
 import './updates.css'
 
@@ -14,17 +15,59 @@ function progress(update: AppUpdate) {
   }
 }
 
-export function UpdateReceipt({ update }: { update: AppUpdate }) {
+function InstallButton({ update, onUpdate, full = false }: Props & { full?: boolean }) {
+  return (
+    <button type="button" className="pill-btn release-action" disabled={update.status === 'installing'} onClick={onUpdate}>
+      {full ? 'Обновить Forever' : 'Обновить'}
+    </button>
+  )
+}
+
+export function HomeUpdate({ update, onUpdate, onDetails }: Props & { onDetails: () => void }) {
   return (
     <div className="home-update pane">
-      <span className="release-icon"><Icon name="check" /></span>
-      <span role="status"><b>Forever обновлён</b><small>Сборка {update.buildLabel}</small></span>
-      <button type="button" className="pill-btn release-action" onClick={update.dismiss}>Готово</button>
+      <button type="button" className="release-details" onClick={onDetails}>
+        <span className="release-icon"><Icon name={update.available ? 'download' : 'check'} /></span>
+        <span>
+          <b role="status">{update.available ? progress(update) || 'Новая версия' : 'Forever обновлён'}</b>
+          <small>Что нового{!update.available && ` · ${update.buildLabel}`} <Icon name="back" size={14} /></small>
+        </span>
+      </button>
+      {update.available ? (
+        <InstallButton update={update} onUpdate={onUpdate} />
+      ) : (
+        <button type="button" className="pill-btn release-action" onClick={update.dismiss}>Готово</button>
+      )}
     </div>
   )
 }
 
-export function SettingsUpdate({ update, onUpdate }: Props) {
+function Changes({ text, expanded }: { text?: string; expanded: boolean }) {
+  if (!text) return null
+  return (
+    <details className="release-changes" open={expanded}>
+      <summary>Что нового <Icon name="back" size={18} /></summary>
+      <ul>
+        {text.split(/\r?\n/).filter(Boolean).map(line => {
+          const end = line.indexOf('. ')
+          return (
+            <li key={line}>
+              {end > 0 ? <><strong>{line.slice(0, end + 1)}</strong>{line.slice(end + 1)}</> : line}
+            </li>
+          )
+        })}
+      </ul>
+    </details>
+  )
+}
+
+// Keep the installed version's notes available offline, independently of the server.
+export function InstalledChanges({ expanded }: { expanded: boolean }) {
+  const [summary, ...lines] = releaseNotes.trim().split(/\r?\n/)
+  return <Changes text={lines.join('\n').trim() || summary} expanded={expanded} />
+}
+
+export function SettingsUpdate({ update, onUpdate, expanded }: Props & { expanded: boolean }) {
   const status = progress(update)
   return (
     <section className="set-section release-panel pane">
@@ -45,9 +88,8 @@ export function SettingsUpdate({ update, onUpdate }: Props) {
       <h2 className="brand-italic">Новая версия Forever</h2>
       <p>{update.notes || 'После обновления Forever откроется заново.'}</p>
       {status && <p role="status">{status}</p>}
-      <button type="button" className="pill-btn release-action" disabled={update.status === 'installing'} onClick={onUpdate}>
-        Обновить Forever
-      </button>
+      <InstallButton update={update} onUpdate={onUpdate} full />
+      <Changes text={update.changes} expanded={expanded} />
     </section>
   )
 }

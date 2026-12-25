@@ -28,7 +28,9 @@ def changed_shell(folder, current):
     index = (folder / 'index.html').read_text().replace(shell['version'], target)
     (folder / 'index.html').write_text(index)
     shell.update(version=target, indexHash=hashlib.sha256(index.encode()).hexdigest())
-    (folder / 'app-build.json').write_text(json.dumps(dict(version=target, notes='Обновили оформление чата.')))
+    (folder / 'app-build.json').write_text(json.dumps(dict(
+        version=target, notes='Обновили оформление чата.',
+        changes='Чат. Новые реакции.\nФото. Удобные подписи.')))
     return shell
 
 
@@ -46,6 +48,13 @@ def accepted(page, build):
     loaded(page, build)
     page.locator('.home-update').get_by_text('Forever обновлён', exact=False).wait_for()
     expect(page.locator('.home-update small')).to_contain_text(build[:8].upper())
+    page.locator('.home-update .release-details').click()
+    expect(page.locator('.release-changes li')).to_have_text(installed_changes)
+    expect(page.locator('.release-changes ul')).to_be_visible()
+    expect(page.locator('#set-updates')).to_be_in_viewport()
+    assert page.locator('#set-updates').evaluate('el => el.getBoundingClientRect().top') < 140
+    page.locator('.settings-bar button').click()
+    page.locator('.settings-screen').wait_for(state='detached')
     page.get_by_role('button', name='Готово', exact=True).click()
     wait_installed(page, build)
 
@@ -86,6 +95,13 @@ def exercise(browser, base, key):
     expect(status).to_have_text('Установлена последняя версия')
     page.context.set_offline(True)
     expect(status).to_contain_text('Нет сети')
+    changes = page.locator('.release-changes')
+    expect(changes.locator('ul')).to_be_hidden()
+    changes.locator('summary').click()
+    expect(changes.locator('ul')).to_be_visible()
+    expect(changes.locator('li')).to_have_text(installed_changes)
+    changes.locator('summary').click()
+    expect(changes.locator('ul')).to_be_hidden()
     page.context.set_offline(False)
     expect(status).to_have_text('Установлена последняя версия')
     page.locator('.settings-bar button').click()
@@ -95,12 +111,19 @@ def exercise(browser, base, key):
     manifest.write_text(json.dumps({**target, 'indexHash': '0' * 64}))
     publish(run / 'future')
     page.evaluate("window.dispatchEvent(new Event('focus'))")
-    home.click()
+    action = page.locator('.home-update').get_by_role('button', name='Обновить', exact=True)
+    action.wait_for()
+    page.locator('.home-greet + .home-update').wait_for()
+    page.locator('.home-gear .update-dot').wait_for()
+    page.get_by_text('Что нового', exact=True).click()
     expect(page.locator('.release-panel p')).to_have_text('Обновили оформление чата.')
+    expect(changes.locator('ul')).to_be_visible()
+    expect(changes.locator('li')).to_have_text(['Чат. Новые реакции.', 'Фото. Удобные подписи.'])
+    changes.locator('summary').click()
+    expect(changes.locator('ul')).to_be_hidden()
     assert not page.locator('.set-update').count()
     page.locator('.settings-bar button').click()
     page.locator('.settings-screen').wait_for(state='detached')
-    expect(page.locator('.home-update, .app-update, .update-dot')).to_have_count(0)
     for label in ('Любовь', 'Память', 'Планы'):
         page.locator('.tabbar').get_by_text(label, exact=True).click()
         expect(page.locator('.home-update, .app-update, .release-panel')).to_have_count(0)
@@ -115,18 +138,17 @@ def exercise(browser, base, key):
     page.locator('.who b').wait_for()
     expect(page.locator('.home-update, .app-update, .release-panel')).to_have_count(0)
     page.get_by_role('button', name='Назад', exact=True).click()
-    page.get_by_role('button', name='Настройки', exact=True).click()
-    action = page.get_by_role('button', name='Обновить Forever', exact=True)
+    action = page.locator('.home-update').get_by_role('button', name='Обновить', exact=True)
     action.wait_for()
-    expect(page.locator('.home-update, .app-update, .update-dot')).to_have_count(0)
     has_version(page, version(current))
     print('foreground and reopen in chat keep selected version')
     action.click()
-    page.locator('.release-panel').get_by_text('Не удалось обновить').wait_for()
+    page.locator('.home-update').get_by_text('Не удалось обновить').wait_for()
     assert not page.evaluate('v=>caches.has("forever-manual-"+v)', target['version'])
     page.reload()
     loaded(page, version(current))
     page.get_by_role('button', name='Настройки', exact=True).click()
+    expect(page.locator('.release-changes ul')).to_be_hidden()
     action = page.get_by_role('button', name='Обновить Forever', exact=True)
     expect(action).to_have_count(1)
     manifest.write_text(json.dumps(target))
@@ -143,6 +165,8 @@ def exercise(browser, base, key):
 with tempfile.TemporaryDirectory() as tmp:
     run = Path(tmp)
     current = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'dist'
+    installed_changes = json.loads((current / 'app-build.json').read_text())['changes'].splitlines()
+    assert installed_changes
     start = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else current
     shutil.copytree(ROOT / 'server', run / 'server')
     (run / 'node_modules').symlink_to(ROOT / 'node_modules')

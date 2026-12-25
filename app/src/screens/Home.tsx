@@ -311,6 +311,7 @@ export function HomeScreen({
   last = { text: 'Как спалось?', time: '10:29', mine: false },
   unread = 0,
   updateCard,
+  hasUpdate,
   onSettings,
   onLove,
   onChat,
@@ -324,6 +325,7 @@ export function HomeScreen({
   last?: HomeLast
   unread?: number
   updateCard?: ReactNode
+  hasUpdate?: boolean
   onSettings?: () => void
   onLove?: () => void
   onChat?: () => void
@@ -343,6 +345,7 @@ export function HomeScreen({
         <Wordmark size={32} />
         <button className="icon-btn home-gear" aria-label="Настройки" onClick={onSettings}>
           <Icon name="settings" size={22} />
+          {hasUpdate && <span className="update-dot" aria-hidden="true" />}
         </button>
       </header>
 

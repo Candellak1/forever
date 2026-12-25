@@ -19,7 +19,7 @@ import { PlansSection } from './Plans'
 import { SettingsScreen } from './Settings'
 import { Sky } from './Sky'
 import { usePrefs } from './prefs'
-import { UpdateReceipt } from './UpdateCards'
+import { HomeUpdate } from './UpdateCards'
 import { useAppUpdate } from './useAppUpdate'
 import { InfinityMark, Wordmark } from '../brand/Brand'
 import './app.css'
@@ -53,7 +53,7 @@ export function App() {
   const forceFirst = params.get('first') === '1' || location.hash === '#first'
   const [stage, setStage] = useState<Stage>(() => (forceFirst || !readGiftDone() ? 'gift' : 'splash'))
   const [tab, setTab] = useState<TabId>(() => params.get('chat') === '1' ? 'chat' : notificationTab(params.get('open')) ?? 'home')
-  const [settings, setSettings] = useState<false | 'all' | 'wallpaper'>(false)
+  const [settings, setSettings] = useState<false | 'all' | 'wallpaper' | 'updates'>(false)
   const [installSkipped, setInstallSkipped] = useState(false)
   // Кнопка «Назад»: из раздела — в дом, из настроек — туда, откуда открыли.
   useBack(tab !== 'home', () => setTab('home'))
@@ -162,7 +162,10 @@ export function App() {
                     partnerName={chat.partner.name}
                     last={lastMessage}
                     unread={unread}
-                    updateCard={update.installed && <UpdateReceipt update={update} />}
+                    hasUpdate={update.available}
+                    updateCard={(update.available || update.installed) && (
+                      <HomeUpdate update={update} onUpdate={install} onDetails={() => setSettings('updates')} />
+                    )}
                     onSettings={openSettings}
                     onLove={() => setTab('love')}
                     onChat={() => setTab('chat')}
@@ -178,7 +181,7 @@ export function App() {
               </div>
             </>
           )}
-          <AnimatePresence>{settings && <SettingsScreen key="settings" update={update} onUpdate={install} focus={settings === 'wallpaper' ? 'wallpaper' : undefined} onClose={() => setSettings(false)} onPreviewGift={() => { setSettings(false); setStage('gift') }} />}</AnimatePresence>
+          <AnimatePresence>{settings && <SettingsScreen key="settings" update={update} onUpdate={install} focus={settings === 'all' ? undefined : settings} onClose={() => setSettings(false)} onPreviewGift={() => { setSettings(false); setStage('gift') }} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
           {chat.paused && chat.admin && (
