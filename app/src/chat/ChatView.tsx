@@ -47,6 +47,9 @@ import { usePrefs } from '../app/prefs'
 import { callDuration, dayLabel, lastSeenLabel, sameDay, time } from './time'
 import './picker.css'
 
+// Страница символов содержит также цифры. Эмодзи и их модификаторы пропускаем.
+const symbolEnding = /(?!\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator})[\p{P}\p{S}\p{N}]$/u
+
 const removedLabel: Partial<Record<ChatMsg['kind'], string>> = { photo: 'Фото удалено', video: 'Видео удалено', voice: 'Голосовое удалено', circle: 'Видеокружок удалён', file: 'Файл удалён' }
 
 function messageLabel(message: ChatMsg) {
@@ -147,6 +150,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   const { visible, pinned, byId } = useMemo(() => indexHistory(chat.messages), [chat.messages])
 
   const [draft, setDraft] = useState('')
+  const [explicitTextMode, setExplicitTextMode] = useState(false)
   const [replyTo, setReplyTo] = useState<ChatMsg | null>(null)
   const [editing, setEditing] = useState<ChatMsg | null>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
@@ -382,10 +386,15 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
       nearBottom.current = true
       sendMessage({ kind: 'text', text, replyTo: replyTo?.id }, { afterAttachments: items.length > 0 })
       setReplyTo(null)
+      // Для textarea оба режима текстовые. При смене inputmode Chrome на Android
+      // обновляет сеанс ввода без blur. Выбор страницы остаётся за клавиатурой.
+      if (!panel && symbolEnding.test(text) && matchMedia('(pointer: coarse)').matches) {
+        setExplicitTextMode(previous => !previous)
+      }
     }
     setDraft('')
     signalTyping(false)
-    inputRef.current?.focus()
+    inputRef.current?.focus({ preventScroll: true })
   }
 
   const react = useCallback((m: ChatMsg, emoji: string) => {
@@ -726,6 +735,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
               )}
               <textarea
                 ref={inputRef}
+                inputMode={explicitTextMode ? 'text' : undefined}
                 onScroll={e => {
                   if (draftLayer.current) draftLayer.current.scrollTop = e.currentTarget.scrollTop
                 }}
@@ -758,7 +768,11 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
             </div>
             <AnimatePresence mode="popLayout" initial={false}>
               {draft.trim() || items.length || busy ? (
-                <motion.button key="send" disabled={busy} className="round-btn" aria-label={editing ? 'Сохранить изменение' : 'Отправить'} onClick={submit} initial={{ scale: 0.4, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.4 }}>
+                <motion.button key="send" disabled={busy} className="round-btn" aria-label={editing ? 'Сохранить изменение' : 'Отправить'}
+                  onMouseDown={event => {
+                    if (document.activeElement === inputRef.current && matchMedia('(pointer: coarse)').matches) event.preventDefault()
+                  }}
+                  onClick={submit} initial={{ scale: 0.4, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.4 }}>
                   <Icon name={editing ? 'check' : 'send'} />
                 </motion.button>
               ) : (
