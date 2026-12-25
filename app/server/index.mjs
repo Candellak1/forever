@@ -843,7 +843,8 @@ route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =>
   const index = findMessageIndex(id, res)
   if (index < 0) return
   const m = db.messages[index]
-  if (m.author !== me.id || m.kind !== 'text' || m.deleted || m.forwardedFrom) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
+  const editable = m.kind === 'text' || (m.kind === 'photo' && m.text)
+  if (m.author !== me.id || !editable || m.deleted || m.forwardedFrom) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
   const body = await readJson(req)
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (!text.trim()) return send(res, 400, { error: 'Пустое сообщение' })

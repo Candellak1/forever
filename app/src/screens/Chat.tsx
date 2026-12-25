@@ -13,7 +13,7 @@ function Status({ s }: { s?: 'sending' | 'sent' | 'read' | 'error' }) {
   if (s === 'error') return <span className="st err">Не отправлено</span>
   return (
     <span className="st" aria-label={s === 'read' ? 'Прочитано' : 'Отправлено'}>
-      <Icon name={s === 'read' ? 'checks' : 'check'} size={14} />
+      <Icon name="love" size={14} fill={s === 'read' ? 'currentColor' : 'none'} />
     </span>
   )
 }

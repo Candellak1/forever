@@ -870,6 +870,7 @@
 .voice .wave i.on {
   opacity: 1;
 }
+.voice-hint { flex: 1; text-align: center; }
 .voice-side {
   display: grid;
   justify-items: center;
