@@ -71,7 +71,7 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
     <div className="admin-form">
       <label className="admin-field">
         <span>Обращение на коробочке и в письме</span>
-        <input {...doneField} value={title} maxLength={80} placeholder="Для моей Алёнушки" onChange={(e) => setTitle(e.target.value)} />
+        <input {...doneField} value={title} maxLength={80} placeholder="Для тебя" onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className="admin-field">
         <span>Строчка под обращением</span>
@@ -86,7 +86,7 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
       </label>
       <label className="admin-field">
         <span>Подпись</span>
-        <input {...doneField} value={signature} maxLength={80} placeholder="Твой Серёжа" onChange={(e) => setSignature(e.target.value)} />
+        <input {...doneField} value={signature} maxLength={80} placeholder="Твоя подпись" onChange={(e) => setSignature(e.target.value)} />
       </label>
       <div className="admin-photo">
         {photo ? <DraftPhoto blob={photo} alt="Фото в письме" /> : photoId ? <GiftPhoto mediaId={photoId} /> : null}
