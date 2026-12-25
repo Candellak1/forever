@@ -85,33 +85,28 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
       </span>
     )
   if (m.status === 'error') return null
-  // Голосовое: сердечко — когда собеседник его прослушал, до этого галочки.
-  if (m.kind === 'voice') {
-    if (m.heardBy?.includes(partnerId))
-      return (
-        <span className="st read heard" aria-label="Прослушано">
-          <svg viewBox="0 0 60 60" width="14" height="14" aria-hidden>
-            <path d="M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z" fill="currentColor" />
-          </svg>
-        </span>
-      )
+  const read = m.readBy.includes(partnerId)
+  const heard = m.kind === 'voice' && m.heardBy?.includes(partnerId)
+  if (m.kind === 'voice' && read && !heard)
     return (
-      <span className="st" aria-label={m.readBy.includes(partnerId) ? 'Прочитано, ещё не прослушано' : 'Отправлено'}>
-        <Icon name={m.readBy.includes(partnerId) ? 'checks' : 'check'} size={14} />
+      <span className="st" aria-label="Прочитано, ещё не прослушано">
+        <Icon name="checks" size={14} />
       </span>
     )
-  }
-  if (m.readBy.includes(partnerId))
-    return (
-      <span className="st read" aria-label="Прочитано">
-        <svg viewBox="0 0 60 60" width="13" height="13" aria-hidden>
-          <path d="M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z" fill="currentColor" />
-        </svg>
-      </span>
-    )
+
+  const filled = read || heard
+  const size = m.kind === 'voice' ? 14 : 13
   return (
-    <span className="st" aria-label="Отправлено">
-      <Icon name="check" size={14} />
+    <span className={heard ? 'st read heard' : filled ? 'st read' : 'st'} aria-label={heard ? 'Прослушано' : filled ? 'Прочитано' : 'Отправлено'}>
+      <svg viewBox="0 0 60 60" width={size} height={size} aria-hidden>
+        <path
+          d="M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z"
+          fill={filled ? 'currentColor' : 'none'}
+          stroke={filled ? 'none' : 'currentColor'}
+          strokeWidth="5.5"
+          strokeLinejoin="round"
+        />
+      </svg>
     </span>
   )
 }
@@ -1047,6 +1042,7 @@ function MessageRow(props: RowProps & { mine: boolean }) {
     } : undefined,
   })
 
+  const jumbo = m.kind === 'text' && !m.deleted && !props.reply && isJumbo(m.text)
   // Фото и видео без подписи и цитаты показываются без рамки пузырька, время — поверх кадра.
   const mediaOnly = !m.deleted && !m.mediaRemoved && !props.reply && (m.kind === 'photo' || m.kind === 'video')
   const meta = (
@@ -1066,7 +1062,7 @@ function MessageRow(props: RowProps & { mine: boolean }) {
   else if (m.kind === 'gesture') body = <GestureCard m={m} from={mine ? undefined : props.partner} />
   else if (m.kind === 'call') body = <CallHistory message={m} mine={mine} />
   else if (m.kind === 'circle') body = <CircleBubble m={m} selecting={props.selected !== undefined} />
-  else body = <span className="text">{props.query ? <Highlight text={m.text} query={props.query} /> : <EmojiText text={m.text} />}</span>
+  else body = <span className="text">{props.query && !jumbo ? <Highlight text={m.text} query={props.query} /> : <EmojiText text={m.text} large={jumbo} />}</span>
 
   return (
     <motion.div
@@ -1087,7 +1083,7 @@ function MessageRow(props: RowProps & { mine: boolean }) {
         </span>
       )}
       <div
-        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${mediaOnly ? 'media-only' : ''} ${props.hit ? 'search-hit' : ''} ${m.kind === 'text' && !m.deleted && !props.reply && isJumbo(m.text) ? 'jumbo' : ''}`}
+        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${mediaOnly ? 'media-only' : ''} ${props.hit ? 'search-hit' : ''} ${jumbo ? 'jumbo' : ''}`}
         style={shift ? { transform: `translateX(${shift}px)`, transition: 'none' } : undefined}
         {...press}
       >

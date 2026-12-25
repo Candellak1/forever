@@ -1,5 +1,6 @@
 """Verify that cached rows keep current handlers, neighbours and quotes."""
 import os
+from pathlib import Path
 from paired import button, pair, send
 
 
@@ -38,9 +39,18 @@ with pair(webkit=bool(os.getenv("WEBKIT"))) as (a, b):
     a.get_by_text("Выбрано: 2", exact=True).wait_for()
     button(a, "Отменить выбор").click()
     a.locator(".history .selected").wait_for(state="detached")
+    button(a, "Назад").click()
+    a.locator(".tabbar").wait_for()
     send(b, "❤️")
+    mark = b.locator(".jumbo .st")
+    mark.locator('path[fill="none"][stroke="currentColor"]').wait_for()
+    outline = mark.locator("path").get_attribute("d")
+    a.locator(".tabbar").get_by_text("Чат", exact=True).click()
+    mark.locator('path[fill="currentColor"]').wait_for()
+    assert mark.locator("path").get_attribute("d") == outline
+    expected = 160 if (Path(__file__).resolve().parents[1] / "dist/emoji/apple-160").is_dir() else 64
     for page in (a, b):
-        page.locator(".history .bubble.jumbo .apple-emoji").wait_for()
+        page.wait_for_function("width => document.querySelector('.jumbo .apple-emoji')?.naturalWidth === width", arg=expected)
     action(a, 0, "Удалить")
     button(a, "Удалить у нас обоих").click()
     for page in (a, b):

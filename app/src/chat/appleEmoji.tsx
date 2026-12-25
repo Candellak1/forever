@@ -16,10 +16,16 @@ export function appleCode(ch: string) {
 
 export const appleUrl = (code: string) => `${import.meta.env.BASE_URL}emoji/apple/${code}.png`
 
-export function Emoji({ ch, size }: { ch: string; size?: number | string }) {
+export function Emoji({ ch, size, large = false }: { ch: string; size?: number | string; large?: boolean }) {
   const code = appleCode(ch)
   if (!code) return <>{ch}</>
-  return <img className="apple-emoji" src={appleUrl(code)} alt={ch} draggable={false} loading="lazy" style={size ? { width: size, height: size } : undefined} />
+  const hd = large && import.meta.env.VITE_EMOJI_HD
+  return <img className="apple-emoji" src={hd ? `${import.meta.env.BASE_URL}emoji/apple-160/${code}.png` : appleUrl(code)}
+    alt={ch} draggable={false} loading="lazy" style={size ? { width: size, height: size } : undefined}
+    onError={hd ? event => {
+      const img = event.currentTarget
+      if (img.getAttribute('src') !== appleUrl(code)) img.src = appleUrl(code)
+    } : undefined} />
 }
 
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('ru', { granularity: 'grapheme' }) : null
@@ -27,7 +33,7 @@ const graphemes = (text: string) => (segmenter ? Array.from(segmenter.segment(te
 const pictograph = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u
 
 // Текст сообщения: эмодзи заменяются картинками, остальное — обычным текстом.
-export function EmojiText({ text }: { text: string }) {
+export function EmojiText({ text, large }: { text: string; large?: boolean }) {
   if (!pictograph.test(text)) return <>{text}</>
   const out: ReactNode[] = []
   let plain = ''
@@ -35,7 +41,7 @@ export function EmojiText({ text }: { text: string }) {
     if (pictograph.test(g) && appleCode(g)) {
       if (plain) out.push(plain)
       plain = ''
-      out.push(<Emoji key={i} ch={g} />)
+      out.push(<Emoji key={i} ch={g} large={large} />)
     } else plain += g
   })
   if (plain) out.push(plain)
