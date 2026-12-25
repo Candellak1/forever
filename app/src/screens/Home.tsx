@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GlossyHeart, SOLID_HEART_PATH, SolidHeart, Wordmark } from '../brand/Brand'
 import { Sky } from '../app/Sky'
@@ -300,6 +300,8 @@ export function HomeScreen({
   partnerName = demoPartner.name,
   last = { text: 'Как спалось?', time: '10:29', mine: false },
   unread = 0,
+  updateCard,
+  hasUpdate,
   onSettings,
   onLove,
   onChat,
@@ -312,6 +314,8 @@ export function HomeScreen({
   partnerName?: string
   last?: HomeLast
   unread?: number
+  updateCard?: ReactNode
+  hasUpdate?: boolean
   onSettings?: () => void
   onLove?: () => void
   onChat?: () => void
@@ -332,13 +336,15 @@ export function HomeScreen({
         <Wordmark size={32} />
         <button className="icon-btn home-gear" aria-label="Настройки" onClick={onSettings}>
           <Icon name="settings" size={22} />
+          {hasUpdate && <span className="update-dot" aria-hidden="true" />}
         </button>
       </header>
 
-      <main className="home-main">
+      <main className={updateCard ? 'home-main with-release' : 'home-main'}>
         <p className="home-greet">
           {greeting[dayTime()]}, {meName}
         </p>
+        {updateCard}
 
         <section className={`hero pane ${touching ? 'touching' : ''}`} aria-label={`${meName} и ${partnerName}`}>
           <div className="pair">

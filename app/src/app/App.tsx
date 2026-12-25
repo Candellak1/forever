@@ -18,6 +18,7 @@ import { PlansSection } from './Plans'
 import { SettingsScreen } from './Settings'
 import { Sky } from './Sky'
 import { usePrefs } from './prefs'
+import { HomeUpdate } from './UpdateCards'
 import { useAppUpdate } from './useAppUpdate'
 import { InfinityMark, Wordmark } from '../brand/Brand'
 import './app.css'
@@ -96,7 +97,7 @@ export function App() {
   }, [forceFirst])
 
   const update = useAppUpdate()
-  const installing = update.status === 'installing'
+  const openSettings = () => setSettings('all')
   const install = () => void update.update(tab === 'chat')
 
   useEffect(() => {
@@ -134,7 +135,7 @@ export function App() {
             <ChatView key={chat.mode + chat.me.id} onBack={() => setTab('home')} onWallpaper={() => setSettings('wallpaper')} onSaveToMemory={(m) => saveMessageToMemory(m)} />
           ) : (
             <>
-              <div className={update.available || update.installed ? 'app-page with-update' : 'app-page'}>
+              <div className="app-page" inert={!!settings}>
                 {tab === 'home' && (
                   <HomeScreen
                     withNav={false}
@@ -144,7 +145,11 @@ export function App() {
                     partnerName={chat.partner.name}
                     last={lastMessage}
                     unread={unread}
-                    onSettings={() => setSettings('all')}
+                    hasUpdate={update.available}
+                    updateCard={(update.available || update.installed) && (
+                      <HomeUpdate update={update} onUpdate={install} onDetails={openSettings} />
+                    )}
+                    onSettings={openSettings}
                     onLove={() => setTab('love')}
                     onChat={() => setTab('chat')}
                   />
@@ -154,7 +159,7 @@ export function App() {
                 {tab === 'memory' && <MemorySection onOpenGift={() => setStage('gift')} />}
                 {tab === 'plans' && <PlansSection />}
               </div>
-              <div className="app-nav">
+              <div className="app-nav" inert={!!settings}>
                 <TabBar variant="capsule" glass={prefs.glass} active={tab} onChange={setTab} unread={unread} />
               </div>
             </>
@@ -166,18 +171,6 @@ export function App() {
             <div className="paused-pill" role="status">🌙 Forever на паузе <button type="button" onClick={() => void setPaused(false)}>Снять</button></div>
           )}
           <CallOverlay partner={chat.partner} onChat={() => { setSettings(false); setTab('chat') }} />
-          {stage === 'main' && !settings && update.available && (
-            <div className="app-update pane">
-              <span role="status">{installing ? 'Загружаем обновление…' : update.status === 'offline' ? 'Нет сети' : update.status === 'failed' ? 'Не удалось обновить' : 'Доступна новая версия'}</span>
-              <button type="button" className="pill-btn small" onClick={install} disabled={installing}>Обновить Forever</button>
-            </div>
-          )}
-          {stage === 'main' && !settings && update.installed && !update.available && (
-            <div className="app-update pane">
-              <span role="status">Forever обновлён ♡<small>Сборка {update.buildLabel}</small></span>
-              <button type="button" className="pill-btn small" onClick={update.dismiss}>Готово</button>
-            </div>
-          )}
           <AnimatePresence>{chat.partnerTouch && tab !== 'home' && <TouchToast name={chat.partner.name} />}</AnimatePresence>
         </div>
       )}

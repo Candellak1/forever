@@ -8,6 +8,7 @@ import { renameMe, setProfilePhoto, useChat } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { PushSettings } from './PushSettings'
+import { SettingsUpdate } from './UpdateCards'
 import type { AppUpdate } from './useAppUpdate'
 import { setPrefs, setWallPhoto, usePrefs, useWallPhoto, type ThemePref } from './prefs'
 import { ChatWallpaper, wallpapers } from './Wallpaper'
@@ -238,12 +239,13 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
         <h1 className="brand-italic">Настройки</h1>
       </header>
       <div className="settings-scroll">
+        {update.available && <SettingsUpdate update={update} onUpdate={onUpdate} />}
         <Section title="Профиль">
           <NameEditor />
           {mode === 'server' && <ProfilePhotoPicker />}
         </Section>
 
-        {update.buildLabel && (
+        {update.buildLabel && !update.available && (
           <Section title="Обновления">
             <div className="set-row set-update">
               <span>
@@ -260,7 +262,7 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
               </span>
               <button className="pill-btn small" type="button" onClick={onUpdate}
                 disabled={update.status === 'installing' || update.status === 'checking'}>
-                {update.available ? 'Обновить Forever' : 'Проверить'}
+                Проверить
               </button>
             </div>
           </Section>

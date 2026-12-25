@@ -52,6 +52,7 @@ const paths = {
   slash: <path d="m4 4 16 16" />,
   flipCamera: <path d="M5 8a8 8 0 0 1 13-2l2 3M20 4v5h-5m4 7a8 8 0 0 1-13 2l-2-3m0 5v-5h5" />,
   back: <path d="M15 5 8 12l7 7" />,
+  download: <path d="M12 3v12m-5-5 5 5 5-5M4 15v2.5a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V15" />,
   play: <path d="M8 5.5v13l10.5-6.5Z" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   checks: <path d="m2.5 12.5 4.5 4.5 9.5-9.5M12 16l1 1 9.5-9.5" />,

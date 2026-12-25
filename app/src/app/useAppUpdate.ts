@@ -7,18 +7,19 @@ const receipt = 'forever.update.requested'
 async function latestBuild(signal: AbortSignal) {
   const response = await fetch('/app-build.json?manual=1', { cache: 'no-store', signal })
   if (!response.ok) throw new Error('Сборка пока недоступна')
-  const { version } = await response.json()
+  const { version, notes } = await response.json()
   if (typeof version !== 'string' || !/^[a-f0-9]{16}$/.test(version)) throw new Error('Нет номера сборки')
-  return version
+  return { version, notes: typeof notes === 'string' ? notes.trim() : '' }
 }
 
 export function useAppUpdate() {
   const [status, setStatus] = useState<Status>('checking')
   const [installed, setInstalled] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
-  const [latest, setLatest] = useState<string>()
+  const [latest, setLatest] = useState<Awaited<ReturnType<typeof latestBuild>>>()
   const installing = useRef(false)
-  const available = saveFailed || (!!latest && latest !== runningBuild)
+  const newer = latest && latest.version !== runningBuild ? latest : undefined
+  const available = saveFailed || !!newer
 
   useEffect(() => {
     if (!runningBuild) return
@@ -48,10 +49,10 @@ export function useAppUpdate() {
       window.clearTimeout(retryTimer)
       const pending = request
       const timeout = window.setTimeout(() => pending.abort(), 9000)
-      void latestBuild(pending.signal).then(version => {
+      void latestBuild(pending.signal).then(build => {
         if (disposed || installing.current) return
-        setLatest(version)
-        setStatus(version === runningBuild ? 'current' : 'available')
+        setLatest(build)
+        setStatus(build.version === runningBuild ? 'current' : 'available')
         retry = 0
       }).catch(() => {
         if (disposed || installing.current) return
@@ -89,8 +90,9 @@ export function useAppUpdate() {
     installing.current = true
     setStatus(available ? 'installing' : 'checking')
     try {
-      const version = await latestBuild(AbortSignal.timeout(12000))
-      setLatest(version)
+      const build = await latestBuild(AbortSignal.timeout(12000))
+      const { version } = build
+      setLatest(build)
       // A check never installs a release the user has not yet been offered.
       if (version === runningBuild && saveFailed) {
         if (!await installBuild(version)) throw new Error('Не удалось сохранить')
@@ -99,7 +101,7 @@ export function useAppUpdate() {
         setStatus('current')
         return
       }
-      if (version === runningBuild || latest !== version) {
+      if (version === runningBuild || latest?.version !== version) {
         setStatus(version === runningBuild ? 'current' : 'available')
         return
       }
@@ -118,7 +120,7 @@ export function useAppUpdate() {
   }
 
   const displayStatus = saveFailed && status === 'current' ? 'failed' : status
-  return { available, installed, status: displayStatus, buildLabel, update, dismiss: () => setInstalled(false) }
+  return { available, installed, notes: newer?.notes, status: displayStatus, buildLabel, update, dismiss: () => setInstalled(false) }
 }
 
 export type AppUpdate = ReturnType<typeof useAppUpdate>

@@ -28,7 +28,7 @@ def changed_shell(folder, current):
     index = (folder / 'index.html').read_text().replace(shell['version'], target)
     (folder / 'index.html').write_text(index)
     shell.update(version=target, indexHash=hashlib.sha256(index.encode()).hexdigest())
-    (folder / 'app-build.json').write_text(json.dumps(dict(version=target)))
+    (folder / 'app-build.json').write_text(json.dumps(dict(version=target, notes='Обновили оформление чата.')))
     return shell
 
 
@@ -44,7 +44,8 @@ def has_version(page, build):
 
 def accepted(page, build):
     loaded(page, build)
-    page.locator('.app-update').get_by_text('Forever обновлён', exact=False).wait_for()
+    page.locator('.home-update').get_by_text('Forever обновлён', exact=False).wait_for()
+    expect(page.locator('.home-update small')).to_contain_text(build[:8].upper())
     page.get_by_role('button', name='Готово', exact=True).click()
     page.wait_for_function("""async v => (await (await caches.match('/app-build.json',
         {cacheName:'forever-installed'}))?.text()) === 'forever-manual-'+v""", arg=build)
@@ -61,14 +62,15 @@ def exercise(browser, base, key):
     loaded(page, version(start))
     home = page.get_by_role('button', name='Настройки', exact=True)
     home.wait_for()
-    action = page.get_by_role('button', name='Обновить Forever', exact=True)
+    action = page.locator('.home-update').get_by_role('button', name='Обновить', exact=True)
     if start != current:
         publish(current)
         page.reload()
         loaded(page, version(start))
-        action.wait_for()
+        legacy = page.locator('.app-update, .home-update').get_by_role('button', name='Обновить')
+        legacy.wait_for()
         has_version(page, version(start))
-        action.click()
+        legacy.click()
         accepted(page, version(current))
         print('legacy cold start stayed on previous build until tap, success acknowledged')
     else:
@@ -91,6 +93,16 @@ def exercise(browser, base, key):
     publish(run / 'future')
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     action.wait_for()
+    page.locator('.home-greet + .home-update').wait_for()
+    page.locator('.home-gear .update-dot').wait_for()
+    page.get_by_text('Что нового', exact=True).click()
+    expect(page.locator('.release-panel p')).to_have_text('Обновили оформление чата.')
+    assert not page.locator('.set-update').count()
+    page.locator('.settings-bar button').click()
+    page.locator('.settings-screen').wait_for(state='detached')
+    for label in ('Любовь', 'Память', 'Планы'):
+        page.locator('.tabbar').get_by_text(label, exact=True).click()
+        expect(page.locator('.home-update, .app-update, .release-panel')).to_have_count(0)
     has_version(page, version(current))
     assert not page.evaluate('v=>caches.has("forever-manual-"+v)', target['version'])
     page.close()
@@ -100,25 +112,27 @@ def exercise(browser, base, key):
     page.goto(base + '/?chat=1')
     loaded(page, version(current))
     page.locator('.who b').wait_for()
-    action = page.get_by_role('button', name='Обновить Forever', exact=True)
+    expect(page.locator('.home-update, .app-update, .release-panel')).to_have_count(0)
+    page.get_by_role('button', name='Назад', exact=True).click()
+    action = page.locator('.home-update').get_by_role('button', name='Обновить', exact=True)
     action.wait_for()
     has_version(page, version(current))
     print('foreground and reopen in chat keep selected version')
     action.click()
-    page.locator('.app-update').get_by_text('Не удалось обновить').wait_for()
+    page.locator('.home-update').get_by_text('Не удалось обновить').wait_for()
     assert not page.evaluate('v=>caches.has("forever-manual-"+v)', target['version'])
     page.reload()
     loaded(page, version(current))
     page.get_by_role('button', name='Настройки', exact=True).click()
-    expect(page.locator('.set-update [role=status]')).to_have_text('Доступна новая версия')
-    assert action.count() == 1
+    action = page.get_by_role('button', name='Обновить Forever', exact=True)
+    expect(action).to_have_count(1)
     manifest.write_text(json.dumps(target))
     action.click()
     accepted(page, target['version'])
     page.reload()
     loaded(page, target['version'])
     page.locator('.tabbar').wait_for()
-    assert not page.locator('.app-update').count()
+    assert not page.locator('.home-update, .app-update, .update-dot').count()
     assert not errors, errors
     print('manual update, invalid shell recovery, offline state, receipt and restart OK')
 
