@@ -523,6 +523,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     <History prefix={prefix} length={visible.length} voice={voiceIndex} nextVoice={nextVoice} observe={observeBlocks}>
       {(start, end) => visible.slice(start, end).map((m, offset) => {
         const i = start + offset
+        const reply = m.replyTo ? byId.get(m.replyTo) : undefined
         const prev = visible[i - 1]
         const showDay = !prev || !sameDay(m.createdAt, prev.createdAt)
         const next = visible[i + 1]
@@ -538,7 +539,8 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
             day={showDay ? dayLabel(m.createdAt) : undefined}
             first={showDay || !near(prev)}
             last={!near(next) || !sameDay(m.createdAt, next.createdAt)}
-            reply={m.replyTo ? byId.get(m.replyTo) : undefined}
+            reply={reply}
+            replyAuthor={reply && (reply.author === me.id ? me.name : partner.name)}
             selected={selected.length && !m.deleted ? selecting?.has(m.id) : undefined}
             quick={single?.id === m.id}
             onQuick={reactToSelected}
@@ -556,7 +558,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
         )
       })}
     </History>
-  ), [observeBlocks, visible, prefix, byId, me.id, partner, openedAt, selecting, selected.length, single, reactToSelected, moreReactions, startSelection, openMenu, search, query, hitId, voiceIndex, nextVoice, scrollToMsg, onSelect, react, onReply])
+  ), [observeBlocks, visible, prefix, byId, me.id, me.name, partner, openedAt, selecting, selected.length, single, reactToSelected, moreReactions, startSelection, openMenu, search, query, hitId, voiceIndex, nextVoice, scrollToMsg, onSelect, react, onReply])
   return (
     <div className={`chat-shell live${selected.length ? ' selecting' : ''}`} ref={shellRef}>
       <ChatWallpaper />
@@ -1081,6 +1083,7 @@ type RowProps = {
   last: boolean
   meId: string
   reply?: ChatMsg
+  replyAuthor?: string
   selected?: boolean
   onSelect: (id: string) => void
   onLong: (m: ChatMsg) => void
@@ -1200,8 +1203,8 @@ function MessageRow(props: RowProps & { mine: boolean }) {
         )}
         {props.reply && !m.deleted && (
           <button className="reply-quote" onClick={(e) => (e.stopPropagation(), m.replyTo && props.onQuote?.(m.replyTo))}>
-            <b>{props.reply.author === props.meId ? 'Вы' : props.partner.name}</b>
-            <span>{messageLabel(props.reply)}</span>
+            <b>{props.replyAuthor}</b>
+            <span><EmojiText text={messageLabel(props.reply)} /></span>
           </button>
         )}
         {mediaOnly ? <div className="media-frame">{body}{meta}</div> : <>{body}{meta}</>}

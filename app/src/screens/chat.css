@@ -229,17 +229,44 @@
 }
 
 .reply-quote {
+  position: relative;
   display: grid;
-  border-left: 3px solid var(--accent);
-  padding: 2px 8px;
-  margin: 2px 0 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--canvas) 40%, transparent);
-  font-size: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  margin: 0 0 5px;
+  padding: 3px 0 3px 10px;
+  text-align: left;
+  font-size: .9em;
+  line-height: 1.22;
+  font-weight: 500;
+}
+.reply-quote::before {
+  content: '';
+  position: absolute;
+  inset: 5px auto 5px 0;
+  width: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .48;
+}
+.reply-quote > * {
+  white-space: nowrap;
+  overflow: hidden;
 }
 .reply-quote b {
-  color: var(--word);
+  color: var(--muted);
   font-weight: 600;
+  text-overflow: ellipsis;
+}
+.reply-quote > span {
+  /* Короткая цитата заканчивается до градиента, длинная плавно исчезает. */
+  padding-right: 1.25em;
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.25em), transparent);
+}
+.reply-quote .apple-emoji {
+  width: 1.12em;
+  height: 1.12em;
+  vertical-align: -.2em;
 }
 
 .reactions {

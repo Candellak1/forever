@@ -83,18 +83,6 @@
   text-overflow: ellipsis;
 }
 
-.reply-quote {
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-}
-.reply-quote span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .live .row-wrap + .row-wrap {
   margin-top: 3px;
 }
@@ -790,21 +778,6 @@
   -webkit-backdrop-filter: blur(16px) saturate(170%);
   color: var(--word);
   font-weight: 600;
-}
-.live .reply-quote {
-  border-left: 3px solid var(--accent);
-  border-radius: 10px;
-  padding: 5px 10px;
-  margin: 2px 0 6px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.live .bubble.out .reply-quote {
-  border-left-color: var(--word);
-  background: color-mix(in srgb, #fff 26%, transparent);
-}
-:root[data-theme='dark'] .live .bubble.out .reply-quote {
-  border-left-color: var(--heart);
-  background: color-mix(in srgb, #000 18%, transparent);
 }
 
 /* ——— Голосовые ——— */
