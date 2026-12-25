@@ -40,14 +40,18 @@ export function PhotoBubble({ m, selecting, author }: { m: ChatMsg; selecting: b
   const { src, failed, retry, local } = useAttachment(m, true, true)
   const [expanded, setExpanded] = useState(false)
   const [imageError, setImageError] = useState(false)
+  const [tall, setTall] = useState(false)
   if (failed || imageError) return (
     <button className="attachment-inline" type="button" onClick={() => { setImageError(false); retry() }}>Фото недоступно · Повторить</button>
   )
   if (!src) return <span className="media-wait" aria-label={m.mediaId ? 'Загружаем фото…' : 'Фото'} />
   return (
     <>
-      <button data-keep-row={expanded ? "viewer" : undefined} type="button" className="photo-bubble" aria-label="Открыть фото" onClick={() => !selecting && setExpanded(true)}>
-        <img src={src} alt="" onError={() => setImageError(true)} />
+      <button data-keep-row={expanded ? "viewer" : undefined} type="button" className={m.text && tall ? 'photo-bubble tall' : 'photo-bubble'} aria-label="Открыть фото"
+        style={m.text && tall ? { backgroundImage: `url("${src}")` } : undefined}
+        onClick={() => !selecting && setExpanded(true)}>
+        <img src={src} alt="" onError={() => setImageError(true)}
+          onLoad={m.text ? ({ currentTarget: img }) => setTall(img.naturalHeight > img.naturalWidth * 1.4) : undefined} />
       </button>
       {expanded && <MediaViewer kind="photo" originalId={local ? undefined : m.mediaId} src={src} author={author} at={m.createdAt} onClose={() => setExpanded(false)} />}
     </>

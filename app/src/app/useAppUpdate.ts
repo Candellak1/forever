@@ -7,9 +7,13 @@ const receipt = 'forever.update.requested'
 async function latestBuild(signal: AbortSignal) {
   const response = await fetch('/app-build.json?manual=1', { cache: 'no-store', signal })
   if (!response.ok) throw new Error('Сборка пока недоступна')
-  const { version, notes } = await response.json()
+  const { version, notes, changes } = await response.json()
   if (typeof version !== 'string' || !/^[a-f0-9]{16}$/.test(version)) throw new Error('Нет номера сборки')
-  return { version, notes: typeof notes === 'string' ? notes.trim() : '' }
+  return {
+    version,
+    notes: typeof notes === 'string' ? notes.trim() : '',
+    changes: typeof changes === 'string' ? changes.trim() : '',
+  }
 }
 
 export function useAppUpdate() {
@@ -120,7 +124,7 @@ export function useAppUpdate() {
   }
 
   const displayStatus = saveFailed && status === 'current' ? 'failed' : status
-  return { available, installed, notes: newer?.notes, status: displayStatus, buildLabel, update, dismiss: () => setInstalled(false) }
+  return { available, installed, notes: newer?.notes, changes: newer?.changes, status: displayStatus, buildLabel, update, dismiss: () => setInstalled(false) }
 }
 
 export type AppUpdate = ReturnType<typeof useAppUpdate>

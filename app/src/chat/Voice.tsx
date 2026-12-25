@@ -1,3 +1,4 @@
+import { useVoicePlayback } from './useVoicePlayback'
 import { voiceMime } from './voiceMime'
 import { buzz } from '../app/haptics'
 import { motion } from 'motion/react'
@@ -339,7 +340,7 @@ function playNextUnheard(from: HTMLElement | null) {
   next?.querySelector<HTMLButtonElement>('.voice-play')?.click()
 }
 
-function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt, onPlay }: {
+function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt, onPlay, retry }: {
   src?: string
   enabled: boolean
   duration: number
@@ -349,14 +350,16 @@ function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt
   sender: string
   createdAt: number
   onPlay: () => void
+  retry: () => void
 }) {
-  const audio = useRef<HTMLAudioElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const [playing, setPlaying] = useState(false)
   const [header, setHeader] = useState<Element | null>(null)
   const [pos, setPos] = useState(0)
   const [rate, setRate] = useState(savedRate)
+  const audio = useRef<HTMLAudioElement>(null)
+  const { status, toggle, playbackError } = useVoicePlayback(audio, src, rate)
   const [loaded, setLoaded] = useState(0)
   const heights = useMemo(() => enabled ? (wave ? decodeWave(wave) : bars(seed)) : [], [enabled, wave, seed])
   const total = duration || loaded
@@ -373,13 +376,6 @@ function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt
     return () => window.removeEventListener(PLAYBACK_START, switchPlayer)
   }, [header])
 
-  const toggle = () => {
-    const player = audio.current
-    if (!player) return
-    if (!player.paused) return player.pause()
-    player.playbackRate = rate
-    void player.play().catch(() => undefined)
-  }
   const cycleRate = () => {
     const next = rates[(rates.indexOf(rate) + 1) % rates.length]
     setRate(next)
@@ -405,12 +401,13 @@ function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt
     setPos(t)
   }
 
+  if (status === 'failed') return <button type="button" className="attachment-inline" onClick={retry}>Не удалось воспроизвести · Повторить</button>
   return (
     <div className={`voice ${playing ? 'playing' : ''}`} data-keep-row={header ? "voice" : undefined} ref={root} data-unheard={unheard}>
       <button
         className="voice-play"
         aria-label={playing ? 'Пауза' : 'Воспроизвести голосовое'}
-        disabled={!src}
+        disabled={!src || status === 'converting'}
         onClick={(e) => {
           e.stopPropagation()
           toggle()
@@ -418,7 +415,9 @@ function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt
       >
         {playing ? <span className="pause-bars" /> : <Icon name="play" size={18} fill="currentColor" />}
       </button>
-      <div
+      {status !== 'idle' ? (
+        <small className="voice-hint" role="status">{status === 'converting' ? 'Готовим звук…' : 'Нажми ещё раз'}</small>
+      ) : <div
         className="wave"
         ref={track}
         role="slider"
@@ -443,7 +442,7 @@ function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt
         {heights.map((h, i) => (
           <i key={i} className={i / heights.length < progress ? 'on' : ''} style={{ height: h }} />
         ))}
-      </div>
+      </div>}
       <span className="voice-side">
         <span className="voice-time">{fmt(playing || pos ? pos : total)}</span>
         {unheard ? (
@@ -469,7 +468,7 @@ function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt
           src={src}
           preload="metadata"
           onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLoaded(e.currentTarget.duration)}
-          onPlay={event => {
+          onPlaying={event => {
             announcePlayback(event.currentTarget)
             setHeader(root.current?.closest('.chat-shell')?.querySelector('.chat-head') ?? null)
             setPlaying(true)
@@ -482,7 +481,7 @@ function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt
             setHeader(null)
             playNextUnheard(root.current)
           }}
-          onError={() => setHeader(null)}
+          onError={() => { setHeader(null); setPlaying(false); playbackError() }}
           onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
         />
       )}
@@ -493,12 +492,13 @@ function Player({ src, enabled, duration, seed, wave, unheard, sender, createdAt
 }
 
 export function VoiceBubble({ m, enabled = true, onVoice }: { m: ChatMsg; enabled?: boolean; onVoice?: (id: string) => void }) {
-  const { src, failed, retry } = useAttachment(m, enabled)
+  const { src, local, failed, retry } = useAttachment(m, enabled)
+  const [attempt, setAttempt] = useState(0)
   const { me, partner } = useChat()
   const heard = useSeen(m.id)
   const mine = m.author === me.id
   if (failed) return <button type="button" className="attachment-inline" onClick={retry}>Голосовое недоступно · Повторить</button>
-  return <Player enabled={enabled} src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave}
+  return <Player key={local ? attempt : src} retry={local ? () => setAttempt(n => n + 1) : retry} enabled={enabled} src={src} duration={m.duration ?? 0} seed={m.id} wave={m.wave}
     sender={mine ? me.name : partner.name} createdAt={m.createdAt} unheard={!heard && !mine && Boolean(m.mediaId)} onPlay={() => {
     onVoice?.(m.id)
     markSeen(m.id)

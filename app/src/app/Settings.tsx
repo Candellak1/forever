@@ -9,7 +9,7 @@ import { renameMe, setProfilePhoto, useChat } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { PushSettings } from './PushSettings'
-import { SettingsUpdate } from './UpdateCards'
+import { InstalledChanges, SettingsUpdate } from './UpdateCards'
 import type { AppUpdate } from './useAppUpdate'
 import { buzz, nativeSwitch } from './haptics'
 import { currentPrefs, setPrefs, setWallPhoto, usePrefs, useWallPhoto, type ThemePref } from './prefs'
@@ -219,7 +219,7 @@ function WallpaperPicker() {
 
 export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate }: {
   onClose: () => void
-  focus?: 'wallpaper'
+  focus?: 'wallpaper' | 'updates'
   onPreviewGift: () => void
   update: AppUpdate
   onUpdate: () => void
@@ -231,9 +231,18 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
-    if (focus) window.setTimeout(() => document.getElementById('set-' + focus)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, focus])
+  }, [onClose])
+  useEffect(() => {
+    if (!focus) return
+    const target = document.getElementById('set-' + focus)
+    if (focus === 'updates') {
+      target?.scrollIntoView({ block: 'start' })
+      return
+    }
+    const timer = window.setTimeout(() => target?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350)
+    return () => window.clearTimeout(timer)
+  }, [focus])
   return (
     <motion.section className="settings-screen" role="dialog" aria-label="Настройки" onAnimationComplete={onEntered} initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 340, damping: 36 }}>
       <header className="settings-bar">
@@ -243,14 +252,14 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
         <h1 className="brand-italic">Настройки</h1>
       </header>
       <div className="settings-scroll">
-        {update.available && <SettingsUpdate update={update} onUpdate={onUpdate} />}
+        {update.available && <SettingsUpdate update={update} onUpdate={onUpdate} expanded={focus === 'updates'} />}
         <Section title="Профиль">
           <NameEditor />
           {mode === 'server' && <ProfilePhotoPicker />}
         </Section>
 
         {update.buildLabel && !update.available && (
-          <Section title="Обновления">
+          <Section title="Обновления" id="set-updates">
             <div className="set-row set-update">
               <span>
                 <b>Сборка {update.buildLabel}</b>
@@ -269,6 +278,7 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
                 Проверить
               </button>
             </div>
+            <InstalledChanges expanded={focus === 'updates'} />
           </Section>
         )}
 

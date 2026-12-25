@@ -118,9 +118,10 @@ export function MessageMenu({ m, mine, me, partner, preview, actions, onReact, o
         <ReactionBar m={m} meId={me.id} onReact={onReact} expanded={all} onMore={() => setAll(!all)} />
         <AnimatePresence>{all && <ReactionPicker onPick={onReact} selected={selected} />}</AnimatePresence>
         <motion.div className="menu-preview" initial={{ scale: 0.96 }} animate={{ scale: 1 }}>
-          {src ? <img className="menu-photo" src={src} alt="Фото" /> : (
+          {src && !m.text ? <img className="menu-photo" src={src} alt="Фото" /> : (
             <div className={`bubble ${side} v-tail first last ${jumbo ? 'jumbo' : ''}`}>
-              <span className="text"><EmojiText text={preview} large={jumbo} /></span>
+              {src && <img className="menu-photo" src={src} alt="Фото" />}
+              <span className="text"><EmojiText text={src ? m.text : preview} large={jumbo} /></span>
             </div>
           )}
         </motion.div>

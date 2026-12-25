@@ -4,7 +4,7 @@ import { currentPrefs } from '../app/prefs'
 import { useBack } from '../app/back'
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { GlossyHeart, SOLID_HEART_PATH, SolidHeart, Wordmark } from '../brand/Brand'
+import { GlossyHeart, SOLID_HEART_PATH, Wordmark } from '../brand/Brand'
 import { Sky } from '../app/Sky'
 import { dayTime, greeting } from '../app/season'
 import { MeetingCountdown } from '../app/Plans'
@@ -96,7 +96,7 @@ const HINT_KEY = 'forever.touch.hinted'
 
 // Сердце между двумя. Короткое нажатие — всплеск сердечек. Если зажать — «Касание»:
 // у второго в этот момент сердце бьётся на экране. Ничего не сохраняется и не уведомляет.
-function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: (on: boolean) => void }) {
+function TouchHeart({ onActive }: { onActive: (on: boolean) => void }) {
   const reduce = useReducedMotion()
   const chat = useChat()
   const [holding, setHolding] = useState(false)
@@ -157,16 +157,7 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
     if (held.current) sendTouch(false)
   }, [])
 
-  const online = chat.mode === 'demo' || chat.partnerOnline
-  const note = receiving
-    ? `${partnerName} касается тебя ♡`
-    : holding
-      ? online
-        ? `${partnerName} чувствует твоё касание`
-        : `${partnerName} сейчас не здесь — касание не дойдёт`
-      : hinted
-        ? ''
-        : 'Зажми сердце, чтобы коснуться'
+  const note = hinted || active ? '' : 'Зажми сердце, чтобы коснуться'
 
   return (
     <>
@@ -367,7 +358,7 @@ export function HomeScreen({
         <section className={`hero pane ${touching ? 'touching' : ''}`} aria-label={`${meName} и ${partnerName}`}>
           <div className="pair">
             <Avatar name={meName} side="a" live={live} />
-            <TouchHeart partnerName={partnerName} onActive={setTouching} />
+            <TouchHeart onActive={setTouching} />
             <Avatar name={partnerName} side="b" live={live} />
           </div>
           <p className="motto brand-italic">Вместе навсегда</p>
@@ -427,25 +418,5 @@ export function HomeScreen({
       {createPortal(<AnimatePresence>{moodOpen && <MoodSheet current={myMood ? (mine?.id ?? null) : null} onClose={() => setMoodOpen(false)} />}</AnimatePresence>, document.body)}
       {withNav && <TabBar variant={nav} glass={glass} />}
     </div>
-  )
-}
-
-// Касание, пока открыт другой раздел: маленькая плашка сверху с бьющимся сердцем.
-export function TouchToast({ name }: { name: string }) {
-  useEffect(() => {
-    const id = window.setInterval(() => buzz([70, 120, 70]), 1100)
-    buzz([70, 120, 70])
-    return () => {
-      window.clearInterval(id)
-      buzz(0)
-    }
-  }, [])
-  return (
-    <motion.div className="touch-toast" role="status" initial={{ y: -80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -80, opacity: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 24 }}>
-      <span className="touch-toast-heart">
-        <SolidHeart size={22} />
-      </span>
-      {name} касается тебя
-    </motion.div>
   )
 }

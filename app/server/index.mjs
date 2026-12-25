@@ -843,7 +843,8 @@ route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =>
   const index = findMessageIndex(id, res)
   if (index < 0) return
   const m = db.messages[index]
-  if (m.author !== me.id || m.kind !== 'text' || m.deleted || m.forwardedFrom) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
+  const editable = m.kind === 'text' || (m.kind === 'photo' && m.text)
+  if (m.author !== me.id || !editable || m.deleted || m.forwardedFrom) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
   const body = await readJson(req)
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (!text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
@@ -1288,11 +1289,6 @@ function setTyping(socket, typing) {
 function relayTouch(socket, on) {
   const now = Date.now()
   if (on && now - (socket.lastTouch ?? 0) < 300) return
-  // During a hold the client repeats the same signal every second.
-  if (on && !socket.lastTouch && now - (socket.lastTouchPush ?? 0) > 5000) {
-    socket.lastTouchPush = now
-    notifyPartner(socket.member, 'touch', 'home')
-  }
   socket.lastTouch = on ? now : 0
   sendPartnerStatus(socket.member.id, { type: 'touch', on })
 }

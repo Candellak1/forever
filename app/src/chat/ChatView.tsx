@@ -57,7 +57,7 @@ function messageLabel(message: ChatMsg) {
   if (message.deleted) return 'Сообщение удалено'
   if (message.gesture === 'openwhen') return 'Открой, когда ' + (message.topic || '…')
   if (message.kind === 'voice') return 'Голосовое сообщение'
-  if (message.kind === 'photo') return 'Фото'
+  if (message.kind === 'photo') return message.text ? 'Фото · ' + message.text : 'Фото'
   if (message.kind === 'video') return 'Видео'
   if (message.kind === 'circle') return 'Видеокружок'
   return message.text || 'Сообщение'
@@ -96,18 +96,11 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
   if (m.status === 'error') return null
   const read = m.readBy.includes(partnerId)
   const heard = m.kind === 'voice' && m.heardBy?.includes(partnerId)
-  if (m.kind === 'voice' && read && !heard)
-    return (
-      <span className="st" aria-label="Прочитано, ещё не прослушано">
-        <Icon name="checks" size={14} />
-      </span>
-    )
-
   const filled = read || heard
-  const size = m.kind === 'voice' ? 14 : 13
+  const label = heard ? 'Прослушано' : !read ? 'Отправлено' : m.kind === 'voice' ? 'Прочитано, ещё не прослушано' : 'Прочитано'
   return (
-    <span className={heard ? 'st read heard' : filled ? 'st read' : 'st'} aria-label={heard ? 'Прослушано' : filled ? 'Прочитано' : 'Отправлено'}>
-      <svg viewBox="0 0 60 60" width={size} height={size} aria-hidden>
+    <span className={heard ? 'st read heard' : filled ? 'st read' : 'st'} aria-label={label}>
+      <svg viewBox="0 0 60 60" width="13" height="13" aria-hidden>
         <path
           d="M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z"
           fill={filled ? 'currentColor' : 'none'}
@@ -124,7 +117,7 @@ type Sheet = { kind: 'details' | 'reactions'; msg: ChatMsg }
   | { kind: 'delete' | 'forward'; messages: ChatMsg[] } | null
 
 function canEdit(m: ChatMsg, meId: string) {
-  return m.author === meId && m.kind === 'text' && !m.forwardedFrom
+  return m.author === meId && (m.kind === 'text' || (m.kind === 'photo' && !!m.text)) && !m.forwardedFrom
 }
 
 function canForward(m: ChatMsg) {
@@ -176,7 +169,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   const [hitIndex, setHitIndex] = useState(0)
   const query = search?.trim().toLowerCase() ?? ''
   const hits = useMemo(
-    () => (query.length >= 2 ? visible.filter((m) => !m.deleted && m.text && (m.kind === 'text' || (m.kind === 'gesture' && m.gesture !== 'openwhen')) && m.text.toLowerCase().includes(query)).map((m) => m.id) : []),
+    () => (query.length >= 2 ? visible.filter((m) => !m.deleted && m.text && (m.kind === 'text' || m.kind === 'photo' || (m.kind === 'gesture' && m.gesture !== 'openwhen')) && m.text.toLowerCase().includes(query)).map((m) => m.id) : []),
     [visible, query],
   )
   const hitId = hits.length ? hits[hits.length - 1 - Math.min(hitIndex, hits.length - 1)] : undefined
@@ -372,9 +365,16 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   const submit = () => {
     const text = draft.trim()
     if (busy) return
+    // Одна подпись на всю отправку, даже если выбрано несколько снимков.
+    const captioned = items.findLast(item => item.kind === 'photo')
     if (!editing && items.length) {
       nearBottom.current = true
-      for (const item of items) sendMessage({ kind: item.kind, blob: item.blob, text: item.name, duration: item.duration, replyTo: replyTo?.id })
+      for (const item of items) {
+        sendMessage({
+          kind: item.kind, blob: item.blob, duration: item.duration,
+          text: item === captioned ? text : item.name, replyTo: replyTo?.id,
+        })
+      }
       setItems([])
       setReplyTo(null)
       setPanel(null)
@@ -385,7 +385,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
       setEditing(null)
     } else {
       nearBottom.current = true
-      sendMessage({ kind: 'text', text, replyTo: replyTo?.id }, { afterAttachments: items.length > 0 })
+      if (!captioned) sendMessage({ kind: 'text', text, replyTo: replyTo?.id }, { afterAttachments: items.length > 0 })
       setReplyTo(null)
       // Для textarea оба режима текстовые. При смене inputmode Chrome на Android
       // обновляет сеанс ввода без blur. Выбор страницы остаётся за клавиатурой.
@@ -1164,7 +1164,8 @@ function MessageRow(props: RowProps & { mine: boolean }) {
 
   const jumbo = m.kind === 'text' && !m.deleted && !props.reply && isJumbo(m.text)
   // Фото и видео без подписи и цитаты показываются без рамки пузырька, время — поверх кадра.
-  const mediaOnly = !m.deleted && !m.mediaRemoved && !props.reply && (m.kind === 'photo' || m.kind === 'video')
+  const caption = !m.deleted && m.kind === 'photo' && m.text
+  const mediaOnly = !caption && !m.deleted && !m.mediaRemoved && !props.reply && (m.kind === 'photo' || m.kind === 'video')
   const meta = (
     <span className="meta">
       {m.editedAt && !m.deleted && <span>изменено · </span>}
@@ -1211,7 +1212,7 @@ function MessageRow(props: RowProps & { mine: boolean }) {
         </span>
       )}
       <div
-        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${mediaOnly ? 'media-only' : ''} ${props.hit ? 'search-hit' : ''} ${jumbo ? 'jumbo' : ''}`}
+        className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${mediaOnly ? 'media-only' : caption && !m.mediaRemoved ? 'captioned-photo' : ''} ${props.hit ? 'search-hit' : ''} ${jumbo ? 'jumbo' : ''}`}
         style={shift ? { transform: `translateX(${shift}px)`, transition: 'none' } : undefined}
       >
         {m.forwardedFrom && !m.deleted && (
@@ -1223,7 +1224,15 @@ function MessageRow(props: RowProps & { mine: boolean }) {
             <span><EmojiText text={messageLabel(props.reply)} /></span>
           </button>
         )}
-        {mediaOnly ? <div className="media-frame">{body}{meta}</div> : <>{body}{meta}</>}
+        {mediaOnly ? <div className="media-frame">{body}{meta}</div> : caption ? (
+          <>
+            {body}
+            <div className="photo-caption">
+              <span className="text">{props.query ? <Highlight text={caption} query={props.query} /> : <EmojiText text={caption} />}</span>
+              {meta}
+            </div>
+          </>
+        ) : <>{body}{meta}</>}
         <MessageReactions reactions={m.reactions} meId={props.meId} heartReplay={heartReplay} onReact={emoji => props.onReact(m, emoji)} />
       </div>
       {m.status === 'error' && (

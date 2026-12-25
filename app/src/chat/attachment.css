@@ -234,7 +234,7 @@
   border-radius: 18px;
   box-shadow: 0 6px 18px rgb(40 18 34 / .14);
 }
-/* Время и галочки — тёмной таблеткой поверх кадра. */
+/* Время и сердечко — тёмной таблеткой поверх кадра. */
 .bubble.media-only .media-frame > .meta {
   position: absolute;
   top: auto;
@@ -297,3 +297,69 @@
 }
 @keyframes media-wait { to { background-position: -250% 0; } }
 @media (prefers-reduced-motion: reduce) { .media-wait { animation: none; } }
+
+/* Фото доходит до края, стекло видно только под подписью. Реакции остаются снаружи. */
+.live .row .bubble.v-tail.captioned-photo:is(.in, .out) {
+  width: min(344px, 84vw);
+  max-width: 90%;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+}
+.live .captioned-photo::after { display: none; }
+.captioned-photo .photo-bubble,
+.captioned-photo .media-wait,
+.captioned-photo .photo-bubble img {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 18px 18px 0 0;
+}
+.captioned-photo .photo-bubble {
+  overflow: hidden;
+  background-size: cover;
+  background-position: center;
+}
+/* Вертикальный снимок целиком, по бокам мягкое продолжение его цветов. */
+.captioned-photo .photo-bubble.tall::before {
+  content: '';
+  position: absolute;
+  inset: -18px;
+  background: inherit;
+  filter: blur(14px);
+}
+.captioned-photo .photo-bubble img {
+  position: relative;
+  min-height: 0;
+  max-height: min(482px, 117.6vw);
+  object-fit: contain;
+  background: none;
+}
+.captioned-photo .photo-caption {
+  display: flow-root;
+  padding: 8px 15px 10px;
+}
+.captioned-photo .photo-caption .meta {
+  margin: 5px 0 0;
+  top: 0;
+}
+.captioned-photo > :is(.reply-quote, .forward-origin) {
+  margin: 10px 14px;
+}
+.captioned-photo > :is(.reply-quote, .forward-origin) ~ :is(.photo-bubble, .media-wait),
+.captioned-photo > :is(.reply-quote, .forward-origin) ~ .photo-bubble img {
+  border-radius: 0;
+}
+.menu-preview .bubble:has(.menu-photo) {
+  padding: 0;
+  border-radius: 18px;
+}
+.menu-preview .bubble:has(.menu-photo)::after { display: none; }
+.menu-preview .bubble .menu-photo {
+  width: 100%;
+  border-radius: 18px 18px 0 0;
+  max-height: 16dvh;
+  object-fit: cover;
+  box-shadow: none;
+}
+.menu-preview .menu-photo + .text { margin: 7px 13px 9px; }
