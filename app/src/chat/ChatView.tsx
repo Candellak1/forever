@@ -960,7 +960,7 @@ const toggleSet = (s: Set<string>, id: string) => {
 
 // Нажатие — меню, удержание — выбор, свайп вправо — ответ, двойное касание — ❤️.
 const SWIPE_REPLY = 56
-function useBubbleGestures({ onMenu, onLong, onReply, onDouble }: { onMenu?: () => void; onLong?: () => void; onReply?: () => void; onDouble?: () => void }) {
+function useRowGestures({ onMenu, onLong, onReply, onDouble }: { onMenu?: () => void; onLong?: () => void; onReply?: () => void; onDouble?: () => void }) {
   const timer = useRef(0)
   const tapTimer = useRef(0)
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -995,7 +995,7 @@ function useBubbleGestures({ onMenu, onLong, onReply, onDouble }: { onMenu?: () 
     shift,
     handlers: {
       onPointerDown: (e: React.PointerEvent) => {
-        if (e.button !== 0 || !e.isPrimary) return
+        if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest('.retry')) return
         fired.current = false
         moved.current = false
         swallowClick.current = false
@@ -1152,7 +1152,7 @@ function MessageRow(props: RowProps & { mine: boolean }) {
   const selecting = props.selected !== undefined
   const startedSelecting = useRef(false)
   const tappable = !m.deleted && ['text', 'gesture', 'file', 'voice', 'circle'].includes(m.kind)
-  const { shift, handlers: press } = useBubbleGestures({
+  const { shift, handlers: press } = useRowGestures({
     onMenu: !selecting && !m.deleted ? () => props.onMenu(m) : undefined,
     onLong: !selecting && !m.deleted ? () => props.onLong(m) : undefined,
     onReply: selecting || m.deleted ? undefined : () => props.onReply(m),
@@ -1187,13 +1187,14 @@ function MessageRow(props: RowProps & { mine: boolean }) {
   return (
     <motion.div
       className={`row ${side} ${props.selected ? 'selected' : ''}`}
+      {...press}
       onPointerDownCapture={() => { startedSelecting.current = selecting }}
       onClickCapture={selecting ? event => {
         event.stopPropagation()
         event.preventDefault()
         // Отпускание после удержания ещё относится к предыдущему режиму.
         if (startedSelecting.current || event.detail === 0) props.onSelect(m.id)
-      } : undefined}
+      } : press.onClickCapture}
       layout="position"
       initial={m.status === 'sending' || m.status === 'queued' ? { opacity: 0, y: 14, scale: 0.96 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1212,7 +1213,6 @@ function MessageRow(props: RowProps & { mine: boolean }) {
       <div
         className={`bubble ${side} v-tail ${props.first ? 'first' : ''} ${props.last ? 'last' : ''} ${m.kind === 'gesture' ? 'gesture' : ''} ${mediaOnly ? 'media-only' : ''} ${props.hit ? 'search-hit' : ''} ${jumbo ? 'jumbo' : ''}`}
         style={shift ? { transform: `translateX(${shift}px)`, transition: 'none' } : undefined}
-        {...press}
       >
         {m.forwardedFrom && !m.deleted && (
           <span className="forward-origin"><Icon name="forward" size={15} />Переслано · {m.forwardedFrom === props.meId ? 'Вы' : props.partner.name}</span>

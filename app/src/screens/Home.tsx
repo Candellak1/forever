@@ -8,7 +8,7 @@ import { GlossyHeart, SOLID_HEART_PATH, SolidHeart, Wordmark } from '../brand/Br
 import { Sky } from '../app/Sky'
 import { dayTime, greeting } from '../app/season'
 import { MeetingCountdown } from '../app/Plans'
-import { HomeCounter, useHomePhrase } from '../app/Boxes'
+import { HomeCounter, HomePhrase } from '../app/Boxes'
 import { AnimatedEmoji } from '../chat/Reactions'
 import { sendTouch, setMood, useChat } from '../data/chat'
 import { moodInfo, moods, type MoodId } from '../data/moods'
@@ -341,7 +341,6 @@ export function HomeScreen({
   const mine = chat.moods[chat.me.id]
   const theirMood = moodInfo(theirs)
   const myMood = moodInfo(mine)
-  const homePhrase = useHomePhrase()
 
   return (
     <div className={`home-shell ${glass ? 'glass' : ''}`}>
@@ -367,7 +366,7 @@ export function HomeScreen({
             <Avatar name={partnerName} side="b" live={live} />
           </div>
           <p className="motto brand-italic">Вместе навсегда</p>
-          <p className="hero-line">{homePhrase ?? 'Неважно где. Главное — друг у друга.'}</p>
+          <HomePhrase />
           <div className="home-counters">
             <HomeCounter />
             <MeetingCountdown home />

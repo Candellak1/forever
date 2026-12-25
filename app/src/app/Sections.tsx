@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { FlameCard, GestureGrid, LoveSheet, OpenWhenCard } from '../love/Love'
 import type { Gesture } from '../love/gestures'
 import { Wordmark } from '../brand/Brand'
-import { PhrasesSection } from './Boxes'
 
 // Разделы пока заполнены основной частью: состав уточним после просмотра.
 
@@ -26,7 +25,6 @@ export function LoveSection({ onSent }: { onSent?: () => void }) {
       <h2 className="section-h">Особенное</h2>
       <FlameCard />
       <OpenWhenCard />
-      <PhrasesSection />
       <AnimatePresence>{picked && <LoveSheet key="love" start={picked} onClose={() => setPicked(null)} onSent={onSent} />}</AnimatePresence>
     </div>
   )

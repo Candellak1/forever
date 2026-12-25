@@ -29,6 +29,23 @@ with pair(webkit=bool(os.getenv("WEBKIT"))) as (a, b):
     for page in (a, b):
         page.locator(".bubble.first:not(.last)").wait_for()
         page.locator(".bubble.last:not(.first)").wait_for()
+    # Both gutters belong to the message, including the 12px history padding.
+    for page, x in ((a, 4), (b, 371)):
+        row = page.locator(".history .row").first
+        row.hover()
+        box = row.bounding_box()
+        y = box["y"] + box["height"] / 2
+        page.mouse.click(x, y)
+        page.locator(".menu-preview").get_by_text("Первая строка", exact=True).wait_for()
+        page.mouse.click(4, 10)
+        page.locator(".menu-layer").wait_for(state="detached")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + 12, steps=4)
+        page.mouse.up()
+        page.wait_for_timeout(350)
+        assert not page.locator(".menu-layer").count()
+    print("Both row edges and drag suppression OK")
     action(b, 0, "Ответить")
     send(b, "Ответ 🥰")
     for page in (a, b):

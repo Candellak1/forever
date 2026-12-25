@@ -457,7 +457,105 @@ function Proud({ play }: SceneProps) {
   )
 }
 
+function Tea({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <ellipse cx="100" cy="170" rx="80" ry="12" fill={C.roseLight} />
+      <ellipse cx="100" cy="166" rx="80" ry="11" fill={C.blush} />
+      <motion.g initial={from({ y: -16, opacity: 0 })} animate={{ y: 0, opacity: 1 }} transition={t(0, 0.45)}>
+        <path d="M137 98C183 82 182 140 134 140" fill="none" stroke={C.deep} strokeWidth="13" />
+        <path d="M138 96C178 81 184 135 137 138" fill="none" stroke={C.roseLight} strokeWidth="9" />
+        <path d="M34 88H144Q144 162 106 167H72Q34 162 34 88" fill={C.rose} />
+        <path d="M34 88H131Q127 160 84 163Q34 159 34 88" fill={C.roseLight} />
+        <ellipse cx="89" cy="88" rx="55" ry="13" fill={C.blush} />
+        <ellipse cx="89" cy="89" rx="48" ry="8" fill="#A86049" />
+        <path d="M53 88Q68 83 92 85" fill="none" stroke="#E8A774" strokeWidth="4" strokeLinecap="round" />
+        <path d="M46 107Q47 121 54 130" fill="none" stroke={C.cream} opacity=".7" strokeWidth="6" strokeLinecap="round" />
+        <path transform="translate(89 133) scale(1.45)" d={HEART} fill={C.cream} />
+      </motion.g>
+      <motion.g initial={from({ x: 25, rotate: 50, opacity: 0 })} animate={{ x: 0, rotate: 0, opacity: 1 }} transition={t(0.25)}>
+        <circle cx="142" cy="153" r="23" fill="#C77B52" />
+        <circle cx="144" cy="150" r="22" fill="#FFD092" />
+        <path d="M128 150Q130 138 142 135" stroke="#FFE5B9" strokeWidth="4" strokeLinecap="round" fill="none" />
+        {[[140, 143], [155, 146], [146, 160], [132, 155]].map(([x, y]) =>
+          <circle key={x} cx={x} cy={y} r="3.6" fill="#975040" />)}
+      </motion.g>
+      <motion.path d="M91 80C70 65 134 53 116 29C108 19 96 24 90 35C81 13 54 23 62 43Q66 53 81 60"
+        fill="none" stroke={C.roseLight} strokeLinecap="round" strokeWidth="7"
+        initial={from({ pathLength: 0, opacity: 0 })} animate={{ pathLength: 1, opacity: 1 }} transition={t(0.35, 1.25)} />
+    </Frame>
+  )
+}
+
+function Miss({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <motion.path d="M31 70a12 12 0 1 1 5-23a19 19 0 0 1 37 1a11 11 0 1 1 2 22Z" fill={C.lilac}
+        initial={from({ x: -18, opacity: 0 })} animate={{ x: 0, opacity: 0.82 }} transition={t(0.4, 1.1)} />
+      <motion.path d="M20 157C76 166 111 101 74 97C61 96 54 107 53 113C43 98 21 107 30 124C48 155 94 147 115 105"
+        fill="none" stroke={C.rose} strokeWidth="5" strokeLinecap="round" strokeDasharray="4 10"
+        initial={from({ opacity: 0 })} animate={{ opacity: 1 }} transition={t(0.25, 0.9)} />
+      <motion.g initial={from({ x: -85, y: 66, opacity: 0, rotate: 24 })}
+        animate={from.k({ x: [-85, -28, 4, 0], y: [66, 51, -5, 0], rotate: [24, -13, -4, 0], opacity: 1 }, { x: 0, y: 0, rotate: 0, opacity: 1 })}
+        transition={t(0.05, 1.25)}>
+        <path d="M60 74L181 25L147 126L117 101L99 118L94 90Z" fill={C.blush} />
+        <path d="M94 90L181 25L109 96L99 118Z" fill={C.rose} />
+        <path d="M99 118L109 96L124 103Z" fill={C.deep} />
+        <path d="M109 96L181 25L147 126Z" fill={C.roseLight} />
+        <path d={HEART} transform="translate(142 88) rotate(-17)" fill={C.deep} />
+      </motion.g>
+      <motion.path d="M121 167a12 12 0 0 1 4-24a17 17 0 0 1 32-1a13 13 0 1 1 4 25Z" fill={C.pink}
+        initial={from({ x: 16, opacity: 0 })} animate={{ x: 0, opacity: 1 }} transition={t(0.55, 1)} />
+    </Frame>
+  )
+}
+
+function Chick({ color }: { color: string }) {
+  return (
+    <g>
+      <path d="M-25 9L-36 5Q-33 32 0 32C39 32 38-25 2-25Q-23-25-25 9" fill={color} />
+      <path d="M-20 1Q-27 21-4 18Q-1 6-20 1" fill={C.cream} opacity=".6" />
+      <circle cx="9" cy="-6" r="3.5" fill={C.ink} />
+      <ellipse cx="4" cy="5" rx="6" ry="4" fill={C.rose} />
+      <path d="M23-4L34 1L23 5Z" fill="#E79543" />
+    </g>
+  )
+}
+
+function Umbrella({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      {[[31, 37], [66, 19], [146, 22], [177, 52], [17, 119], [188, 130]].map(([x, y], i) => (
+        <motion.path key={x} d={`M${x} ${y}l-5 12`} stroke="#A8BDED" strokeLinecap="round" strokeWidth="6"
+          initial={from({ x: 5, y: -15, opacity: 0 })} animate={{ x: 0, y: 0, opacity: 1 }} transition={t(i * 0.13, 0.6)} />
+      ))}
+      <path d="M100 149V25" fill="none" stroke={C.deep} strokeWidth="6" strokeLinecap="round" />
+      <motion.g initial={from({ scaleX: 0.16, y: 14 })} animate={{ scaleX: 1, y: 0 }} transition={t(0.1, 0.55)} style={{ originX: '100px' }}>
+        <path d="M16 93C25 11 175 11 184 93Q160 76 139 93H61Q40 76 16 93" fill={C.rose} />
+        <path d="M61 93Q64 44 100 32Q136 44 139 93Q100 74 61 93" fill={C.pink} />
+        <path d="M42 61Q48 53 59 49" stroke={C.blush} strokeWidth="6" strokeLinecap="round" fill="none" />
+      </motion.g>
+      <g transform="translate(66 144)">
+        <motion.g initial={from({ x: -22 })} animate={{ x: 0 }} transition={t(0.45, 0.7)}><Chick color="#FFDA83" /></motion.g>
+      </g>
+      <g transform="translate(134 144) scale(-1 1)">
+        <motion.g initial={from({ x: -22 })} animate={{ x: 0 }} transition={t(0.45, 0.7)}><Chick color={C.lilac} /></motion.g>
+      </g>
+      <g transform="translate(100 109)">
+        <motion.path d={HEART} fill={C.deep} initial={from({ opacity: 0, scale: 0, y: 15 })}
+          animate={from.k({ opacity: 1, scale: [0, 1.25, 1], y: 0 }, { opacity: 1, scale: 1, y: 0 })} transition={t(1.05, 0.5)} />
+      </g>
+    </Frame>
+  )
+}
+
 export const scenes: Record<GestureId, (props: SceneProps) => ReactNode> = {
+  tea: Tea,
+  miss: Miss,
+  umbrella: Umbrella,
   hands: Hands,
   blanket: Blanket,
   cheer: Cheer,

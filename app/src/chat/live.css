@@ -15,7 +15,10 @@
   flex: 1;
   padding-bottom: 16px;
 }
-.live .bubble {
+/* Поля истории тоже входят в строку. Ширина пузырька и положение текста сохраняются. */
+.live .row {
+  margin-inline: -12px;
+  padding-inline: 12px;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;

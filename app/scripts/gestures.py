@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 from history_fixture import server_for
 
 signs = ['hug', 'kiss', 'heartbeat', 'hands', 'tulip', 'sun', 'letter', 'butterflies',
-         'blanket', 'cheer', 'proud', 'forever', 'flame', 'openwhen']
+         'blanket', 'cheer', 'proud', 'forever', 'tea', 'miss', 'umbrella', 'flame', 'openwhen']
 rows = [dict(id=f'm{i}', seq=i, author='b', kind='text', text=f'Строка {i}',
              createdAt=1700000000000 + i * 60000, readBy=['a', 'b'], reactions={})
         for i in range(1, 10001)]
@@ -68,6 +68,14 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
             assert p.evaluate("light === document.querySelector('.gesture-rays')")
             check(p, True)
         close(p)
+        if sign == 'umbrella':
+            row = p.locator('.history .row').last
+            row.scroll_into_view_if_needed()
+            box = row.bounding_box()
+            p.touchscreen.tap(370, box['y'] + box['height'] / 2)
+            p.locator('.menu-preview').get_by_text('Тест umbrella', exact=True).wait_for()
+            p.touchscreen.tap(4, 10)
+            p.locator('.menu-layer').wait_for(state='detached')
         print(sign, 'OK')
 
     for via_home in (False, True):
@@ -88,7 +96,7 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
             p.locator('.love-sheet').wait_for(state='detached')
         else:
             p.locator('.love-shortcut').click()
-        p.locator('.love-card-title', has_text='Обнимашки').first.click()
+        p.locator('.love-card-title', has_text='Чаёк' if via_home else 'Скучаю').first.click()
         p.locator('.love-actions .pill-btn').click()
         check(p, False)
         p.locator('.history').wait_for()
