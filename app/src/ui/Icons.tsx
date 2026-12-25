@@ -35,6 +35,12 @@ const paths = {
     </>
   ),
   clip: <path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />,
+  keyboard: (
+    <>
+      <rect x="2" y="4" width="20" height="16" rx="4" />
+      <path d="M5.5 8h.1M8.75 8h.1M12 8h.1M15.25 8h.1M18.5 8h.1M7 12h.1M10.3 12h.1M13.6 12h.1M17 12h.1M8 16h8" />
+    </>
+  ),
   camera: (
     <>
       <circle cx="12" cy="12" r="8.5" />
@@ -46,11 +52,21 @@ const paths = {
   slash: <path d="m4 4 16 16" />,
   flipCamera: <path d="M5 8a8 8 0 0 1 13-2l2 3M20 4v5h-5m4 7a8 8 0 0 1-13 2l-2-3m0 5v-5h5" />,
   back: <path d="M15 5 8 12l7 7" />,
+  download: <path d="M12 3v12m-5-5 5 5 5-5M4 15v2.5a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V15" />,
   play: <path d="M8 5.5v13l10.5-6.5Z" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   checks: <path d="m2.5 12.5 4.5 4.5 9.5-9.5M12 16l1 1 9.5-9.5" />,
   reply: <path d="M9.5 7 4 12l5.5 5M4 12h10a6 6 0 0 1 6 6v1" />,
+  forward: <path d="m14 4 7 6.5-7 6.5v-4c-5 0-8.5 2-11 6 .5-7 4-11 11-11Z" />,
+  pin: <path d="m3 21 6.5-6.5M5 10l9 9 1-3.5 4-4 1.5-.5a1 1 0 0 0 .4-1.7L14.7 3a1 1 0 0 0-1.7.4L12.5 5l-4 4Z" />,
   edit: <path d="M4 20h4L19.5 8.5a2.8 2.8 0 0 0-4-4L4 16Z" />,
+  pencil: (
+    <g className="pencil">
+      <path d="m2.8 21.2 1.5-6.3L15.6 3.6a2.4 2.4 0 0 1 3.4 0L20.4 5a2.4 2.4 0 0 1 0 3.4L9.1 19.7Z" />
+      <path d="m13.3 5.9 4.8 4.8M4.3 14.9l4.8 4.8" />
+      <path d="m2.8 21.2.7-3 2.3 2.3Z" fill="currentColor" stroke="none" />
+    </g>
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="3" />

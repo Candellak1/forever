@@ -1,18 +1,14 @@
+import { voiceMime } from './voiceMime'
+import { buzz } from '../app/haptics'
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { markHeard, signalRecording, useChat, type ChatMsg } from '../data/chat'
-import { currentPrefs } from '../app/prefs'
 import { markSeen, useSeen } from '../data/seen'
 import { Icon } from '../ui/Icons'
 import { useAttachment } from './useAttachment'
 import { announcePlayback, PlaybackBar, PLAYBACK_START } from './PlaybackBar'
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-
-function pickMime() {
-  const options = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm']
-  return options.find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(t))
-}
 
 type VoiceProps = { onStart: () => void; onSend: (blob: Blob, duration: number, wave?: string) => void; onError: (text: string) => void }
 
@@ -86,7 +82,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
       if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
       current.stream?.getTracks().forEach(track => track.stop())
       setMode('idle')
-      if (animate) navigator.vibrate?.(25)
+      if (animate) buzz(25)
     } else {
       setMode('finishing')
       if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
@@ -150,7 +146,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
     setLive([])
     setPaused(false)
     setMode(locked ? 'locked' : 'held')
-    navigator.vibrate?.(12)
+    buzz(12)
     onStart()
     const fail = () => {
       if (session.current !== current) return
@@ -174,7 +170,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
       } catch {
         /* без живой волны запись всё равно идёт */
       }
-      const mimeType = pickMime()
+      const mimeType = voiceMime()
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
       const chunks: Blob[] = []
       current.recorder = recorder
@@ -269,7 +265,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
         else if (up >= LOCK_AT) {
           suppressClick.current = true
           current.locked = true
-          navigator.vibrate?.(15)
+          buzz(15)
           setDrag({ x: 0, y: 0 })
           setMode('locked')
         }
@@ -506,6 +502,6 @@ export function VoiceBubble({ m, enabled = true, onVoice }: { m: ChatMsg; enable
     sender={mine ? me.name : partner.name} createdAt={m.createdAt} unheard={!heard && !mine && Boolean(m.mediaId)} onPlay={() => {
     onVoice?.(m.id)
     markSeen(m.id)
-    if (currentPrefs().heard) markHeard(m.id)
+    markHeard(m.id)
   }} />
 }

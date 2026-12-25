@@ -1,11 +1,14 @@
+import { buzz, nativeSwitch } from '../app/haptics'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { currentPrefs } from '../app/prefs'
 import { useBack } from '../app/back'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GlossyHeart, SOLID_HEART_PATH, SolidHeart, Wordmark } from '../brand/Brand'
 import { Sky } from '../app/Sky'
 import { dayTime, greeting } from '../app/season'
-import { HomeCounter, useHomePhrase } from '../app/Boxes'
+import { MeetingCountdown } from '../app/Plans'
+import { HomeCounter, HomePhrase } from '../app/Boxes'
 import { AnimatedEmoji } from '../chat/Reactions'
 import { sendTouch, setMood, useChat } from '../data/chat'
 import { moodInfo, moods, type MoodId } from '../data/moods'
@@ -40,7 +43,11 @@ export function TabBar({
 }) {
   const [localActive, setLocalActive] = useState<TabId>('home')
   const active = activeProp ?? localActive
-  const setActive = (t: TabId) => (onChange ? onChange(t) : setLocalActive(t))
+  const setActive = (t: TabId) => {
+    if (t !== active) buzz(7)
+    if (onChange) onChange(t)
+    else setLocalActive(t)
+  }
   return (
     <nav className={`tabbar nav-${variant} ${glass ? 'glass' : ''}`} aria-label="Разделы">
       {tabs.map((t) => {
@@ -66,7 +73,6 @@ export function TabBar({
 
 const initial = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? '♡'
 const HEART = 'M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z'
-const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern)
 
 function Avatar({ name, photo, side, live }: { name: string; photo?: string; side: 'a' | 'b'; live: boolean }) {
   return (
@@ -103,7 +109,11 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
 
   useEffect(() => onActive(active), [active, onActive])
 
-  // Получатель чувствует ритм сердца (Android). На iPhone браузер вибрацию не поддерживает.
+  const useSwitch = nativeSwitch && currentPrefs().haptics
+  const Heart = useSwitch ? 'span' : 'button'
+  const label = 'Сердце. Зажми, чтобы коснуться'
+
+  // Повторяющийся ритм доступен только с Vibration API.
   useEffect(() => {
     if (!receiving) return
     buzz([70, 120, 70])
@@ -120,7 +130,7 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
       held.current = true
       setHolding(true)
       sendTouch(true)
-      buzz(15)
+      buzz([22, 85, 32])
       if (!hinted) {
         setHinted(true)
         try {
@@ -137,7 +147,10 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
       held.current = false
       setHolding(false)
       sendTouch(false)
-    } else if (tap) setBeats((b) => b + 1)
+    } else if (tap) {
+      buzz([14, 65, 22])
+      setBeats((b) => b + 1)
+    }
   }
   useEffect(() => () => {
     window.clearTimeout(timer.current)
@@ -157,10 +170,10 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
 
   return (
     <>
-      <button
+      <Heart
         className={`hero-heart ${active ? 'active' : ''}`}
         data-home-heart
-        aria-label="Сердце. Зажми, чтобы коснуться"
+        aria-label={useSwitch ? undefined : label}
         onPointerDown={start}
         onPointerUp={() => stop(true)}
         onPointerLeave={() => stop(false)}
@@ -174,6 +187,7 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
         onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && stop(true)}
         onContextMenu={(e) => e.preventDefault()}
       >
+        {useSwitch && <input className="heart-switch" type="checkbox" {...{ switch: '' }} role="button" aria-label={label} />}
         {active && !reduce && (
           <span className="touch-waves" aria-hidden>
             {[0, 0.55, 1.1].map((delay) => (
@@ -205,7 +219,7 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
             </span>
           )}
         </AnimatePresence>
-      </button>
+      </Heart>
       <p className="touch-note" aria-live="polite">
         <AnimatePresence mode="wait">
           {note && (
@@ -229,6 +243,11 @@ function ago(at: number) {
 // Выбор своего настроения. Видно обоим, через сутки исчезает само.
 function MoodSheet({ current, onClose }: { current: MoodId | null; onClose: () => void }) {
   useBack(true, onClose)
+  const grid = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const selected = grid.current?.querySelector<HTMLElement>('.on')
+    if (selected && grid.current) grid.current.scrollTop = selected.offsetTop - grid.current.offsetTop - grid.current.clientHeight / 2 + selected.clientHeight / 2
+  }, [])
   const [picked, setPicked] = useState<MoodId | null>(current)
   const [error, setError] = useState('')
   const choose = async (id: MoodId | null) => {
@@ -262,7 +281,7 @@ function MoodSheet({ current, onClose }: { current: MoodId | null; onClose: () =
             <Icon name="close" />
           </button>
         </header>
-        <div className="mood-grid" role="radiogroup" aria-label="Настроение">
+        <div ref={grid} className="mood-grid" role="radiogroup" aria-label="Настроение">
           {moods.map((m) => {
             const on = picked === m.id
             return (
@@ -300,6 +319,8 @@ export function HomeScreen({
   partnerName = demoPartner.name,
   last = { text: 'Как спалось?', time: '10:29', mine: false },
   unread = 0,
+  updateCard,
+  hasUpdate,
   onSettings,
   onLove,
   onChat,
@@ -312,6 +333,8 @@ export function HomeScreen({
   partnerName?: string
   last?: HomeLast
   unread?: number
+  updateCard?: ReactNode
+  hasUpdate?: boolean
   onSettings?: () => void
   onLove?: () => void
   onChat?: () => void
@@ -323,7 +346,6 @@ export function HomeScreen({
   const mine = chat.moods[chat.me.id]
   const theirMood = moodInfo(theirs)
   const myMood = moodInfo(mine)
-  const homePhrase = useHomePhrase()
 
   return (
     <div className={`home-shell ${glass ? 'glass' : ''}`}>
@@ -332,13 +354,15 @@ export function HomeScreen({
         <Wordmark size={32} />
         <button className="icon-btn home-gear" aria-label="Настройки" onClick={onSettings}>
           <Icon name="settings" size={22} />
+          {hasUpdate && <span className="update-dot" aria-hidden="true" />}
         </button>
       </header>
 
-      <main className="home-main">
+      <main className={updateCard ? 'home-main with-release' : 'home-main'}>
         <p className="home-greet">
           {greeting[dayTime()]}, {meName}
         </p>
+        {updateCard}
 
         <section className={`hero pane ${touching ? 'touching' : ''}`} aria-label={`${meName} и ${partnerName}`}>
           <div className="pair">
@@ -347,8 +371,11 @@ export function HomeScreen({
             <Avatar name={partnerName} side="b" live={live} />
           </div>
           <p className="motto brand-italic">Вместе навсегда</p>
-          <p className="hero-line">{homePhrase ?? 'Неважно где. Главное — друг у друга.'}</p>
-          <HomeCounter />
+          <HomePhrase />
+          <div className="home-counters">
+            <HomeCounter />
+            <MeetingCountdown home />
+          </div>
         </section>
 
         <section className="pulse pane" aria-label="Сейчас в доме">

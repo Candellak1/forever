@@ -437,8 +437,18 @@
 .letter-row small {
   color: var(--muted);
 }
+.letter-voice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.letter-voice audio { width: 100%; min-width: 0; }
+.letter-voice button { flex: none; }
+.letter-paper .letter-voice { margin-block: 12px; color-scheme: light; }
 .letter-write {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   justify-items: stretch;
 }

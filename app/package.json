@@ -34,6 +34,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "emoji-datasource-apple": "^16.0.0",
     "emojibase-data": "^18.0.0",
+    "fflate": "0.8.2",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"

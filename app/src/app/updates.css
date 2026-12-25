@@ -1,0 +1,137 @@
+.home-gear { position: relative; }
+.update-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--pane-solid);
+  border-radius: 50%;
+  background: linear-gradient(140deg, #ffd3df, #ff78ae 70%, #ce457f);
+  box-shadow: 0 0 10px #ff86b956;
+}
+
+/* Оставляем прокрутку над навигацией, даже если на главной есть ещё и настроение партнёра. */
+.app-page:has(.home-update) {
+  height: calc(100dvh - 74px - max(12px, env(safe-area-inset-bottom, 0px)));
+  min-height: 0;
+  padding-bottom: 0;
+  overflow-y: auto;
+}
+.app-page .home-shell:has(.home-update) { min-height: 100%; }
+.home-main.with-release { gap: 13px; padding-bottom: 12px; }
+.with-release .hero.pane { padding-block: 21px 15px; }
+.with-release .hero .home-counters { margin-top: 13px; }
+@media (max-height: 795px) {
+  .home-main.with-release { gap: 10px; }
+  .with-release .hero.pane { padding-block: 14px 12px; }
+  .with-release .hero .home-counters { margin-top: 9px; }
+  .with-release .avatar-orbit { width: 84px; height: 84px; }
+  .with-release .avatar-face { width: 72px; height: 72px; }
+  .with-release .hero-heart { margin-top: 6px; }
+  .with-release .pulse-row { min-height: 56px; padding-block: 6px; }
+  .with-release .love-btn { min-height: 52px; }
+}
+
+.home-update.pane {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 25px;
+  line-height: 1.35;
+}
+.glass .home-update.pane {
+  background: radial-gradient(130px 82px at 7% 0%, var(--pill), transparent), var(--pane);
+}
+.home-update > *, .release-panel > * { position: relative; }
+.release-details {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  text-align: left;
+  min-height: 46px;
+  gap: 11px;
+}
+.release-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: linear-gradient(153deg, #ffcee44f, transparent), var(--pill);
+  box-shadow: inset 0 1px 1px #ffedf84a;
+  color: var(--button);
+}
+:root[data-theme='dark'] .release-icon { color: var(--ink); }
+.home-update b { font-weight: 600; }
+.home-update small {
+  display: flex;
+  align-items: center;
+  color: color-mix(in srgb, var(--word) 65%, var(--ink));
+  font-size: 13px;
+  margin-top: 1px;
+}
+.release-details small svg { transform: rotate(180deg); }
+.pill-btn.release-action {
+  flex: none;
+  margin-left: auto;
+  min-height: 44px;
+  padding: 8px 16px;
+  font-size: 14px;
+  box-shadow: inset 0 1px 0 #fff6, 0 3px 14px #c052851f;
+}
+:root[data-theme='dark'] .release-action { background: linear-gradient(125deg, #f8b4d2, #e889b1); }
+.release-action:disabled { opacity: .65; }
+@media (max-width: 359px) {
+  .home-update .release-icon { display: none; }
+  .home-update .release-action { padding-inline: 12px; }
+  .with-release .hero-line { font-size: 13px; }
+  .with-release .pulse-row { gap: 8px; padding-inline: 6px; }
+  .with-release .pulse-text strong { font-size: 14px; }
+}
+
+.release-panel.pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(56px, 20vw, 82px);
+  column-gap: 6px;
+  padding: 18px 19px 17px;
+  background: radial-gradient(150px 140px at 86% 20%, #ffa6d442, transparent), var(--pane-solid);
+}
+.glass .release-panel.pane {
+  background: radial-gradient(150px 140px at 86% 20%, #ffa6d442, transparent), var(--pane);
+}
+:root[data-theme='dark'] .glass .release-panel.pane {
+  background: radial-gradient(150px 140px at 86% 20%, #ffa6d442, transparent), linear-gradient(135deg, #a9567c69, #86436f3b);
+}
+.release-panel svg {
+  grid-area: 1 / 2 / 3;
+  width: 110%;
+  justify-self: center;
+  align-self: center;
+  color: var(--ink);
+  filter: drop-shadow(0 1px 10px #ffaaca45);
+}
+.release-panel h2 {
+  color: var(--word);
+  font-size: clamp(20px, 5.75vw, 24px);
+  line-height: 1.28;
+  font-weight: 400;
+}
+@media (max-width: 359px) {
+  .release-panel h2 { grid-column: 1 / -1; }
+  .release-panel svg { grid-area: 2 / 2; }
+}
+.release-panel p {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.release-panel [role='status'] { grid-column: 1 / -1; font-weight: 600; }
+.release-panel .release-action {
+  grid-column: 1 / -1;
+  margin: 16px 0 0;
+  font-size: 15px;
+}

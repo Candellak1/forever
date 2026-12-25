@@ -1,3 +1,4 @@
+import { doneField, doneText, finishInput } from './finishInput'
 import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DraftPhoto } from './DraftPhoto'
@@ -50,6 +51,7 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
   const chars = paragraphs.join(' ').length
 
   const save = async () => {
+    finishInput()
     setError('')
     if (!paragraphs.length) return setError('Напиши хотя бы один абзац письма')
     setState('saving')
@@ -69,22 +71,22 @@ function GiftEditor({ onPreview }: { onPreview: () => void }) {
     <div className="admin-form">
       <label className="admin-field">
         <span>Обращение на коробочке и в письме</span>
-        <input value={title} maxLength={80} placeholder="Для моей Алёнушки" onChange={(e) => setTitle(e.target.value)} />
+        <input {...doneField} value={title} maxLength={80} placeholder="Для тебя" onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className="admin-field">
         <span>Строчка под обращением</span>
-        <input value={lead} maxLength={300} placeholder="Открой, когда будешь готова ♡" onChange={(e) => setLead(e.target.value)} />
+        <input {...doneField} value={lead} maxLength={300} placeholder="Открой, когда будешь готова ♡" onChange={(e) => setLead(e.target.value)} />
       </label>
       <label className="admin-field">
         <span>Письмо <small>абзацы через пустую строку</small></span>
-        <textarea rows={10} value={letter} onChange={(e) => setLetter(e.target.value)} placeholder={'Первый абзац…\n\nВторой абзац…'} />
+        <textarea {...doneText} rows={10} value={letter} onChange={(e) => setLetter(e.target.value)} placeholder={'Первый абзац…\n\nВторой абзац…'} />
         <small className={`admin-count ${chars > 1400 ? 'long' : ''}`}>
           {paragraphs.length} абз. · {chars} знаков{chars > 1400 ? ' — длинновато для одного экрана, но прокрутка есть' : ' · лучше всего 600–1200'}
         </small>
       </label>
       <label className="admin-field">
         <span>Подпись</span>
-        <input value={signature} maxLength={80} placeholder="Твой Серёжа" onChange={(e) => setSignature(e.target.value)} />
+        <input {...doneField} value={signature} maxLength={80} placeholder="Твоя подпись" onChange={(e) => setSignature(e.target.value)} />
       </label>
       <div className="admin-photo">
         {photo ? <DraftPhoto blob={photo} alt="Фото в письме" /> : photoId ? <GiftPhoto mediaId={photoId} /> : null}

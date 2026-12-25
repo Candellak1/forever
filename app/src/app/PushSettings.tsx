@@ -97,7 +97,7 @@ export function PushSettings() {
 
   return <section className="push-settings" aria-label="Уведомления">
     <p className="set-label">Уведомления</p>
-    <p className="set-note">Начало сообщения видно и на экране блокировки. В открытом чате новые сообщения видны сразу.</p>
+    <p className="set-note">Уведомления о сообщениях, реакциях и общих событиях. Текст переписки, писем и заметок скрыт.</p>
     {ready && <div className="push-actions">
       <button className="pill-btn" disabled={busy} onClick={change}>{ready.enabled ? 'Выключить' : 'Включить'}</button>
       {ready.enabled && <button className="push-test" disabled={busy} onClick={test}>Отправить тест</button>}

@@ -1,3 +1,4 @@
+import { doneField, doneText, finishInput } from './finishInput'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { DraftPhoto } from './DraftPhoto'
@@ -86,6 +87,7 @@ export function BoxEditor({ start, onClose }: { start: Draft; onClose: () => voi
   const ready = draft.kind === 'date' ? Boolean(draft.date) : draft.kind === 'phrase' ? Boolean(draft.text.trim()) : Boolean(photo || existing?.mediaId || existing?.localUrl)
 
   const save = async () => {
+    finishInput()
     if (!ready || busy) return
     setBusy(true)
     setError('')
@@ -122,12 +124,12 @@ export function BoxEditor({ start, onClose }: { start: Draft; onClose: () => voi
         {draft.kind === 'phrase' && (
           <label className="memory-field">
             <span>Фраза</span>
-            <textarea rows={3} maxLength={600} value={draft.text} placeholder="Наша фраза, шутка или словечко" onChange={(e) => patch({ text: e.target.value })} />
+            <textarea {...doneText} rows={3} maxLength={600} value={draft.text} placeholder="Наша фраза, шутка или словечко" onChange={(e) => patch({ text: e.target.value })} />
           </label>
         )}
         <label className="memory-field">
           <span>{draft.kind === 'date' ? 'Название' : draft.kind === 'phrase' ? 'Чьи слова или когда (по желанию)' : 'Подпись (по желанию)'}</span>
-          <input value={draft.kind === 'photo' ? draft.text : draft.title} maxLength={80}
+          <input {...doneField} value={draft.kind === 'photo' ? draft.text : draft.title} maxLength={80}
             placeholder={draft.kind === 'date' ? 'Вместе, Первая встреча, Знакомство…' : draft.kind === 'phrase' ? 'Алёнушка, весна 2025' : 'Наш лучший день'}
             onChange={(e) => (draft.kind === 'photo' ? patch({ text: e.target.value }) : patch({ title: e.target.value }))} />
         </label>
@@ -185,26 +187,26 @@ function DateCard({ box, onOpen, i }: { box: Box; onOpen: () => void; i: number 
   )
 }
 
-function AddTile({ label, onClick, wide }: { label: string; onClick: () => void; wide?: boolean }) {
+function AddTile({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <motion.button type="button" className={`box-add ${wide ? 'wide' : ''}`} onClick={onClick} whileTap={{ scale: 0.96 }}>
+    <motion.button type="button" className="box-add" onClick={onClick} whileTap={{ scale: 0.96 }}>
       <Icon name="plus" size={22} />
       <span>{label}</span>
     </motion.button>
   )
 }
 
-/** «Наше» в «Памяти»: общее фото и памятные даты со счётчиками. */
+/** Общее фото и памятные даты со счётчиками в «Памяти». */
 export function OurSection() {
   const { boxes } = useChat()
   const [editing, setEditing] = useState<Draft | null>(null)
   const dates = boxes.filter((b) => b.kind === 'date' && b.date).sort((a, b) => (a.date! < b.date! ? -1 : 1))
   const photo = [...boxes].reverse().find((b) => b.kind === 'photo')
   return (
-    <section className="our" aria-label="Наше">
-      <h2 className="section-h">Наше</h2>
+    <section className="our" aria-labelledby="our-photo-title">
+      <h2 id="our-photo-title" className="section-h">Наше фото</h2>
       {photo ? (
-        <motion.button type="button" className="polaroid our-photo" onClick={() => setEditing(draftFor('photo', photo))} whileTap={{ scale: 0.97 }}>
+        <motion.button type="button" className="polaroid our-photo" aria-label={photo.text || 'Изменить общее фото'} onClick={() => setEditing(draftFor('photo', photo))} whileTap={{ scale: 0.97 }}>
           <span className="tape" aria-hidden />
           <span className="polaroid-photo"><BoxPhoto box={photo} /></span>
           {photo.text && <span className="polaroid-caption">{photo.text}</span>}
@@ -221,30 +223,6 @@ export function OurSection() {
         <AddTile label={dates.length ? 'Ещё дата' : 'Добавить дату'} onClick={() => setEditing({ ...draftFor('date'), featured: !dates.some((d) => d.featured) })} />
       </div>
       {!dates.length && <p className="our-hint">Знакомство, первая встреча, день, когда стали парой — счётчик посчитает дни сам.</p>}
-      <AnimatePresence>{editing && <BoxEditor key="edit" start={editing} onClose={() => setEditing(null)} />}</AnimatePresence>
-    </section>
-  )
-}
-
-/** «Наши словечки» в «Любви»: фразы и шутки, понятные только вам двоим. */
-export function PhrasesSection() {
-  const chat = useChat()
-  const [editing, setEditing] = useState<Draft | null>(null)
-  const phrases = chat.boxes.filter((b) => b.kind === 'phrase').sort((a, b) => b.createdAt - a.createdAt)
-  return (
-    <section className="our" aria-label="Наши словечки">
-      <h2 className="section-h">Наши словечки</h2>
-      <div className="our-phrases">
-        {phrases.map((box, i) => (
-          <motion.button key={box.id} type="button" className={`box-phrase pane ${box.featured ? 'featured' : ''}`} onClick={() => setEditing(draftFor('phrase', box))}
-            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 6) * 0.04 }} whileTap={{ scale: 0.97 }}>
-            <span className="box-phrase-mark brand-italic" aria-hidden>“</span>
-            <span className="box-phrase-text brand-italic">{box.text}</span>
-            <small>{box.title || (box.author === chat.me.id ? chat.me.name : chat.partner.name)}{box.featured ? ' · на главном ♡' : ''}</small>
-          </motion.button>
-        ))}
-        <AddTile wide label={phrases.length ? 'Ещё словечко' : 'Добавить вашу фразу'} onClick={() => setEditing(draftFor('phrase'))} />
-      </div>
       <AnimatePresence>{editing && <BoxEditor key="edit" start={editing} onClose={() => setEditing(null)} />}</AnimatePresence>
     </section>
   )
@@ -338,8 +316,18 @@ export function HomeCounter() {
   )
 }
 
-/** Фраза, отмеченная «на главном», заменяет строчку под девизом. */
-export function useHomePhrase() {
+/** Ранее выбранную фразу можно изменить или снять с главного экрана. */
+export function HomePhrase() {
   const { boxes } = useChat()
-  return boxes.find((b) => b.kind === 'phrase' && b.featured)?.text
+  const phrase = boxes.find(b => b.kind === 'phrase' && b.featured)
+  const [editing, setEditing] = useState(false)
+  if (!phrase) return <p className="hero-line">Неважно где. Главное — друг у друга.</p>
+  return (
+    <>
+      <button type="button" className="hero-line" onClick={() => setEditing(true)}>{phrase.text}</button>
+      <AnimatePresence>
+        {editing && <BoxEditor key={phrase.id} start={draftFor('phrase', phrase)} onClose={() => setEditing(false)} />}
+      </AnimatePresence>
+    </>
+  )
 }

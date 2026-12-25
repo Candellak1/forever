@@ -1,3 +1,4 @@
+import { doneField, finishInput } from './finishInput'
 import { useOpaqueSlide } from './coverage'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -8,8 +9,10 @@ import { renameMe, setProfilePhoto, useChat } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { PushSettings } from './PushSettings'
+import { SettingsUpdate } from './UpdateCards'
 import type { AppUpdate } from './useAppUpdate'
-import { setPrefs, setWallPhoto, usePrefs, useWallPhoto, type ThemePref } from './prefs'
+import { buzz, nativeSwitch } from './haptics'
+import { currentPrefs, setPrefs, setWallPhoto, usePrefs, useWallPhoto, type ThemePref } from './prefs'
 import { ChatWallpaper, wallpapers } from './Wallpaper'
 import './settings.css'
 
@@ -36,7 +39,8 @@ function Toggle({ title, note, checked, onChange }: { title: string; note: strin
         <b>{title}</b>
         <small>{note}</small>
       </span>
-      <input type="checkbox" className="set-switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="set-switch" {...(nativeSwitch && currentPrefs().haptics ? { switch: '' } : {})}
+        checked={checked} onChange={(e) => { onChange(e.target.checked); buzz(9) }} />
     </label>
   )
 }
@@ -48,6 +52,7 @@ function NameEditor() {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const save = async () => {
+    finishInput()
     setError('')
     try {
       await renameMe(value)
@@ -71,7 +76,7 @@ function NameEditor() {
         >
           <label>
             <span className="sr-only">Твоё имя</span>
-            <input autoFocus value={value} maxLength={32} onChange={(e) => setValue(e.target.value)} />
+            <input {...doneField} autoFocus value={value} maxLength={32} onChange={(e) => setValue(e.target.value)} />
           </label>
           <div className="name-actions">
             <button type="button" className="quiet-link" onClick={() => (setEditing(false), setValue(chat.me.name), setError(''))}>
@@ -238,12 +243,13 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
         <h1 className="brand-italic">Настройки</h1>
       </header>
       <div className="settings-scroll">
+        {update.available && <SettingsUpdate update={update} onUpdate={onUpdate} />}
         <Section title="Профиль">
           <NameEditor />
           {mode === 'server' && <ProfilePhotoPicker />}
         </Section>
 
-        {update.buildLabel && (
+        {update.buildLabel && !update.available && (
           <Section title="Обновления">
             <div className="set-row set-update">
               <span>
@@ -260,7 +266,7 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
               </span>
               <button className="pill-btn small" type="button" onClick={onUpdate}
                 disabled={update.status === 'installing' || update.status === 'checking'}>
-                {update.available ? 'Обновить Forever' : 'Проверить'}
+                Проверить
               </button>
             </div>
           </Section>
@@ -277,6 +283,10 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
             ))}
           </div>
           <Toggle title="Жидкое стекло" note="Полупрозрачные панели с размытием и бликом" checked={prefs.glass} onChange={(glass) => setPrefs({ glass })} />
+          <Toggle title="Тактильный отклик" note="Лёгкая вибрация при касаниях на поддерживаемых устройствах" checked={prefs.haptics} onChange={(haptics) => {
+            setPrefs({ haptics })
+            if (!haptics) buzz(0)
+          }} />
           <Toggle title="Живой фон" note="Небо по времени суток и сезонные частицы. Выключи — всё станет спокойным" checked={prefs.live} onChange={(live) => setPrefs({ live })} />
         </Section>
 
@@ -286,7 +296,6 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
 
         <Section title="Переписка">
           <Toggle title="Эффекты на слова" note="Во входящих сообщениях «люблю» — сердечки, «скучаю» — летящие сердца, «с Новым годом» — салют" checked={prefs.effects} onChange={(effects) => setPrefs({ effects })} />
-          <Toggle title="Сообщать о прослушивании" note="Когда ты включаешь голосовое, у отправителя появляется ♥" checked={prefs.heard} onChange={(heard) => setPrefs({ heard })} />
         </Section>
 
         <Section title="Уведомления">{mode === 'server' ? <PushSettings /> : <p className="set-note in-card">Уведомления настраиваются, когда Forever открыт по личной ссылке.</p>}</Section>

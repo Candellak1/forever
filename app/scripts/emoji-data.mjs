@@ -2,7 +2,7 @@
 // Источник названий — emojibase-data (MIT). Картинки — набор Apple из emoji-datasource-apple:
 // изображения © Apple, разрешены только для некоммерческого использования (личное приложение на двоих).
 // Берём эмодзи до версии 15.0 и только те, для которых есть картинка.
-// Запуск: node scripts/emoji-data.mjs → src/chat/emoji-data.json и src/chat/apple-codes.json
+// Запуск: node scripts/emoji-data.mjs → src/chat/{emoji-data,emoji-tones,apple-codes}.json
 import { existsSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
@@ -26,5 +26,19 @@ const out = groups.map(([g, title]) => ({
     .map((e) => [e.unicode, [e.label, ...(e.tags ?? [])].join(' ').toLowerCase()]),
 }))
 writeFileSync(new URL('../src/chat/emoji-data.json', import.meta.url), JSON.stringify(out))
+
+// Составные эмодзи могут менять сразу два символа. Готовые последовательности берём из набора.
+const unicode = (entry) => String.fromCodePoint(...entry.unified.split('-').map(part => parseInt(part, 16)))
+const tones = []
+for (const emoji of apple) {
+  const variants = emoji.skin_variations
+  if (!variants || !emoji.has_img_apple) continue
+  for (const variant of Object.values(variants)) {
+    if (variant.has_img_apple) codes.add(variant.image.replace('.png', ''))
+  }
+  const row = ['1F3FB', '1F3FC', '1F3FD', '1F3FE', '1F3FF'].map(t => variants[t] ?? variants[t + '-' + t])
+  if (row.every(v => v?.has_img_apple && imageFor(unicode(v)))) tones.push([unicode(emoji), ...row.map(unicode)])
+}
+writeFileSync(new URL('../src/chat/emoji-tones.json', import.meta.url), JSON.stringify(tones))
 writeFileSync(new URL('../src/chat/apple-codes.json', import.meta.url), JSON.stringify([...codes].filter((c) => existsSync(new URL(c + '.png', imgDir))).sort()))
 console.log(out.map((g) => `${g.title}: ${g.list.length}`).join(', '), '· картинок:', codes.size)

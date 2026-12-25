@@ -1,6 +1,7 @@
-// Каталог знаков внимания (DESIGN.md → «Язык любви»). Состав уточнён владельцем 2026-12-07.
+// Каталог знаков внимания (DESIGN.md → «Язык любви»).
 export type GestureId =
   | 'hug' | 'kiss' | 'heartbeat' | 'hands' | 'tulip' | 'night' | 'sun' | 'letter' | 'butterflies' | 'blanket' | 'cheer' | 'proud' | 'forever'
+  | 'tea' | 'miss' | 'umbrella'
   | 'teddy' | 'surprise' | 'magic'
   | 'flame' | 'openwhen'
 
@@ -23,6 +24,9 @@ export const gestures: Gesture[] = [
 
 // Убранные из каталога знаки: остаются только для старых сообщений в истории.
 const retired: Gesture[] = [
+  { id: 'tea', title: 'Чаёк', phrase: 'Наливаю тебе чашечку тепла', burst: ['☕', '🍪', '🤎'] },
+  { id: 'miss', title: 'Скучаю', phrase: 'Вот бы сейчас оказаться рядом с тобой', burst: ['💌', '☁️', '💕'] },
+  { id: 'umbrella', title: 'Под зонтом', phrase: 'Вместе с тобой и дождь в радость', burst: ['☔', '💧', '💜'] },
   { id: 'teddy', title: 'Мишутка', phrase: '', burst: ['🧸', '💗', '✨'] },
   { id: 'surprise', title: 'Сюрприз', phrase: '', burst: ['🎁', '🎉', '✨'] },
   { id: 'magic', title: 'Волшебство', phrase: '', burst: ['✨', '💫', '⭐'] },

@@ -25,9 +25,9 @@ const CONFIG_FILE = join(DATA, 'config.json')
 
 const MAX_TEXT = 4000
 // Настроения из src/data/moods.ts.
-const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad'])
+const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad', 'grateful', 'near', 'thinking', 'inspired', 'festive', 'drained', 'anxious', 'worried', 'support'])
 const MAX_MEDIA = 25 * 1024 * 1024
-const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
+const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/wav': '.wav', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 
 const hosted = hostedStorage(process.env)
 const push = createPush()
@@ -121,32 +121,43 @@ async function sendPush(entry, payload) {
   return status
 }
 
-const mediaPreview = {
-  photo: 'Фото',
-  video: 'Видео',
-  voice: 'Голосовое сообщение',
-  circle: 'Видеокружок',
-  file: 'Файл',
-  gesture: 'Знак внимания ♡',
+function messageEvent(message) {
+  if (message.kind === 'gesture') {
+    if (message.gesture === 'openwhen') return message.mediaId ? 'voice-letter' : 'letter'
+    return message.gesture === 'flame' ? 'flame' : 'gesture'
+  }
+  if (message.replyTo && message.kind === 'text') return 'reply'
+  return message.kind
 }
 
-// Пока Forever на паузе, второму участнику уведомления не уходят: приложение у него всё равно закрыто.
 const mutedByPause = (memberId) => Boolean(db.paused) && memberId !== OWNER
 
-function notifyPartner(message, owner) {
-  if (!push || mutedByPause(owner) || !subscriptions().some(entry => entry.owner === owner)) return
+// Only event codes go to the push service. IDs used to acknowledge a visible
+// update stay on the authenticated socket, separate from the push payload.
+function notifyPartner(me, event, tab = 'chat', relatedId, newMessage = false) {
+  const owner = partnerOf(me).id
+  if (!push || mutedByPause(owner)) return
+  const targets = subscriptions().filter(entry => entry.owner === owner)
+  if (!targets.length) return
+  const token = newMessage ? relatedId : randomUUID()
   const viewedOn = new Set()
-  pendingPush.set(message.id, { owner, viewedOn })
+  pendingPush.set(token, { owner, viewedOn })
+  if (!newMessage) {
+    for (const ws of sockets) {
+      if (ws.member.id === owner && ws.readyState === 1) ws.send(JSON.stringify({ type: 'push-check', token, tab }))
+    }
+  }
+  const payload = { event, tab }
+  if (event.startsWith('reaction-')) payload.female = publicMember(me).gender === 'f'
   setTimeout(() => {
-    pendingPush.delete(message.id)
-    if (db.messages.find(item => item.id === message.id)?.deleted) return
-    const text = message.text.trim().replace(/\s+/gu, ' ')
-    const characters = Array.from(text)
-    const preview = message.kind === 'text'
-      ? characters.slice(0, 160).join('') + (characters.length > 160 ? '…' : '')
-      : mediaPreview[message.kind] ?? 'Новое сообщение'
-    for (const entry of subscriptions()) {
-      if (entry.owner === owner && !viewedOn.has(entry.id)) void sendPush(entry, { preview })
+    pendingPush.delete(token)
+    if (mutedByPause(owner)) return
+    if (relatedId) {
+      const current = db.messages.findLast(item => item.id === relatedId)
+      if (!current || current.hiddenFor?.includes(owner) || (current.deleted && event !== 'deleted')) return
+    }
+    for (const entry of targets) {
+      if (subscriptions().includes(entry) && !viewedOn.has(entry.id)) void sendPush(entry, payload)
     }
   }, pushAckDelay)
 }
@@ -379,10 +390,12 @@ route('POST', /^\/api\/boxes$/, async (req, res, me) => {
   await save({ boxes: [...boxes, box].slice(-60) })
   pushShared()
   send(res, 200, { box })
+  notifyPartner(me, box.kind === 'date' ? 'date' : box.kind === 'photo' ? 'photo-shared' : 'phrase', 'memory')
 })
 route('DELETE', /^\/api\/boxes\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   if (!(db.boxes ?? []).some((b) => b.id === id)) return send(res, 404, { error: 'Не найдено' })
   await save({ boxes: db.boxes.filter((b) => b.id !== id) })
+  notifyPartner(me, 'box-removed', 'memory')
   pushShared()
   send(res, 200, { ok: true })
 })
@@ -534,8 +547,10 @@ route('POST', /^\/api\/profile$/, async (req, res, me) => {
     patch.name = name
   }
   if (!Object.keys(patch).length) return send(res, 400, { error: 'Нечего сохранять' })
+  const changed = patch.name !== publicMember(me).name
   await save({ profiles: { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], ...patch } } })
   broadcast({ type: 'profile', member: publicMember(me) })
+  if (changed) notifyPartner(me, 'profile', 'home')
   send(res, 200, { member: publicMember(me) })
 })
 
@@ -545,15 +560,26 @@ route('PUT', /^\/api\/profile\/photo$/, async (req, res, me) => {
   if (mediaId !== null && (!media || media.owner !== me.id || !media.type.startsWith('image/'))) {
     return send(res, 400, { error: 'Фото профиля не найдено' })
   }
+  const changed = publicMember(me).avatarMediaId !== mediaId
   await save({ profiles: { ...db.profiles, [me.id]: { ...db.profiles?.[me.id], avatarMediaId: mediaId } } })
   const member = publicMember(me)
   broadcast({ type: 'profile', member })
+  if (changed) notifyPartner(me, mediaId ? 'avatar' : 'avatar-removed', 'home')
   send(res, 200, { member })
 })
 
 // ——— Общие «Память» и «Планы» ———
 // Небольшие списки: при любом изменении обоим уходит свежая копия.
-const shared = () => ({ memories: db.memories ?? [], plans: db.plans ?? [], boxes: db.boxes ?? [] })
+// Derive the order from stored files, including after an attachment is removed.
+function withMemoryKinds(memory) {
+  const ids = memory.mediaIds ?? (memory.mediaId ? [memory.mediaId] : [])
+  const mediaKinds = ids.map(id => {
+    const type = db.media[id]?.type ?? ''
+    return type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : 'photo'
+  })
+  return mediaKinds.some(kind => kind !== 'photo') ? { ...memory, mediaKinds } : memory
+}
+const shared = () => ({ memories: (db.memories ?? []).map(withMemoryKinds), plans: db.plans ?? [], meetingDate: db.meetingDate ?? null, boxes: db.boxes ?? [] })
 const pushShared = () => broadcast({ type: 'shared', ...shared() })
 const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
 const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -565,30 +591,48 @@ route('POST', /^\/api\/memories$/, async (req, res, me) => {
   const opId = String(body.opId ?? '')
   if (!/^[\w-]{8,64}$/.test(opId)) return send(res, 400, { error: 'Нужен идентификатор операции' })
   const existing = (db.memories ?? []).find((m) => m.opId === opId && m.author === me.id)
-  if (existing) return send(res, 200, { memory: existing })
-  // Несколько фото в одном воспоминании: первое — обложка (mediaId), все вместе — mediaIds.
+  if (existing) return send(res, 200, { memory: withMemoryKinds(existing) })
+  // Вложения в одном воспоминании: первое — обложка (mediaId), все вместе — mediaIds.
   const requested = [...new Set([...(Array.isArray(body.mediaIds) ? body.mediaIds : []), ...(body.mediaId ? [body.mediaId] : [])])]
-  if (requested.length > 10) return send(res, 400, { error: 'Не больше 10 фото' })
+  if (requested.length > 10) return send(res, 400, { error: 'Не больше 10 вложений' })
   for (const id of requested) {
     const media = typeof id === 'string' && db.media[id]
-    const fromChat = db.messages.some((m) => m.mediaId === id && !m.hiddenFor?.includes(me.id))
-    if (!media || !media.type.startsWith('image/') || (media.owner !== me.id && !fromChat)) return send(res, 400, { error: 'Фото не найдено' })
+    const fromChat = db.messages.some((m) => m.mediaId === id && !m.deleted && !m.hiddenFor?.includes(me.id))
+    if (!media || !/^(image|video|audio)\//.test(media.type) || (media.owner !== me.id && !fromChat)) return send(res, 400, { error: 'Вложение недоступно' })
   }
   const ordered = requested
   const mediaId = ordered[0]
   const text = clean(body.text, 1000)
-  if (!mediaId && !text) return send(res, 400, { error: 'Добавь фото или пару слов' })
+  if (!mediaId && !text) return send(res, 400, { error: 'Добавь файл или пару слов' })
   const memory = { id: randomUUID(), opId, author: me.id, mediaId, mediaIds: ordered.length > 1 ? ordered : undefined, text, date: isoDate(body.date) ?? new Date().toISOString().slice(0, 10), messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined, createdAt: Date.now() }
   await save({ memories: [...(db.memories ?? []), memory] })
   pushShared()
-  send(res, 200, { memory })
+  send(res, 200, { memory: withMemoryKinds(memory) })
+  notifyPartner(me, 'memory', 'memory')
 })
 
 route('DELETE', /^\/api\/memories\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   if (!(db.memories ?? []).some((m) => m.id === id)) return send(res, 404, { error: 'Не найдено' })
   await save({ memories: db.memories.filter((m) => m.id !== id) })
+  notifyPartner(me, 'memory-removed', 'memory')
   pushShared()
   send(res, 200, { ok: true })
+})
+
+// Одна общая дата встречи, независимая от планов и даты начала отношений.
+route('PUT', /^\/api\/meeting$/, async (req, res, me) => {
+  const date = (await readJson(req, 256))?.date
+  if (date !== null) {
+    const time = isoDate(date) && Date.parse(date + 'T00:00:00Z')
+    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) {
+      return send(res, 400, { error: 'Выбери дату встречи' })
+    }
+  }
+  const changed = (db.meetingDate ?? null) !== date
+  await save({ meetingDate: date })
+  if (changed) notifyPartner(me, date ? 'meeting' : 'meeting-removed', 'plans')
+  pushShared()
+  send(res, 200, { meetingDate: date })
 })
 
 route('POST', /^\/api\/plans$/, async (req, res, me) => {
@@ -600,6 +644,7 @@ route('POST', /^\/api\/plans$/, async (req, res, me) => {
   await save({ plans: [...(db.plans ?? []), plan] })
   pushShared()
   send(res, 200, { plan })
+  notifyPartner(me, 'plan', 'plans')
 })
 
 route('PATCH', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
@@ -610,6 +655,7 @@ route('PATCH', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   const date = isoDate(body.date)
   if (!title || !date) return send(res, 400, { error: 'Нужны название и дата' })
   await save({ plans: db.plans.map((p) => (p.id === id ? { ...p, title, date, note: clean(body.note, 400), editedAt: Date.now() } : p)) })
+  if (plan.title !== title || plan.date !== date || plan.note !== clean(body.note, 400)) notifyPartner(me, 'plan-edited', 'plans')
   pushShared()
   send(res, 200, { ok: true })
 })
@@ -617,6 +663,7 @@ route('PATCH', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
 route('DELETE', /^\/api\/plans\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   if (!(db.plans ?? []).some((p) => p.id === id)) return send(res, 404, { error: 'Не найдено' })
   await save({ plans: db.plans.filter((p) => p.id !== id) })
+  notifyPartner(me, 'plan-removed', 'plans')
   pushShared()
   send(res, 200, { ok: true })
 })
@@ -627,11 +674,13 @@ route('POST', /^\/api\/mood$/, async (req, res, me) => {
   const id = body?.id ?? null
   if (id !== null && !MOOD_IDS.has(id)) return send(res, 400, { error: 'Такого настроения нет' })
   const mood = id ? { id, at: Date.now() } : null
+  const changed = (db.moods?.[me.id]?.id ?? null) !== id
   const moods = { ...db.moods }
   if (mood) moods[me.id] = mood
   else delete moods[me.id]
   await save({ moods })
   broadcast({ type: 'mood', from: me.id, mood })
+  if (changed) notifyPartner(me, id ? 'mood' : 'mood-removed', 'home')
   send(res, 200, { mood })
 })
 
@@ -723,7 +772,9 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (kind === 'text' && !text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
   let media
-  const mediaPrefix = { file: 'application/octet-stream', voice: 'audio/', photo: 'image/', video: 'video/', circle: 'video/' }[kind]
+  const letter = kind === 'gesture' && body.gesture === 'openwhen'
+  if (letter && !text.trim() && !body.mediaId) return send(res, 400, { error: 'Добавь текст или голосовое' })
+  const mediaPrefix = letter && body.mediaId ? 'audio/' : { file: 'application/octet-stream', voice: 'audio/', photo: 'image/', video: 'video/', circle: 'video/' }[kind]
   if (mediaPrefix) {
     media = db.media[body.mediaId]
     if (!media || media.owner !== me.id || !media.type.startsWith(mediaPrefix)) {
@@ -752,7 +803,34 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
   await save({ seq: msg.seq, messages: db.messages.concat(msg) })
   broadcast('message', msg)
   send(res, 200, { message: view(msg, me) })
-  notifyPartner(msg, partnerOf(me).id)
+  notifyPartner(me, messageEvent(msg), 'chat', msg.id, true)
+})
+
+// Пересылаем внутри диалога. Содержимое и автор берутся только из видимых
+// оригиналов. Вложения остаются на месте, у копии свои реакции и прочтения.
+route('POST', /^\/api\/messages\/forward$/, async (req, res, me) => {
+  const { ids, opId } = await readJson(req)
+  if (!Array.isArray(ids) || !ids.length || typeof opId !== 'string' || !/^[\w-]{8,48}$/.test(opId))
+    return send(res, 400, { error: 'Выбери сообщения' })
+  const wanted = new Set(ids)
+  const previous = db.messages.filter(m => m.author === me.id && m.opId?.startsWith(opId + ':'))
+  if (previous.length) return send(res, 200, { messages: previous.map(m => view(m, me)) })
+  const originals = db.messages.filter(m => wanted.has(m.id) && !m.deleted && !m.mediaRemoved && !m.hiddenFor?.includes(me.id))
+  if (originals.length !== ids.length) return send(res, 409, { error: 'Сообщение уже недоступно' })
+  const draft = historyDraft()
+  const createdAt = Date.now()
+  const messages = originals.map((m, i) => ({
+    id: randomUUID(), seq: ++draft.seq, opId: opId + ':' + i, author: me.id,
+    forwardedFrom: m.forwardedFrom ?? m.author, createdAt: createdAt + i,
+    kind: m.kind === 'call' ? 'text' : m.kind, text: m.text, mediaId: m.mediaId,
+    duration: m.duration, wave: m.wave, shape: m.shape, gesture: m.gesture, topic: m.topic,
+    reactions: {}, readBy: [me.id],
+  }))
+  draft.messages.push(...messages)
+  await save(draft)
+  for (const msg of messages) broadcast('message', msg)
+  send(res, 200, { messages })
+  notifyPartner(me, messages.length > 1 ? 'forward-many' : 'forward', 'chat', messages.at(-1).id, true)
 })
 
 function findMessageIndex(id, res) {
@@ -765,7 +843,7 @@ route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =>
   const index = findMessageIndex(id, res)
   if (index < 0) return
   const m = db.messages[index]
-  if (m.author !== me.id || m.kind !== 'text' || m.deleted) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
+  if (m.author !== me.id || m.kind !== 'text' || m.deleted || m.forwardedFrom) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
   const body = await readJson(req)
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (!text.trim()) return send(res, 400, { error: 'Пустое сообщение' })
@@ -773,6 +851,7 @@ route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =>
   const edited = updateMessage(draft, index, { text, editedAt: Date.now() })
   await save(draft)
   broadcast('update', edited)
+  if (m.text !== text) notifyPartner(me, 'edited', 'chat', id)
   send(res, 200, { message: view(edited, me) })
 })
 
@@ -788,6 +867,7 @@ route('DELETE', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =
     : { hiddenFor: [...new Set([...(m.hiddenFor ?? []), me.id])] })
   await save(draft)
   broadcast('update', deleted)
+  if (both && !m.deleted) notifyPartner(me, 'deleted', 'chat', id)
   if (m.mediaId && !mediaUses().has(m.mediaId)) await dropMediaFiles([m.mediaId])
   send(res, 200, { ok: true })
 })
@@ -810,6 +890,9 @@ route('POST', /^\/api\/messages\/([\w-]+)\/react$/, async (req, res, me, url, [i
   const reacted = updateMessage(draft, index, { reactions })
   await save(draft)
   broadcast('update', reacted)
+  const removed = m.reactions[emoji]?.includes(me.id)
+  const changed = Object.values(m.reactions).some(who => who.includes(me.id))
+  notifyPartner(me, removed ? 'reaction-removed' : changed ? 'reaction-changed' : 'reaction-added', 'chat', id)
   send(res, 200, { message: view(reacted, me) })
 })
 
@@ -841,6 +924,7 @@ route('POST', /^\/api\/messages\/([\w-]+)\/pin$/, async (req, res, me, url, [id]
   await save(draft)
   for (const other of changed) broadcast('update', other)
   broadcast('update', target)
+  notifyPartner(me, target.pinned ? 'pinned' : 'unpinned', 'chat', id)
   send(res, 200, { message: view(target, me) })
 })
 
@@ -1204,6 +1288,11 @@ function setTyping(socket, typing) {
 function relayTouch(socket, on) {
   const now = Date.now()
   if (on && now - (socket.lastTouch ?? 0) < 300) return
+  // During a hold the client repeats the same signal every second.
+  if (on && !socket.lastTouch && now - (socket.lastTouchPush ?? 0) > 5000) {
+    socket.lastTouchPush = now
+    notifyPartner(socket.member, 'touch', 'home')
+  }
   socket.lastTouch = on ? now : 0
   sendPartnerStatus(socket.member.id, { type: 'touch', on })
 }

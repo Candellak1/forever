@@ -1,3 +1,4 @@
+import { doneField, finishInput } from './finishInput'
 import { AnimatePresence } from 'motion/react'
 import { useBack } from './back'
 import { recentStart } from '../data/merge'
@@ -8,7 +9,7 @@ import { gestureById } from '../love/gestures'
 import { ChatView } from '../chat/ChatView'
 import { CallOverlay } from '../chat/CallOverlay'
 import { PausedScreen } from './Admin'
-import { personalLink, setPaused, useChat } from '../data/chat'
+import { personalLink, setPaused, trackPushSection, useChat } from '../data/chat'
 import { HomeScreen, TabBar, TouchToast, type TabId } from '../screens/Home'
 import { GiftFlow } from './flow/Gift'
 import { SplashScreen } from './flow/Welcome'
@@ -18,6 +19,7 @@ import { PlansSection } from './Plans'
 import { SettingsScreen } from './Settings'
 import { Sky } from './Sky'
 import { usePrefs } from './prefs'
+import { HomeUpdate } from './UpdateCards'
 import { useAppUpdate } from './useAppUpdate'
 import { InfinityMark, Wordmark } from '../brand/Brand'
 import './app.css'
@@ -41,12 +43,16 @@ function markGiftDone() {
   }
 }
 
+function notificationTab(value: unknown): TabId | null {
+  return value === 'home' || value === 'memory' || value === 'plans' ? value : null
+}
+
 export function App() {
   const params = new URLSearchParams(location.search)
   // ?first=1 или #first — показать первое открытие заново (для проверки).
   const forceFirst = params.get('first') === '1' || location.hash === '#first'
   const [stage, setStage] = useState<Stage>(() => (forceFirst || !readGiftDone() ? 'gift' : 'splash'))
-  const [tab, setTab] = useState<TabId>(() => params.get('chat') === '1' ? 'chat' : 'home')
+  const [tab, setTab] = useState<TabId>(() => params.get('chat') === '1' ? 'chat' : notificationTab(params.get('open')) ?? 'home')
   const [settings, setSettings] = useState<false | 'all' | 'wallpaper'>(false)
   const [installSkipped, setInstallSkipped] = useState(false)
   // Кнопка «Назад»: из раздела — в дом, из настроек — туда, откуда открыли.
@@ -92,23 +98,35 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    if (forceFirst && params.has('first')) history.replaceState(null, '', location.pathname)
+    if (forceFirst && new URLSearchParams(location.search).has('first')) history.replaceState(null, '', location.pathname)
   }, [forceFirst])
 
   const update = useAppUpdate()
-  const installing = update.status === 'installing'
+  const openSettings = () => setSettings('all')
   const install = () => void update.update(tab === 'chat')
 
   useEffect(() => {
-    const openChat = (event: MessageEvent) => {
-      if (event.data?.type === 'forever-open-chat') {
+    trackPushSection(stage === 'main' && !settings ? tab : null)
+    return () => trackPushSection(null)
+  }, [stage, settings, tab])
+
+  useEffect(() => {
+    const openTab = (event: MessageEvent) => {
+      const target = event.data?.type === 'forever-open-chat' ? 'chat'
+        : event.data?.type === 'forever-open-tab' ? notificationTab(event.data.tab) : null
+      if (target) {
         setSettings(false)
-        setTab('chat')
+        setTab(target)
       }
     }
-    navigator.serviceWorker?.addEventListener('message', openChat)
-    if (new URLSearchParams(location.search).get('chat') === '1') history.replaceState(null, '', location.pathname)
-    return () => navigator.serviceWorker?.removeEventListener('message', openChat)
+    navigator.serviceWorker?.addEventListener('message', openTab)
+    const query = new URLSearchParams(location.search)
+    if (query.get('chat') === '1' || notificationTab(query.get('open'))) {
+      query.delete('chat')
+      query.delete('open')
+      history.replaceState(null, '', location.pathname + (query.size ? '?' + query : '') + location.hash)
+    }
+    return () => navigator.serviceWorker?.removeEventListener('message', openTab)
   }, [])
 
   const inviteRequired = import.meta.env.VITE_REQUIRE_INVITE === '1' || matchMedia('(display-mode: standalone)').matches
@@ -134,7 +152,7 @@ export function App() {
             <ChatView key={chat.mode + chat.me.id} onBack={() => setTab('home')} onWallpaper={() => setSettings('wallpaper')} onSaveToMemory={(m) => saveMessageToMemory(m)} />
           ) : (
             <>
-              <div className={update.available || update.installed ? 'app-page with-update' : 'app-page'}>
+              <div className="app-page" inert={!!settings}>
                 {tab === 'home' && (
                   <HomeScreen
                     withNav={false}
@@ -144,7 +162,11 @@ export function App() {
                     partnerName={chat.partner.name}
                     last={lastMessage}
                     unread={unread}
-                    onSettings={() => setSettings('all')}
+                    hasUpdate={update.available}
+                    updateCard={(update.available || update.installed) && (
+                      <HomeUpdate update={update} onUpdate={install} onDetails={openSettings} />
+                    )}
+                    onSettings={openSettings}
                     onLove={() => setTab('love')}
                     onChat={() => setTab('chat')}
                   />
@@ -154,7 +176,7 @@ export function App() {
                 {tab === 'memory' && <MemorySection onOpenGift={() => setStage('gift')} />}
                 {tab === 'plans' && <PlansSection />}
               </div>
-              <div className="app-nav">
+              <div className="app-nav" inert={!!settings}>
                 <TabBar variant="capsule" glass={prefs.glass} active={tab} onChange={setTab} unread={unread} />
               </div>
             </>
@@ -166,18 +188,6 @@ export function App() {
             <div className="paused-pill" role="status">🌙 Forever на паузе <button type="button" onClick={() => void setPaused(false)}>Снять</button></div>
           )}
           <CallOverlay partner={chat.partner} onChat={() => { setSettings(false); setTab('chat') }} />
-          {stage === 'main' && !settings && update.available && (
-            <div className="app-update pane">
-              <span role="status">{installing ? 'Загружаем обновление…' : update.status === 'offline' ? 'Нет сети' : update.status === 'failed' ? 'Не удалось обновить' : 'Доступна новая версия'}</span>
-              <button type="button" className="pill-btn small" onClick={install} disabled={installing}>Обновить Forever</button>
-            </div>
-          )}
-          {stage === 'main' && !settings && update.installed && !update.available && (
-            <div className="app-update pane">
-              <span role="status">Forever обновлён ♡<small>Сборка {update.buildLabel}</small></span>
-              <button type="button" className="pill-btn small" onClick={update.dismiss}>Готово</button>
-            </div>
-          )}
           <AnimatePresence>{chat.partnerTouch && tab !== 'home' && <TouchToast name={chat.partner.name} />}</AnimatePresence>
         </div>
       )}
@@ -267,9 +277,9 @@ function InviteScreen({ expired }: { expired: boolean }) {
         {'clipboard' in navigator && 'readText' in navigator.clipboard && (
           <button className="pill-btn" type="button" onClick={() => void paste()}>Вставить ссылку</button>
         )}
-        <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); open(value) }}>
+        <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); finishInput(); open(value) }}>
           <label htmlFor="forever-invite">или вставь сюда вручную</label>
-          <input id="forever-invite" name="invite" type="url" inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
+          <input {...doneField} id="forever-invite" name="invite" type="url" inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
             placeholder="https://…" value={value} onChange={(e) => setValue(e.target.value)} required />
           <button className="pill-btn ghost" type="submit">Открыть</button>
         </form>

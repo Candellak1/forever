@@ -312,7 +312,19 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-.hero-heart:focus-visible {
+.hero-heart .heart-switch {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  touch-action: none;
+  cursor: pointer;
+}
+.hero-heart:focus-visible,
+.hero-heart:has(.heart-switch:focus-visible) {
   outline: 3px solid var(--focus);
 }
 .hero-heart-beat {
@@ -459,17 +471,27 @@
   width: 38px;
   height: 38px;
 }
-.mood-sheet {
+.sheet-panel.mood-sheet {
+  display: flex;
+  flex-direction: column;
   max-height: 88dvh;
-  overflow-y: auto;
+}
+.mood-sheet > :not(.mood-grid) {
+  flex: none;
 }
 .mood-grid {
   display: grid;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 100px;
+  margin-top: 8px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .mood-tile {
   display: grid;
+  overflow-wrap: anywhere;
+  font-size: clamp(12px, 3.55vw, 14px);
   justify-items: center;
   align-content: center;
   gap: 6px;
@@ -478,9 +500,14 @@
   border-radius: 20px;
   background: var(--surface);
   color: var(--ink);
-  font-size: 14px;
   line-height: 1.2;
   transition: transform 0.15s var(--spring), background 0.2s;
+}
+@media (max-width: 350px) {
+  .mood-tile { padding-inline: 3px; letter-spacing: -0.015em; }
+}
+.mood-tile, .pulse-emoji + .pulse-text strong {
+  text-wrap: balance;
 }
 .mood-tile:active {
   transform: scale(0.95);
@@ -801,7 +828,22 @@ button.pulse-row:active {
 
 /* Счётчик дней — посередине между строчкой под девизом и низом плитки. */
 .hero:has(.home-counter) { padding-bottom: 18px; }
-.hero .home-counter { display: flex; width: fit-content; margin: 18px auto 0; }
+.home-counters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+.hero .home-counter { margin: 0; }
+.hero .meeting-chip svg { color: var(--accent); flex: none; }
+@media (max-width: 420px) {
+  .home-counters:has(.meeting-chip) .home-counter {
+    padding-inline: 9px;
+    font-size: 13px;
+    gap: 4px;
+  }
+}
 
 /* «Касание»: объёмное сердце и волны-сердечки на всю плитку — их видно вокруг пальца. */
 .hero.touching { overflow: hidden; }

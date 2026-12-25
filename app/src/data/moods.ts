@@ -8,14 +8,23 @@ export const moods = [
   { id: 'hug', emoji: '🤗', label: 'Хочу обнимашек' },
   { id: 'tender', emoji: '🥰', label: 'Нежность' },
   { id: 'butterflies', emoji: '🦋', label: 'Бабочки в животе' },
+  { id: 'grateful', emoji: '❤️', label: 'Как хорошо, что ты есть' },
+  { id: 'near', emoji: '🫶', label: 'Хочу быть рядом' },
+  { id: 'thinking', emoji: '💭', label: 'Думаю о тебе' },
   { id: 'happy', emoji: '🤩', label: 'Радость' },
   { id: 'good', emoji: '😊', label: 'Всё хорошо' },
   { id: 'calm', emoji: '😌', label: 'Спокойно' },
   { id: 'touched', emoji: '🥹', label: 'Трогательно' },
+  { id: 'inspired', emoji: '✨', label: 'Вдохновение' },
+  { id: 'festive', emoji: '🥳', label: 'Праздничное' },
   { id: 'sleepy', emoji: '😴', label: 'Сонно' },
   { id: 'busy', emoji: '🔥', label: 'Много дел' },
   { id: 'hold', emoji: '🙏', label: 'Держусь' },
   { id: 'sad', emoji: '😭', label: 'Грустинка' },
+  { id: 'drained', emoji: '🪫', label: 'Нет сил' },
+  { id: 'anxious', emoji: '😟', label: 'Тревожно' },
+  { id: 'worried', emoji: '🫣', label: 'Переживаю' },
+  { id: 'support', emoji: '🫂', label: 'Хочу поддержки' },
 ] as const
 
 // Настроение — про «сейчас»: через сутки оно тихо исчезает, чтобы не вводить в заблуждение.

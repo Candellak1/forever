@@ -1,4 +1,5 @@
 import { compactMessage, mergeHistory, mergeOne, messageOrder } from './merge'
+import { flushHistory, forgetHistory, readHistory, scheduleHistory } from './historyCache'
 import { useSyncExternalStore } from 'react'
 import { demoNames } from './names'
 import { disconnectCall, leaveCall, receiveCallSignal, startCall, type CallKind, type CallSignal } from './calls'
@@ -38,6 +39,7 @@ export type ChatMsg = {
   heardBy?: string[]
   gesture?: string
   replyTo?: string
+  forwardedFrom?: string
   createdAt: number
   editedAt?: number
   deleted?: boolean
@@ -50,7 +52,9 @@ export type ChatMsg = {
 }
 
 // Общие «Память» и «Планы»: видны обоим, синхронизируются целиком.
-export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; mediaIds?: string[]; localUrls?: string[]; text: string; date: string; messageId?: string; createdAt: number }
+export type MemoryKind = 'photo' | 'video' | 'audio'
+export const memoryKind = (blob: Blob): MemoryKind => blob.type.startsWith('video/') ? 'video' : blob.type.startsWith('audio/') ? 'audio' : 'photo'
+export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; mediaIds?: string[]; mediaKinds?: MemoryKind[]; localUrls?: string[]; text: string; date: string; messageId?: string; createdAt: number }
 export type Plan = { id: string; author: string; title: string; date: string; note: string; createdAt: number }
 // Общие блоки «Наше»: памятные даты со счётчиком, фразы и общее фото. Видны и редактируются обоими.
 export type BoxKind = 'date' | 'phrase' | 'photo'
@@ -65,6 +69,7 @@ type State = {
   partner: Member
   messages: ChatMsg[]
   historyReady: boolean
+  refreshing?: boolean
   historyPrefix: number
   partnerTyping: boolean
   partnerOnline: boolean
@@ -74,6 +79,7 @@ type State = {
   moods: Record<string, Mood | undefined>
   memories: Memory[]
   plans: Plan[]
+  meetingDate: string | null
   boxes: Box[]
   connection: 'online' | 'connecting' | 'offline'
   authError?: string
@@ -164,6 +170,7 @@ let state: State = {
   moods: {},
   memories: [],
   plans: [],
+  meetingDate: null,
   boxes: [],
   connection: key ? 'connecting' : 'online',
   admin: false,
@@ -171,8 +178,27 @@ let state: State = {
   gift: cachedGift(),
 }
 const listeners = new Set<() => void>()
+let cacheProfile = ''
+let previewRows: Set<ChatMsg> | undefined
+function clearPreview() {
+  if (!cacheProfile) return
+  forgetHistory(cacheProfile)
+  try { localStorage.removeItem('forever.profile.' + cacheProfile) } catch { /* хранилище недоступно */ }
+  cacheProfile = ''
+  previewRows = undefined
+}
+
 function set(patch: Partial<State>) {
   state = { ...state, ...patch }
+  if (state.authError || (state.paused && !state.admin)) clearPreview()
+  if (cacheProfile) {
+    if (patch.me || patch.partner || patch.boxes || patch.moods || patch.meetingDate !== undefined) {
+      const { me, partner, moods, meetingDate } = state
+      const boxes = state.boxes.filter(box => box.featured && (box.kind === 'date' || box.kind === 'phrase'))
+      safeSet('forever.profile.' + cacheProfile, JSON.stringify({ me, partner, moods, boxes, meetingDate }))
+    }
+    if (state.historyReady && (patch.messages || patch.historyReady)) scheduleHistory(cacheProfile, state.messages)
+  }
   listeners.forEach((l) => l())
 }
 function upsert(msg: ChatMsg) {
@@ -222,7 +248,15 @@ function acceptBatch(incoming: ChatMsg[], { complete = false, prepend = false } 
     if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
     if (outbox.size) acknowledge(m)
   }
-  const messages = incoming.length ? mergeHistory(state.messages, incoming) : state.messages
+  // Первая полная выгрузка заменяет снимок, даже если на сервере удалили всё.
+  // Оставляем локальную очередь и более свежие события сокета.
+  let current = state.messages
+  if (previewRows && (complete || prepend)) {
+    const preview = previewRows
+    current = current.filter(m => !preview.has(m))
+    previewRows = undefined
+  }
+  const messages = incoming.length ? mergeHistory(current, incoming) : current
   if (prepend && !state.historyReady) {
     // Preserve block keys for the visible tail when older rows appear above it.
     const first = state.messages.find(m => !m.hidden)
@@ -260,7 +294,7 @@ async function downloadHistory(socket: WebSocket) {
       syncCursor = Math.max(syncCursor, page.seq)
       return
     }
-    const preview = !state.historyReady && !syncCursor
+    const preview = !state.historyReady && !syncCursor && !previewRows
     partial = { seq: page.seq, before: page.before, rows: preview ? [] : page.messages }
     if (preview) acceptBatch(page.messages)
   }
@@ -290,7 +324,15 @@ async function downloadHistory(socket: WebSocket) {
 function sync(socket: WebSocket) {
   const running = syncing.get(socket)
   if (running) return running
-  const task = downloadHistory(socket).finally(() => syncing.delete(socket))
+  // При быстром возврате из фона не мигаем строкой состояния.
+  const timer = window.setTimeout(() => {
+    if (connected(socket) && state.connection === 'online') set({ refreshing: true })
+  }, 350)
+  const task = downloadHistory(socket).finally(() => {
+    window.clearTimeout(timer)
+    syncing.delete(socket)
+    if (connected(socket) && state.refreshing) set({ refreshing: false })
+  })
   syncing.set(socket, task)
   return task
 }
@@ -299,6 +341,10 @@ let ws: WebSocket | null = null
 let retry = 0
 let presenceHeartbeat = 0
 let openChatViews = 0
+let visibleSection: string | null = null
+export function trackPushSection(section: string | null) {
+  visibleSection = section
+}
 let pushDeviceId: string | null = null
 
 export async function pushSubscriptionId(endpoint: string) {
@@ -315,11 +361,12 @@ export function observeOpenChat() {
   return () => { openChatViews-- }
 }
 
-function acknowledgeVisibleChat(socket: WebSocket, message: ChatMsg) {
-  if (!pushDeviceId || message.author === state.me.id || openChatViews === 0 || document.hidden) return
+function acknowledgeVisibleEvent(socket: WebSocket, messageId: string, tab: string) {
+  const visible = () => visibleSection === tab && (tab !== 'chat' || openChatViews > 0) && !document.hidden && document.hasFocus()
+  if (!pushDeviceId || !visible()) return
   requestAnimationFrame(() => {
-    if (pushDeviceId && openChatViews > 0 && !document.hidden && document.hasFocus() && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'push-seen', messageId: message.id, subscriptionId: pushDeviceId }))
+    if (pushDeviceId && visible() && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'push-seen', messageId, subscriptionId: pushDeviceId }))
     }
   })
 }
@@ -342,6 +389,20 @@ export function dialPartner(kind: CallKind) {
   startCall(kind, sendCallSignal)
 }
 
+type Shared = { memories: Memory[]; plans: Plan[]; boxes?: Box[]; meetingDate?: string | null }
+
+function applyShared(data: Shared) {
+  set({ memories: data.memories ?? [], plans: data.plans ?? [], boxes: data.boxes ?? [], meetingDate: data.meetingDate ?? null })
+}
+
+function refreshShared(socket: WebSocket) {
+  const snapshot = state.boxes
+  void api<Shared>('/api/shared').then(d => {
+    // Не затираем более свежее событие shared, полученное за время запроса.
+    if (connected(socket) && state.boxes === snapshot) applyShared(d)
+  }).catch(() => undefined)
+}
+
 function connect() {
   if (!key || ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN || !navigator.onLine || state.authError) return
   set({ connection: 'connecting' })
@@ -356,7 +417,7 @@ function connect() {
       if (!connected(socket)) return
       // Shared screens and the gift can load alongside a long chat history.
       const history = sync(socket)
-      void api<{ memories: Memory[]; plans: Plan[]; boxes?: Box[] }>('/api/shared').then((d) => set({ memories: d.memories, plans: d.plans, boxes: d.boxes ?? [] })).catch(() => undefined)
+      refreshShared(socket)
       void loadGift().catch(() => undefined)
       await history
       if (!connected(socket)) return
@@ -374,10 +435,11 @@ function connect() {
     if (data.type === 'call') return receiveCallSignal(data.id, data, sendCallSignal)
     if (data.type === 'read-batch') return acceptBatch(preparePage(data.messages))
     if (data.type === 'message' || data.type === 'update') acceptMessage(data.message)
-    if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
+    if (data.type === 'message' && data.message.author !== state.me.id) acknowledgeVisibleEvent(socket, data.message.id, 'chat')
+    if (data.type === 'push-check') acknowledgeVisibleEvent(socket, data.token, data.tab)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
-    if (data.type === 'shared') set({ memories: data.memories ?? [], plans: data.plans ?? [], boxes: data.boxes ?? [] })
+    if (data.type === 'shared') applyShared(data)
     if (data.type === 'paused') set({ paused: data.on === true })
     if (data.type === 'profile' && data.member?.id) {
       if (data.member.id === state.me.id) set({ me: data.member })
@@ -401,7 +463,7 @@ function connect() {
     if (ws !== socket) return
     window.clearTimeout(presenceHeartbeat)
     disconnectCall()
-    set({ connection: 'offline', partnerTyping: false, partnerOnline: false, partnerActivity: null, partnerTouch: false })
+    set({ connection: navigator.onLine && !state.historyReady ? 'connecting' : 'offline', refreshing: false, partnerTyping: false, partnerOnline: false, partnerActivity: null, partnerTouch: false })
     // Старое соединение закрыто сервером после смены своей ссылки: renewLink переподключит с новым ключом.
     if (e.code === 4401 && rotatingKey) return
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
@@ -421,7 +483,7 @@ async function bootServer() {
       if (subscription && !pushDeviceId) trackPushDevice(await pushSubscriptionId(subscription.endpoint))
     })
     .catch(() => undefined)
-  await restoreOutbox()
+  await restoreLocalState()
   if (!navigator.onLine) set({ connection: 'offline' })
   connect()
   // A failed foreground check must not interrupt a call on a healthy socket.
@@ -433,15 +495,25 @@ async function bootServer() {
       }, 2000)
     })
   }
+  let hiddenAt = 0
   const resume = () => {
     publishPresence()
-    if (document.hidden) return
+    if (document.hidden) {
+      hiddenAt = Date.now()
+      return flushHistory(cacheProfile)
+    }
+    const longPause = hiddenAt && Date.now() - hiddenAt > 60_000
+    hiddenAt = 0
     const socket = ws
     if (!socket || !connected(socket)) connect()
-    else if (state.connection === 'online') catchUp(socket)
+    else if (state.connection === 'online') {
+      if (longPause) refreshShared(socket)
+      catchUp(socket)
+    }
   }
   document.addEventListener('visibilitychange', resume)
   window.addEventListener('pagehide', () => {
+    flushHistory(cacheProfile)
     leaveCall()
     publishPresence(false)
   })
@@ -458,12 +530,11 @@ async function bootServer() {
 
 async function openSession() {
   const { moods, admin, paused, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood>; admin?: boolean; paused?: boolean }>('/api/session', { method: 'POST', body: '{}' })
+  if (!cacheProfile && !state.authError) cacheProfile = await accountScope().catch(() => '')
   set({ ...session, moods: moods ?? {}, admin: admin === true, paused: paused === true })
   if (!authReady) {
     for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
   }
-  const profile = await accountScope().catch(() => '')
-  if (profile) safeSet('forever.profile.' + profile, JSON.stringify(session))
   authReady = true
 }
 
@@ -546,16 +617,19 @@ async function enqueue(item: PendingMessage) {
   flushQueue()
 }
 
-async function restoreOutbox() {
+async function restoreLocalState() {
   try {
     const profile = await accountScope()
     if (!profile) return
     const cached = safeGet('forever.profile.' + profile)
     if (cached) {
-      const { me, partner } = JSON.parse(cached) as { me: Member; partner: Member }
-      set({ me, partner })
+      try {
+        const { me, partner, moods, boxes, meetingDate } = JSON.parse(cached)
+        if (me?.id && partner?.id) set({ me, partner, moods: moods ?? {}, meetingDate: typeof meetingDate === 'string' ? meetingDate : null, boxes: Array.isArray(boxes) ? boxes : [] })
+      } catch { /* повреждённый снимок не мешает восстановлению очереди */ }
     }
-    const pending = await pendingMessages(profile)
+    cacheProfile = profile
+    const pending = await pendingMessages(profile).catch(() => [])
     pending.sort((a, b) => a.createdAt - b.createdAt)
     for (const item of pending) {
       latestQueuedAt = Math.max(latestQueuedAt, item.createdAt)
@@ -563,6 +637,18 @@ async function restoreOutbox() {
       outbox.set(item.opId, item)
       pendingMessage(item, item.error ? 'error' : 'queued', item.error)
     }
+    // Чтение диска не задерживает соединение. Снимок не задаёт курсор и не отмечает сообщения прочитанными.
+    void readHistory(profile).then(rows => {
+      if (!rows.length || cacheProfile !== profile || state.historyReady || partial) return
+      const current = state.messages
+      const ids = new Set(current.map(m => m.id))
+      const ops = new Set(current.filter(m => m.opId).map(m => m.author + ':' + m.opId))
+      const preview = preparePage(current.length
+        ? rows.filter(m => !ids.has(m.id) && !(m.opId && ops.has(m.author + ':' + m.opId)))
+        : rows)
+      previewRows = new Set(preview)
+      set({ messages: current.length ? [...preview, ...current].sort(messageOrder) : preview })
+    }).catch(() => undefined)
   } catch {
     // The session and server history are still usable if storage is unavailable.
   }
@@ -682,6 +768,24 @@ export const editMessage = (id: string, text: string) =>
     () => api(`/api/messages/${id}`, { method: 'PATCH', body: JSON.stringify({ text }) }),
     (m) => ({ ...m, text, editedAt: Date.now() }),
   )
+
+export async function forwardMessages(originals: ChatMsg[]) {
+  const opId = uid()
+  if (state.mode === 'demo') {
+    const now = Date.now()
+    for (const [i, m] of originals.entries()) upsert({
+      id: uid(), author: state.me.id, forwardedFrom: m.forwardedFrom ?? m.author, createdAt: now + i,
+      kind: m.kind === 'call' ? 'text' : m.kind, text: m.text, localUrl: m.localUrl,
+      duration: m.duration, wave: m.wave, shape: m.shape, gesture: m.gesture, topic: m.topic,
+      reactions: {}, readBy: [state.me.id], status: 'sent',
+    })
+    return
+  }
+  const { messages } = await api<{ messages: ChatMsg[] }>('/api/messages/forward', {
+    method: 'POST', body: JSON.stringify({ ids: originals.map(m => m.id), opId }),
+  })
+  acceptBatch(messages)
+}
 
 export function deleteMessage(id: string, scope: 'me' | 'all') {
   if (state.mode === 'demo') {
@@ -804,9 +908,9 @@ const DEMO_SHARED = 'forever.demo.shared'
 function persistShared() {
   if (state.mode !== 'demo') return
   try {
-    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, localUrls, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined, localUrls: localUrls?.filter(url => url.startsWith('data:')) })), plans: state.plans, boxes: state.boxes }))
+    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, localUrls, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined, localUrls: localUrls?.filter(url => url.startsWith('data:')) })), plans: state.plans, boxes: state.boxes, meetingDate: state.meetingDate }))
   } catch {
-    throw new Error('На этом устройстве закончилось место для демо-фото')
+    throw new Error('На этом устройстве не хватает места для сохранения')
   }
 }
 const toDataUrl = (blob: Blob) =>
@@ -817,22 +921,29 @@ const toDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob)
   })
 
-export async function addMemory(input: { blob?: Blob; blobs?: Blob[]; mediaId?: string; text: string; date: string; messageId?: string }) {
+export async function addMemory(input: { blob?: Blob; blobs?: Blob[]; mediaId?: string; text: string; date: string; messageId?: string; onUpload?: (index: number) => void }) {
   const opId = uid()
   const blobs = input.blobs ?? (input.blob ? [input.blob] : [])
   if (state.mode === 'demo') {
     const urls = await Promise.all(blobs.map(toDataUrl))
-    set({ memories: [...state.memories, { id: opId, author: state.me.id, mediaId: input.mediaId, localUrl: urls[0], localUrls: urls.length > 1 ? urls : undefined, text: input.text, date: input.date, messageId: input.messageId, createdAt: Date.now() }] })
-    return persistShared()
+    const previous = state.memories
+    set({ memories: [...previous, { id: opId, mediaKinds: blobs.map(memoryKind), author: state.me.id, mediaId: input.mediaId, localUrl: urls[0], localUrls: urls.length > 1 ? urls : undefined, text: input.text, date: input.date, messageId: input.messageId, createdAt: Date.now() }] })
+    try { persistShared() } catch (error) {
+      set({ memories: previous })
+      throw error
+    }
+    return opId
   }
-  // Фото загружаются по очереди, у каждой загрузки свой идентификатор — повтор не создаст дублей.
+  // Вложения загружаются по очереди, у каждой загрузки свой идентификатор — повтор не создаст дублей.
   const uploaded: string[] = []
   for (const [index, blob] of blobs.entries()) {
+    input.onUpload?.(index)
     uploaded.push((await api<{ mediaId: string }>('/api/media', { method: 'POST', body: blob, headers: { 'content-type': blob.type.split(';')[0], 'x-forever-operation': `${opId}-${index}` } })).mediaId)
   }
   const mediaIds = input.mediaId ? [input.mediaId, ...uploaded] : uploaded
   const { memory } = await api<{ memory: Memory }>('/api/memories', { method: 'POST', body: JSON.stringify({ opId, mediaId: mediaIds[0], mediaIds, text: input.text, date: input.date, messageId: input.messageId }) })
   if (!state.memories.some((m) => m.id === memory.id)) set({ memories: [...state.memories, memory] })
+  return memory.id
 }
 
 export async function removeMemory(id: string) {
@@ -845,6 +956,23 @@ export async function removeMemory(id: string) {
     set({ memories: previous })
     throw error
   }
+}
+
+export async function saveMeeting(date: string | null) {
+  if (state.mode === 'demo') {
+    const previous = state.meetingDate
+    set({ meetingDate: date })
+    try { persistShared() } catch (error) {
+      set({ meetingDate: previous })
+      throw error
+    }
+    return
+  }
+  const snapshot = state.boxes
+  const { meetingDate } = await api<{ meetingDate: string | null }>('/api/meeting', {
+    method: 'PUT', body: JSON.stringify({ date }),
+  })
+  if (state.boxes === snapshot) set({ meetingDate })
 }
 
 export async function savePlan(plan: { id?: string; title: string; date: string; note: string }) {
@@ -931,8 +1059,8 @@ function demoSeed(): ChatMsg[] {
 }
 function loadDemo() {
   try {
-    const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as { memories: Memory[]; plans: Plan[]; boxes?: Box[] } | null
-    if (shared) set({ memories: shared.memories ?? [], plans: shared.plans ?? [], boxes: shared.boxes ?? [] })
+    const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as Shared | null
+    if (shared) applyShared(shared)
     const names = JSON.parse(safeGet(DEMO_NAMES) ?? 'null') as { me?: string } | null
     if (names?.me) set({ me: { ...state.me, name: names.me } })
   } catch {
@@ -1060,7 +1188,11 @@ export async function renewLink(who: 'me' | 'partner') {
   }
   const link = `${location.origin}/#key=${next}`
   if (who === 'me') {
+    clearPreview()
+    profileScope = undefined
     key = next
+    cacheProfile = await accountScope().catch(() => '')
+    if (cacheProfile && state.historyReady) scheduleHistory(cacheProfile, state.messages)
     rotatingKey = false
     window.setTimeout(connect, 300)
     safeSet(KEY_STORAGE, next)

@@ -1,3 +1,8 @@
+import { useVoiceDraft } from '../app/useVoiceDraft'
+import { VoiceDraftControls } from '../app/VoiceDraftControls'
+import { useAttachment, useObjectUrl } from '../chat/useAttachment'
+import { buzz } from '../app/haptics'
+import { doneField, doneText, finishInput } from '../app/finishInput'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -11,7 +16,6 @@ import { Scene } from './scenes'
 import { closeGesture, pinsStore, playGesture, readingStore, showStore, togglePin } from './store'
 import './love.css'
 
-const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern)
 
 // ——— Сцена на весь экран ———
 export const GestureOverlay = memo(function GestureOverlay() {
@@ -230,6 +234,7 @@ function Preview({ g, onBack, onSent }: { g: Gesture; onBack?: () => void; onSen
   const [text, setText] = useState(g.phrase)
   const [sending, setSending] = useState(false)
   const send = () => {
+    finishInput()
     if (sending) return
     setSending(true)
     buzz(20)
@@ -247,7 +252,7 @@ function Preview({ g, onBack, onSent }: { g: Gesture; onBack?: () => void; onSen
       <h2 className="love-preview-title brand-italic">{g.title}</h2>
       <label className="love-phrase">
         <span className="sr-only">Подпись</span>
-        <input value={text} maxLength={140} onChange={(e) => setText(e.target.value)} placeholder="Добавь пару слов" />
+        <input {...doneField} value={text} maxLength={140} onChange={(e) => setText(e.target.value)} placeholder="Добавь пару слов" />
       </label>
       <p className="love-hint">Предпросмотр видишь только ты. После отправки анимация покажется у вас обоих, если вы оба в приложении.</p>
       <div className="love-actions">
@@ -449,7 +454,7 @@ export function OpenWhenCard() {
         </span>
         <span className="flame-text">
           <b>Открой, когда…</b>
-          <span>Письма на особые случаи: запечатай сейчас, а откроется, когда понадобится</span>
+          <span>Запечатай письмо или голосовое на особый случай.</span>
           {sealed > 0 && <small>Писем для тебя: {sealed}</small>}
         </span>
       </motion.button>
@@ -477,7 +482,9 @@ function LetterRow({ m, from }: { m: ChatMsg; from?: ProfileName }) {
 
 export function openLetter(m: ChatMsg, from?: ProfileName) {
   if (from) markSeen('letter:' + m.id)
-  readingStore.set({ id: m.id, topic: m.topic ?? '…', text: m.text, from })
+  const { mediaId, pendingBlob, localUrl, mediaRemoved } = m
+  const audio = mediaId || pendingBlob || localUrl || mediaRemoved ? { mediaId, pendingBlob, localUrl, mediaRemoved } : undefined
+  readingStore.set({ id: m.id, topic: m.topic ?? '…', text: m.text, from, audio })
 }
 
 function OpenWhenSheet({ onClose, partner, mine, forMe }: {
@@ -490,11 +497,17 @@ function OpenWhenSheet({ onClose, partner, mine, forMe }: {
   const [topic, setTopic] = useState(openWhenTopics[0])
   const [own, setOwn] = useState('')
   const [text, setText] = useState('')
+  const [audio, setAudio] = useState<Blob | null>(null)
+  const [error, setError] = useState('')
+  const voice = useVoiceDraft(setAudio, setError)
+  const preview = useObjectUrl(audio)
+  const canSend = voice.seconds === null && Boolean(text.trim() || audio)
   const finalTopic = (own.trim() || topic).replace(/^когда\s+/i, '')
   const send = () => {
-    if (!text.trim()) return
+    finishInput()
+    if (!canSend) return
     buzz([15, 30, 15])
-    sendMessage({ kind: 'gesture', gesture: 'openwhen', topic: finalTopic, text: text.trim().slice(0, 2000) })
+    sendMessage({ kind: 'gesture', gesture: 'openwhen', topic: finalTopic, text: text.trim().slice(0, 2000), blob: audio ?? undefined })
     onClose()
   }
   return (
@@ -506,7 +519,7 @@ function OpenWhenSheet({ onClose, partner, mine, forMe }: {
             ['write', 'Написать'],
           ] as const
         ).map(([id, label]) => (
-          <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
+          <button key={id} aria-pressed={tab === id} disabled={voice.seconds !== null} onClick={() => setTab(id)}>
             {tab === id && <motion.span layoutId="ow-tab" className="profile-tab-pill" />}
             <span>{label}</span>
           </button>
@@ -535,19 +548,34 @@ function OpenWhenSheet({ onClose, partner, mine, forMe }: {
           </div>
           <label className="love-phrase">
             <span className="sr-only">Свой повод</span>
-            <input value={own} maxLength={50} onChange={(e) => setOwn(e.target.value)} placeholder="Свой повод: когда…" />
+            <input {...doneField} value={own} maxLength={50} onChange={(e) => setOwn(e.target.value)} placeholder="Свой повод: когда…" />
           </label>
           <label className="letter-text">
             <span className="sr-only">Письмо</span>
-            <textarea value={text} maxLength={2000} rows={6} onChange={(e) => setText(e.target.value)} placeholder="Напиши письмо…" />
+            <textarea {...doneText} value={text} maxLength={2000} rows={4} onChange={(e) => setText(e.target.value)} placeholder="Напиши письмо или запиши голосовое…" />
           </label>
-          <motion.button className="pill-btn" disabled={!text.trim()} onClick={send} whileTap={{ scale: 0.94 }}>
+          {audio ? (
+            <div className="letter-voice">
+              <audio controls src={preview} aria-label="Прослушать запись" />
+              <button className="icon-btn" aria-label="Убрать запись" onClick={() => setAudio(null)}><Icon name="close" /></button>
+            </div>
+          ) : <VoiceDraftControls voice={voice} />}
+          {error && <p className="set-error" role="alert">{error}</p>}
+          <motion.button className="pill-btn" disabled={!canSend} onClick={send} whileTap={{ scale: 0.94 }}>
             Запечатать и отправить
           </motion.button>
         </div>
       )}
     </Sheet>
   )
+}
+
+function LetterAudio({ audio }: { audio: Pick<ChatMsg, 'mediaId' | 'pendingBlob' | 'localUrl' | 'mediaRemoved'> }) {
+  const { src, failed, retry } = useAttachment(audio)
+  if (audio.mediaRemoved) return <p>Запись удалена</p>
+  if (failed) return <button className="quiet-link" onClick={retry}>Загрузить запись ещё раз</button>
+  if (!src) return <p role="status">Загружаем голосовое…</p>
+  return <div className="letter-voice"><audio controls src={src} aria-label="Голосовое послание" /></div>
 }
 
 // Чтение письма: печать ломается, конверт раскрывается, письмо проявляется.
@@ -564,7 +592,8 @@ export function LetterReader() {
           </motion.div>
           <motion.article className="letter-paper" onClick={(e) => e.stopPropagation()} initial={{ y: 60, opacity: 0, rotate: -2 }} animate={{ y: 0, opacity: 1, rotate: 0 }} transition={{ delay: reduce ? 0 : 0.9, type: 'spring', stiffness: 140, damping: 18 }}>
             <p className="letter-paper-topic brand-italic">Открой, когда {reading.topic}</p>
-            <p className="letter-paper-text">{reading.text}</p>
+            {reading.text && <p className="letter-paper-text">{reading.text}</p>}
+            {reading.audio && <LetterAudio key={reading.id} audio={reading.audio} />}
             {reading.from && <p className="letter-paper-from brand-italic">{senderCaption(reading.from)} ♡</p>}
             <button className="quiet-link" onClick={() => readingStore.set(null)}>
               Закрыть

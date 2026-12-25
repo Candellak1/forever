@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { createReadStream, existsSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
+import { emojiHD } from './scripts/emoji-hd.ts'
 
 // При разработке картинки эмодзи Apple отдаются прямо из пакета (в сборку их копирует prepare-emoji).
 const appleEmoji: Plugin = {
@@ -19,7 +20,7 @@ const appleEmoji: Plugin = {
 // base './' — относительные пути, чтобы сборку можно было открыть с любого адреса.
 export default defineConfig({
   base: './',
-  plugins: [react(), appleEmoji],
+  plugins: [react(), appleEmoji, emojiHD()],
   build: { chunkSizeWarningLimit: 1200 },
   // При разработке API и WebSocket уходят на локальный сервер (npm run server).
   server: {
