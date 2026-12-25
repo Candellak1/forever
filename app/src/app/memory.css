@@ -295,6 +295,26 @@
 }
 
 /* ——— Планы ——— */
+.meeting-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  text-align: left;
+  color: var(--word);
+}
+.meeting-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--pill);
+}
+.meeting-row b { color: var(--ink); font-weight: 650; }
+.meeting-row small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.meeting-row > svg { margin-left: auto; flex: none; }
 .plan-hero {
   display: grid;
   gap: 2px;

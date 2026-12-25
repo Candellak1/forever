@@ -296,7 +296,6 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
 
         <Section title="Переписка">
           <Toggle title="Эффекты на слова" note="Во входящих сообщениях «люблю» — сердечки, «скучаю» — летящие сердца, «с Новым годом» — салют" checked={prefs.effects} onChange={(effects) => setPrefs({ effects })} />
-          <Toggle title="Сообщать о прослушивании" note="Когда ты включаешь голосовое, у отправителя появляется ♥" checked={prefs.heard} onChange={(heard) => setPrefs({ heard })} />
         </Section>
 
         <Section title="Уведомления">{mode === 'server' ? <PushSettings /> : <p className="set-note in-card">Уведомления настраиваются, когда Forever открыт по личной ссылке.</p>}</Section>

@@ -1,7 +1,7 @@
 import { doneField, doneText, finishInput } from './finishInput'
 import { AnimatePresence, motion } from 'motion/react'
-import { useState } from 'react'
-import { deletePlan, savePlan, useChat, type Plan } from '../data/chat'
+import { useEffect, useState } from 'react'
+import { deletePlan, saveMeeting, savePlan, useChat, type Plan } from '../data/chat'
 import { Icon } from '../ui/Icons'
 import { Sheet } from './Memory'
 import { PageHead } from './Sections'
@@ -30,6 +30,106 @@ const monthLabel = (iso: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 const until = (days: number) => (days === 0 ? 'Сегодня' : days === 1 ? 'Завтра' : `через ${days} ${plural(days, 'день', 'дня', 'дней')}`)
+
+function meetingLabel(days: number) {
+  if (days === 0) return 'Встреча сегодня'
+  if (days === 1) return 'Встреча завтра'
+  return `${days} ${plural(days, 'день', 'дня', 'дней')} до встречи`
+}
+
+function MeetingEditor({ saved, today, onClose }: { saved: string | null; today: string; onClose: () => void }) {
+  const [date, setDate] = useState(saved ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  const valid = date >= today && date.length === 10
+  const save = async (value: string | null) => {
+    finishInput()
+    setBusy(true)
+    setError(false)
+    try {
+      await saveMeeting(value)
+      onClose()
+    } catch {
+      setError(true)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet title="До встречи" onClose={onClose}>
+      <form className="memory-form" onSubmit={e => {
+        e.preventDefault()
+        if (valid && !busy) void save(date)
+      }}>
+        <label className="memory-field">
+          <span>Дата встречи</span>
+          <input {...doneField} type="date" required min={today} max="9999-12-31" value={date}
+            onChange={e => { setDate(e.target.value); setConfirm(false) }} />
+        </label>
+        <p className="love-hint">{valid ? meetingLabel(daysUntil(date)) + '. ' : ''}Отсчёт увидите вы оба на вкладке «Мы».</p>
+        {error && <p className="set-error" role="alert">Не удалось сохранить дату. Проверь связь и попробуй ещё раз.</p>}
+        <motion.button type="submit" className="pill-btn" disabled={!valid || busy} whileTap={{ scale: 0.96 }}>
+          {saved ? 'Сохранить' : 'Добавить отсчёт'}
+        </motion.button>
+        {saved && (confirm ? (
+          <div className="viewer-actions">
+            <span className="viewer-ask">Убрать отсчёт у вас обоих?</span>
+            <button type="button" className="quiet-link" onClick={() => setConfirm(false)}>Оставить</button>
+            <button type="button" className="quiet-link danger" disabled={busy} onClick={() => void save(null)}>Убрать</button>
+          </div>
+        ) : (
+          <button type="button" className="quiet-link danger" disabled={busy} onClick={() => setConfirm(true)}>Убрать отсчёт</button>
+        ))}
+      </form>
+    </Sheet>
+  )
+}
+
+export function MeetingCountdown({ home = false }: { home?: boolean }) {
+  const { meetingDate } = useChat()
+  const [editing, setEditing] = useState(false)
+  const [today, setToday] = useState(todayIso)
+  useEffect(() => {
+    let timer: number
+    const refresh = () => {
+      window.clearTimeout(timer)
+      setToday(todayIso())
+      const midnight = new Date().setHours(24, 0, 0, 0)
+      timer = window.setTimeout(refresh, midnight - Date.now() + 50)
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+
+  const active = meetingDate && meetingDate >= today ? meetingDate : null
+  if (home && !active && !editing) return null
+  return (
+    <>
+      {home ? active && (
+        <button type="button" className="home-counter meeting-chip" onClick={() => setEditing(true)}>
+          <Icon name="plans" size={16} /> {meetingLabel(daysUntil(active))}
+        </button>
+      ) : (
+        <button type="button" className="meeting-row pane" onClick={() => setEditing(true)}>
+          <span className="meeting-icon"><Icon name="plans" size={23} /></span>
+          <span>
+            <b>{active ? meetingLabel(daysUntil(active)) : 'До встречи'}</b>
+            <small>{active ? new Date(active + 'T12:00:00').toLocaleDateString('ru-RU', { dateStyle: 'long' }) : 'Выбрать дату для отсчёта на главной'}</small>
+          </span>
+          <Icon name={active ? 'edit' : 'plus'} size={20} />
+        </button>
+      )}
+      <AnimatePresence>
+        {editing && <MeetingEditor saved={active} today={today} onClose={() => setEditing(false)} />}
+      </AnimatePresence>
+    </>
+  )
+}
 
 function PlanEditor({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
   const [title, setTitle] = useState(plan?.title ?? '')
@@ -120,6 +220,7 @@ export function PlansSection() {
   return (
     <div className="page plans-page">
       <PageHead title="Планы" sub="Общие даты и задумки." />
+      <MeetingCountdown />
       {next ? (
         <motion.button className="plan-hero pane" onClick={() => setEditing(next)} whileTap={{ scale: 0.98 }} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
           <small>Ближайшее</small>
@@ -141,8 +242,8 @@ export function PlansSection() {
           <span className="plan-empty-icon" aria-hidden>
             <Icon name="plans" size={34} />
           </span>
-          <b>Пока ни одного плана</b>
-          <p>Добавьте общие даты: поездку, свидание, праздник. Здесь будет спокойный отсчёт — без напоминаний.</p>
+          <b>Что запланируем?</b>
+          <p>Добавьте поездку, свидание или праздник. Здесь появится отсчёт до ближайшего события.</p>
         </div>
       )}
 

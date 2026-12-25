@@ -77,6 +77,7 @@ type State = {
   moods: Record<string, Mood | undefined>
   memories: Memory[]
   plans: Plan[]
+  meetingDate: string | null
   boxes: Box[]
   connection: 'online' | 'connecting' | 'offline'
   authError?: string
@@ -167,6 +168,7 @@ let state: State = {
   moods: {},
   memories: [],
   plans: [],
+  meetingDate: null,
   boxes: [],
   connection: key ? 'connecting' : 'online',
   admin: false,
@@ -188,10 +190,10 @@ function set(patch: Partial<State>) {
   state = { ...state, ...patch }
   if (state.authError || (state.paused && !state.admin)) clearPreview()
   if (cacheProfile) {
-    if (patch.me || patch.partner || patch.boxes || patch.moods) {
-      const { me, partner, moods } = state
+    if (patch.me || patch.partner || patch.boxes || patch.moods || patch.meetingDate !== undefined) {
+      const { me, partner, moods, meetingDate } = state
       const boxes = state.boxes.filter(box => box.featured && (box.kind === 'date' || box.kind === 'phrase'))
-      safeSet('forever.profile.' + cacheProfile, JSON.stringify({ me, partner, moods, boxes }))
+      safeSet('forever.profile.' + cacheProfile, JSON.stringify({ me, partner, moods, boxes, meetingDate }))
     }
     if (state.historyReady && (patch.messages || patch.historyReady)) scheduleHistory(cacheProfile, state.messages)
   }
@@ -380,11 +382,17 @@ export function dialPartner(kind: CallKind) {
   startCall(kind, sendCallSignal)
 }
 
+type Shared = { memories: Memory[]; plans: Plan[]; boxes?: Box[]; meetingDate?: string | null }
+
+function applyShared(data: Shared) {
+  set({ memories: data.memories ?? [], plans: data.plans ?? [], boxes: data.boxes ?? [], meetingDate: data.meetingDate ?? null })
+}
+
 function refreshShared(socket: WebSocket) {
   const snapshot = state.boxes
-  void api<{ memories: Memory[]; plans: Plan[]; boxes?: Box[] }>('/api/shared').then(d => {
+  void api<Shared>('/api/shared').then(d => {
     // Не затираем более свежее событие shared, полученное за время запроса.
-    if (connected(socket) && state.boxes === snapshot) set({ memories: d.memories, plans: d.plans, boxes: d.boxes ?? [] })
+    if (connected(socket) && state.boxes === snapshot) applyShared(d)
   }).catch(() => undefined)
 }
 
@@ -423,7 +431,7 @@ function connect() {
     if (data.type === 'message') acknowledgeVisibleChat(socket, data.message)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
-    if (data.type === 'shared') set({ memories: data.memories ?? [], plans: data.plans ?? [], boxes: data.boxes ?? [] })
+    if (data.type === 'shared') applyShared(data)
     if (data.type === 'paused') set({ paused: data.on === true })
     if (data.type === 'profile' && data.member?.id) {
       if (data.member.id === state.me.id) set({ me: data.member })
@@ -608,8 +616,8 @@ async function restoreLocalState() {
     const cached = safeGet('forever.profile.' + profile)
     if (cached) {
       try {
-        const { me, partner, moods, boxes } = JSON.parse(cached)
-        if (me?.id && partner?.id) set({ me, partner, moods: moods ?? {}, boxes: Array.isArray(boxes) ? boxes : [] })
+        const { me, partner, moods, boxes, meetingDate } = JSON.parse(cached)
+        if (me?.id && partner?.id) set({ me, partner, moods: moods ?? {}, meetingDate: typeof meetingDate === 'string' ? meetingDate : null, boxes: Array.isArray(boxes) ? boxes : [] })
       } catch { /* повреждённый снимок не мешает восстановлению очереди */ }
     }
     cacheProfile = profile
@@ -892,7 +900,7 @@ const DEMO_SHARED = 'forever.demo.shared'
 function persistShared() {
   if (state.mode !== 'demo') return
   try {
-    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, localUrls, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined, localUrls: localUrls?.filter(url => url.startsWith('data:')) })), plans: state.plans, boxes: state.boxes }))
+    localStorage.setItem(DEMO_SHARED, JSON.stringify({ memories: state.memories.map(({ localUrl, localUrls, ...m }) => ({ ...m, localUrl: localUrl?.startsWith('data:') ? localUrl : undefined, localUrls: localUrls?.filter(url => url.startsWith('data:')) })), plans: state.plans, boxes: state.boxes, meetingDate: state.meetingDate }))
   } catch {
     throw new Error('На этом устройстве закончилось место для демо-фото')
   }
@@ -933,6 +941,23 @@ export async function removeMemory(id: string) {
     set({ memories: previous })
     throw error
   }
+}
+
+export async function saveMeeting(date: string | null) {
+  if (state.mode === 'demo') {
+    const previous = state.meetingDate
+    set({ meetingDate: date })
+    try { persistShared() } catch (error) {
+      set({ meetingDate: previous })
+      throw error
+    }
+    return
+  }
+  const snapshot = state.boxes
+  const { meetingDate } = await api<{ meetingDate: string | null }>('/api/meeting', {
+    method: 'PUT', body: JSON.stringify({ date }),
+  })
+  if (state.boxes === snapshot) set({ meetingDate })
 }
 
 export async function savePlan(plan: { id?: string; title: string; date: string; note: string }) {
@@ -1019,8 +1044,8 @@ function demoSeed(): ChatMsg[] {
 }
 function loadDemo() {
   try {
-    const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as { memories: Memory[]; plans: Plan[]; boxes?: Box[] } | null
-    if (shared) set({ memories: shared.memories ?? [], plans: shared.plans ?? [], boxes: shared.boxes ?? [] })
+    const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as Shared | null
+    if (shared) applyShared(shared)
     const names = JSON.parse(safeGet(DEMO_NAMES) ?? 'null') as { me?: string } | null
     if (names?.me) set({ me: { ...state.me, name: names.me } })
   } catch {

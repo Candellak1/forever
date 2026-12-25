@@ -21,11 +21,11 @@
 .app-page .home-shell:has(.home-update) { min-height: 100%; }
 .home-main.with-release { gap: 13px; padding-bottom: 12px; }
 .with-release .hero.pane { padding-block: 21px 15px; }
-.with-release .hero .home-counter { margin-top: 13px; }
+.with-release .hero .home-counters { margin-top: 13px; }
 @media (max-height: 795px) {
   .home-main.with-release { gap: 10px; }
   .with-release .hero.pane { padding-block: 14px 12px; }
-  .with-release .hero .home-counter { margin-top: 9px; }
+  .with-release .hero .home-counters { margin-top: 9px; }
   .with-release .avatar-orbit { width: 84px; height: 84px; }
   .with-release .avatar-face { width: 72px; height: 72px; }
   .with-release .hero-heart { margin-top: 6px; }

@@ -2,7 +2,6 @@ import { buzz } from '../app/haptics'
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { markHeard, signalRecording, useChat, type ChatMsg } from '../data/chat'
-import { currentPrefs } from '../app/prefs'
 import { markSeen, useSeen } from '../data/seen'
 import { Icon } from '../ui/Icons'
 import { useAttachment } from './useAttachment'
@@ -507,6 +506,6 @@ export function VoiceBubble({ m, enabled = true, onVoice }: { m: ChatMsg; enable
     sender={mine ? me.name : partner.name} createdAt={m.createdAt} unheard={!heard && !mine && Boolean(m.mediaId)} onPlay={() => {
     onVoice?.(m.id)
     markSeen(m.id)
-    if (currentPrefs().heard) markHeard(m.id)
+    markHeard(m.id)
   }} />
 }

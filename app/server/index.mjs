@@ -553,7 +553,7 @@ route('PUT', /^\/api\/profile\/photo$/, async (req, res, me) => {
 
 // ——— Общие «Память» и «Планы» ———
 // Небольшие списки: при любом изменении обоим уходит свежая копия.
-const shared = () => ({ memories: db.memories ?? [], plans: db.plans ?? [], boxes: db.boxes ?? [] })
+const shared = () => ({ memories: db.memories ?? [], plans: db.plans ?? [], meetingDate: db.meetingDate ?? null, boxes: db.boxes ?? [] })
 const pushShared = () => broadcast({ type: 'shared', ...shared() })
 const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
 const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -589,6 +589,20 @@ route('DELETE', /^\/api\/memories\/([\w-]+)$/, async (req, res, me, url, [id]) =
   await save({ memories: db.memories.filter((m) => m.id !== id) })
   pushShared()
   send(res, 200, { ok: true })
+})
+
+// Одна общая дата встречи, независимая от планов и даты начала отношений.
+route('PUT', /^\/api\/meeting$/, async (req, res) => {
+  const date = (await readJson(req, 256))?.date
+  if (date !== null) {
+    const time = isoDate(date) && Date.parse(date + 'T00:00:00Z')
+    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) {
+      return send(res, 400, { error: 'Выбери дату встречи' })
+    }
+  }
+  await save({ meetingDate: date })
+  pushShared()
+  send(res, 200, { meetingDate: date })
 })
 
 route('POST', /^\/api\/plans$/, async (req, res, me) => {

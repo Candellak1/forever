@@ -813,7 +813,22 @@ button.pulse-row:active {
 
 /* Счётчик дней — посередине между строчкой под девизом и низом плитки. */
 .hero:has(.home-counter) { padding-bottom: 18px; }
-.hero .home-counter { display: flex; width: fit-content; margin: 18px auto 0; }
+.home-counters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+.hero .home-counter { margin: 0; }
+.hero .meeting-chip svg { color: var(--accent); flex: none; }
+@media (max-width: 420px) {
+  .home-counters:has(.meeting-chip) .home-counter {
+    padding-inline: 9px;
+    font-size: 13px;
+    gap: 4px;
+  }
+}
 
 /* «Касание»: объёмное сердце и волны-сердечки на всю плитку — их видно вокруг пальца. */
 .hero.touching { overflow: hidden; }
