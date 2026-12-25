@@ -1,3 +1,4 @@
+import { buzz } from '../app/haptics'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBack } from '../app/back'
 import { Emoji } from './appleEmoji'
@@ -38,6 +39,7 @@ export function TonePicker({ children, onPick }: { children: ReactNode; onPick: 
     const width = Math.min(304, box.width - 12)
     const left = Math.max(6, Math.min(cell.left + cell.width / 2 - box.left - width / 2, box.width - width - 6))
     const top = Math.max(4, Math.min(box.height - 64, cell.top - box.top - 68))
+    buzz(8)
     setMenu({ anchor, current: anchor.dataset.tone!, left, width, top })
   }
 

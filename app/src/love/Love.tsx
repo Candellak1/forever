@@ -1,3 +1,4 @@
+import { buzz } from '../app/haptics'
 import { doneField, doneText, finishInput } from '../app/finishInput'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
@@ -12,7 +13,6 @@ import { Scene } from './scenes'
 import { closeGesture, pinsStore, playGesture, readingStore, showStore, togglePin } from './store'
 import './love.css'
 
-const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern)
 
 // ——— Сцена на весь экран ———
 export const GestureOverlay = memo(function GestureOverlay() {

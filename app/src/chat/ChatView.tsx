@@ -1,3 +1,4 @@
+import { buzz } from '../app/haptics'
 import { flushSync } from 'react-dom'
 import { hasSeen } from '../data/seen'
 import { indexHistory } from './indexHistory'
@@ -398,6 +399,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   }
 
   const react = useCallback((m: ChatMsg, emoji: string) => {
+    buzz([9, 35, 13])
     void toggleReaction(m.id, emoji).catch(() => flash('Не удалось изменить реакцию'))
   }, [flash])
 
@@ -507,9 +509,9 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     : chat.partnerTyping ? 'печатает' : ''
   const status =
     chat.authError ??
-    (chat.connection === 'offline' ? 'нет связи — отправим позже' : chat.connection === 'connecting' ? 'подключаемся…' : chat.partnerOnline ? 'в сети' : '')
+    (chat.connection === 'offline' ? 'нет связи — отправим позже' : chat.connection === 'connecting' || chat.refreshing ? 'обновление…' : chat.partnerOnline ? 'в сети' : '')
 
-  const statusLine = activityText ? (
+  const statusLine = chat.connection === 'online' && !chat.refreshing && activityText ? (
     <span className="typing-line">
       {activityText} <TypingHearts />
     </span>
@@ -821,7 +823,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
                       // Зажатие — сразу круглый кружок с фронтальной камеры.
                       hold.timer = window.setTimeout(() => {
                         hold.on = true
-                        navigator.vibrate?.(15)
+                        buzz(15)
                         setPanel(null)
                         setCircle('quick')
                       }, 300)
@@ -1002,7 +1004,7 @@ function useBubbleGestures({ onMenu, onLong, onReply, onDouble }: { onMenu?: () 
           fired.current = true
           window.clearTimeout(tapTimer.current)
           tapTimer.current = 0
-          navigator.vibrate?.(12)
+          buzz(12)
           onLong()
         }, 430)
       },
@@ -1021,7 +1023,7 @@ function useBubbleGestures({ onMenu, onLong, onReply, onDouble }: { onMenu?: () 
         const next = Math.max(0, Math.min(90, dx * 0.7))
         if (next >= SWIPE_REPLY && !armed.current) {
           armed.current = true
-          navigator.vibrate?.(10)
+          buzz(10)
         } else if (next < SWIPE_REPLY) armed.current = false
         setShift(next)
       },

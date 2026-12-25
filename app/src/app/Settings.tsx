@@ -11,7 +11,8 @@ import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { PushSettings } from './PushSettings'
 import { SettingsUpdate } from './UpdateCards'
 import type { AppUpdate } from './useAppUpdate'
-import { setPrefs, setWallPhoto, usePrefs, useWallPhoto, type ThemePref } from './prefs'
+import { buzz, nativeSwitch } from './haptics'
+import { currentPrefs, setPrefs, setWallPhoto, usePrefs, useWallPhoto, type ThemePref } from './prefs'
 import { ChatWallpaper, wallpapers } from './Wallpaper'
 import './settings.css'
 
@@ -38,7 +39,8 @@ function Toggle({ title, note, checked, onChange }: { title: string; note: strin
         <b>{title}</b>
         <small>{note}</small>
       </span>
-      <input type="checkbox" className="set-switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="set-switch" {...(nativeSwitch && currentPrefs().haptics ? { switch: '' } : {})}
+        checked={checked} onChange={(e) => { onChange(e.target.checked); buzz(9) }} />
     </label>
   )
 }
@@ -281,6 +283,10 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
             ))}
           </div>
           <Toggle title="Жидкое стекло" note="Полупрозрачные панели с размытием и бликом" checked={prefs.glass} onChange={(glass) => setPrefs({ glass })} />
+          <Toggle title="Тактильный отклик" note="Лёгкая вибрация при касаниях на поддерживаемых устройствах" checked={prefs.haptics} onChange={(haptics) => {
+            setPrefs({ haptics })
+            if (!haptics) buzz(0)
+          }} />
           <Toggle title="Живой фон" note="Небо по времени суток и сезонные частицы. Выключи — всё станет спокойным" checked={prefs.live} onChange={(live) => setPrefs({ live })} />
         </Section>
 

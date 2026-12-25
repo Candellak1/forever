@@ -1,3 +1,4 @@
+import { buzz } from '../app/haptics'
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { markHeard, signalRecording, useChat, type ChatMsg } from '../data/chat'
@@ -86,7 +87,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
       if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
       current.stream?.getTracks().forEach(track => track.stop())
       setMode('idle')
-      if (animate) navigator.vibrate?.(25)
+      if (animate) buzz(25)
     } else {
       setMode('finishing')
       if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop()
@@ -150,7 +151,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
     setLive([])
     setPaused(false)
     setMode(locked ? 'locked' : 'held')
-    navigator.vibrate?.(12)
+    buzz(12)
     onStart()
     const fail = () => {
       if (session.current !== current) return
@@ -269,7 +270,7 @@ export function VoiceButton({ onStart, onSend, onError }: VoiceProps) {
         else if (up >= LOCK_AT) {
           suppressClick.current = true
           current.locked = true
-          navigator.vibrate?.(15)
+          buzz(15)
           setDrag({ x: 0, y: 0 })
           setMode('locked')
         }

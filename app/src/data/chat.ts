@@ -1,4 +1,5 @@
 import { compactMessage, mergeHistory, mergeOne, messageOrder } from './merge'
+import { flushHistory, forgetHistory, readHistory, scheduleHistory } from './historyCache'
 import { useSyncExternalStore } from 'react'
 import { demoNames } from './names'
 import { disconnectCall, leaveCall, receiveCallSignal, startCall, type CallKind, type CallSignal } from './calls'
@@ -66,6 +67,7 @@ type State = {
   partner: Member
   messages: ChatMsg[]
   historyReady: boolean
+  refreshing?: boolean
   historyPrefix: number
   partnerTyping: boolean
   partnerOnline: boolean
@@ -172,8 +174,27 @@ let state: State = {
   gift: cachedGift(),
 }
 const listeners = new Set<() => void>()
+let cacheProfile = ''
+let previewRows: Set<ChatMsg> | undefined
+function clearPreview() {
+  if (!cacheProfile) return
+  forgetHistory(cacheProfile)
+  try { localStorage.removeItem('forever.profile.' + cacheProfile) } catch { /* хранилище недоступно */ }
+  cacheProfile = ''
+  previewRows = undefined
+}
+
 function set(patch: Partial<State>) {
   state = { ...state, ...patch }
+  if (state.authError || (state.paused && !state.admin)) clearPreview()
+  if (cacheProfile) {
+    if (patch.me || patch.partner || patch.boxes || patch.moods) {
+      const { me, partner, moods } = state
+      const boxes = state.boxes.filter(box => box.featured && (box.kind === 'date' || box.kind === 'phrase'))
+      safeSet('forever.profile.' + cacheProfile, JSON.stringify({ me, partner, moods, boxes }))
+    }
+    if (state.historyReady && (patch.messages || patch.historyReady)) scheduleHistory(cacheProfile, state.messages)
+  }
   listeners.forEach((l) => l())
 }
 function upsert(msg: ChatMsg) {
@@ -223,7 +244,15 @@ function acceptBatch(incoming: ChatMsg[], { complete = false, prepend = false } 
     if (m.seq) lastSeq = Math.max(lastSeq, m.seq)
     if (outbox.size) acknowledge(m)
   }
-  const messages = incoming.length ? mergeHistory(state.messages, incoming) : state.messages
+  // Первая полная выгрузка заменяет снимок, даже если на сервере удалили всё.
+  // Оставляем локальную очередь и более свежие события сокета.
+  let current = state.messages
+  if (previewRows && (complete || prepend)) {
+    const preview = previewRows
+    current = current.filter(m => !preview.has(m))
+    previewRows = undefined
+  }
+  const messages = incoming.length ? mergeHistory(current, incoming) : current
   if (prepend && !state.historyReady) {
     // Preserve block keys for the visible tail when older rows appear above it.
     const first = state.messages.find(m => !m.hidden)
@@ -261,7 +290,7 @@ async function downloadHistory(socket: WebSocket) {
       syncCursor = Math.max(syncCursor, page.seq)
       return
     }
-    const preview = !state.historyReady && !syncCursor
+    const preview = !state.historyReady && !syncCursor && !previewRows
     partial = { seq: page.seq, before: page.before, rows: preview ? [] : page.messages }
     if (preview) acceptBatch(page.messages)
   }
@@ -291,7 +320,15 @@ async function downloadHistory(socket: WebSocket) {
 function sync(socket: WebSocket) {
   const running = syncing.get(socket)
   if (running) return running
-  const task = downloadHistory(socket).finally(() => syncing.delete(socket))
+  // При быстром возврате из фона не мигаем строкой состояния.
+  const timer = window.setTimeout(() => {
+    if (connected(socket) && state.connection === 'online') set({ refreshing: true })
+  }, 350)
+  const task = downloadHistory(socket).finally(() => {
+    window.clearTimeout(timer)
+    syncing.delete(socket)
+    if (connected(socket) && state.refreshing) set({ refreshing: false })
+  })
   syncing.set(socket, task)
   return task
 }
@@ -343,6 +380,14 @@ export function dialPartner(kind: CallKind) {
   startCall(kind, sendCallSignal)
 }
 
+function refreshShared(socket: WebSocket) {
+  const snapshot = state.boxes
+  void api<{ memories: Memory[]; plans: Plan[]; boxes?: Box[] }>('/api/shared').then(d => {
+    // Не затираем более свежее событие shared, полученное за время запроса.
+    if (connected(socket) && state.boxes === snapshot) set({ memories: d.memories, plans: d.plans, boxes: d.boxes ?? [] })
+  }).catch(() => undefined)
+}
+
 function connect() {
   if (!key || ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN || !navigator.onLine || state.authError) return
   set({ connection: 'connecting' })
@@ -357,7 +402,7 @@ function connect() {
       if (!connected(socket)) return
       // Shared screens and the gift can load alongside a long chat history.
       const history = sync(socket)
-      void api<{ memories: Memory[]; plans: Plan[]; boxes?: Box[] }>('/api/shared').then((d) => set({ memories: d.memories, plans: d.plans, boxes: d.boxes ?? [] })).catch(() => undefined)
+      refreshShared(socket)
       void loadGift().catch(() => undefined)
       await history
       if (!connected(socket)) return
@@ -402,7 +447,7 @@ function connect() {
     if (ws !== socket) return
     window.clearTimeout(presenceHeartbeat)
     disconnectCall()
-    set({ connection: 'offline', partnerTyping: false, partnerOnline: false, partnerActivity: null, partnerTouch: false })
+    set({ connection: navigator.onLine && !state.historyReady ? 'connecting' : 'offline', refreshing: false, partnerTyping: false, partnerOnline: false, partnerActivity: null, partnerTouch: false })
     // Старое соединение закрыто сервером после смены своей ссылки: renewLink переподключит с новым ключом.
     if (e.code === 4401 && rotatingKey) return
     if (e.code === 4401) return set({ authError: 'Откройте свою личную ссылку ещё раз' })
@@ -422,7 +467,7 @@ async function bootServer() {
       if (subscription && !pushDeviceId) trackPushDevice(await pushSubscriptionId(subscription.endpoint))
     })
     .catch(() => undefined)
-  await restoreOutbox()
+  await restoreLocalState()
   if (!navigator.onLine) set({ connection: 'offline' })
   connect()
   // A failed foreground check must not interrupt a call on a healthy socket.
@@ -434,15 +479,25 @@ async function bootServer() {
       }, 2000)
     })
   }
+  let hiddenAt = 0
   const resume = () => {
     publishPresence()
-    if (document.hidden) return
+    if (document.hidden) {
+      hiddenAt = Date.now()
+      return flushHistory(cacheProfile)
+    }
+    const longPause = hiddenAt && Date.now() - hiddenAt > 60_000
+    hiddenAt = 0
     const socket = ws
     if (!socket || !connected(socket)) connect()
-    else if (state.connection === 'online') catchUp(socket)
+    else if (state.connection === 'online') {
+      if (longPause) refreshShared(socket)
+      catchUp(socket)
+    }
   }
   document.addEventListener('visibilitychange', resume)
   window.addEventListener('pagehide', () => {
+    flushHistory(cacheProfile)
     leaveCall()
     publishPresence(false)
   })
@@ -459,12 +514,11 @@ async function bootServer() {
 
 async function openSession() {
   const { moods, admin, paused, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood>; admin?: boolean; paused?: boolean }>('/api/session', { method: 'POST', body: '{}' })
+  if (!cacheProfile && !state.authError) cacheProfile = await accountScope().catch(() => '')
   set({ ...session, moods: moods ?? {}, admin: admin === true, paused: paused === true })
   if (!authReady) {
     for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
   }
-  const profile = await accountScope().catch(() => '')
-  if (profile) safeSet('forever.profile.' + profile, JSON.stringify(session))
   authReady = true
 }
 
@@ -547,16 +601,19 @@ async function enqueue(item: PendingMessage) {
   flushQueue()
 }
 
-async function restoreOutbox() {
+async function restoreLocalState() {
   try {
     const profile = await accountScope()
     if (!profile) return
     const cached = safeGet('forever.profile.' + profile)
     if (cached) {
-      const { me, partner } = JSON.parse(cached) as { me: Member; partner: Member }
-      set({ me, partner })
+      try {
+        const { me, partner, moods, boxes } = JSON.parse(cached)
+        if (me?.id && partner?.id) set({ me, partner, moods: moods ?? {}, boxes: Array.isArray(boxes) ? boxes : [] })
+      } catch { /* повреждённый снимок не мешает восстановлению очереди */ }
     }
-    const pending = await pendingMessages(profile)
+    cacheProfile = profile
+    const pending = await pendingMessages(profile).catch(() => [])
     pending.sort((a, b) => a.createdAt - b.createdAt)
     for (const item of pending) {
       latestQueuedAt = Math.max(latestQueuedAt, item.createdAt)
@@ -564,6 +621,18 @@ async function restoreOutbox() {
       outbox.set(item.opId, item)
       pendingMessage(item, item.error ? 'error' : 'queued', item.error)
     }
+    // Чтение диска не задерживает соединение. Снимок не задаёт курсор и не отмечает сообщения прочитанными.
+    void readHistory(profile).then(rows => {
+      if (!rows.length || cacheProfile !== profile || state.historyReady || partial) return
+      const current = state.messages
+      const ids = new Set(current.map(m => m.id))
+      const ops = new Set(current.filter(m => m.opId).map(m => m.author + ':' + m.opId))
+      const preview = preparePage(current.length
+        ? rows.filter(m => !ids.has(m.id) && !(m.opId && ops.has(m.author + ':' + m.opId)))
+        : rows)
+      previewRows = new Set(preview)
+      set({ messages: current.length ? [...preview, ...current].sort(messageOrder) : preview })
+    }).catch(() => undefined)
   } catch {
     // The session and server history are still usable if storage is unavailable.
   }
@@ -1079,7 +1148,11 @@ export async function renewLink(who: 'me' | 'partner') {
   }
   const link = `${location.origin}/#key=${next}`
   if (who === 'me') {
+    clearPreview()
+    profileScope = undefined
     key = next
+    cacheProfile = await accountScope().catch(() => '')
+    if (cacheProfile && state.historyReady) scheduleHistory(cacheProfile, state.messages)
     rotatingKey = false
     window.setTimeout(connect, 300)
     safeSet(KEY_STORAGE, next)

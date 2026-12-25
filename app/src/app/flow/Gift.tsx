@@ -1,3 +1,4 @@
+import { buzz } from '../haptics'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { InfinityMark } from '../../brand/Brand'
@@ -15,7 +16,6 @@ type Stage = 0 | 1 | 2 | 3
 type Phase = 'box' | 'rise' | 'envelope' | 'opening' | 'letter'
 
 const ease = [0.22, 0.62, 0.3, 1] as const
-const buzz = (ms: number) => navigator.vibrate?.(ms)
 
 // Коробочка из макета: те же пропорции, светлая лента и бант из двух петель, разделены на части для анимации.
 function Box({ stage }: { stage: Stage }) {

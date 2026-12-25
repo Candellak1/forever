@@ -1,4 +1,6 @@
+import { buzz, nativeSwitch } from '../app/haptics'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { currentPrefs } from '../app/prefs'
 import { useBack } from '../app/back'
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -40,7 +42,11 @@ export function TabBar({
 }) {
   const [localActive, setLocalActive] = useState<TabId>('home')
   const active = activeProp ?? localActive
-  const setActive = (t: TabId) => (onChange ? onChange(t) : setLocalActive(t))
+  const setActive = (t: TabId) => {
+    if (t !== active) buzz(7)
+    if (onChange) onChange(t)
+    else setLocalActive(t)
+  }
   return (
     <nav className={`tabbar nav-${variant} ${glass ? 'glass' : ''}`} aria-label="Разделы">
       {tabs.map((t) => {
@@ -66,7 +72,6 @@ export function TabBar({
 
 const initial = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? '♡'
 const HEART = 'M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z'
-const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern)
 
 function Avatar({ name, photo, side, live }: { name: string; photo?: string; side: 'a' | 'b'; live: boolean }) {
   return (
@@ -103,7 +108,11 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
 
   useEffect(() => onActive(active), [active, onActive])
 
-  // Получатель чувствует ритм сердца (Android). На iPhone браузер вибрацию не поддерживает.
+  const useSwitch = nativeSwitch && currentPrefs().haptics
+  const Heart = useSwitch ? 'span' : 'button'
+  const label = 'Сердце. Зажми, чтобы коснуться'
+
+  // Повторяющийся ритм доступен только с Vibration API.
   useEffect(() => {
     if (!receiving) return
     buzz([70, 120, 70])
@@ -120,7 +129,7 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
       held.current = true
       setHolding(true)
       sendTouch(true)
-      buzz(15)
+      buzz([22, 85, 32])
       if (!hinted) {
         setHinted(true)
         try {
@@ -137,7 +146,10 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
       held.current = false
       setHolding(false)
       sendTouch(false)
-    } else if (tap) setBeats((b) => b + 1)
+    } else if (tap) {
+      buzz([14, 65, 22])
+      setBeats((b) => b + 1)
+    }
   }
   useEffect(() => () => {
     window.clearTimeout(timer.current)
@@ -157,10 +169,10 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
 
   return (
     <>
-      <button
+      <Heart
         className={`hero-heart ${active ? 'active' : ''}`}
         data-home-heart
-        aria-label="Сердце. Зажми, чтобы коснуться"
+        aria-label={useSwitch ? undefined : label}
         onPointerDown={start}
         onPointerUp={() => stop(true)}
         onPointerLeave={() => stop(false)}
@@ -174,6 +186,7 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
         onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && stop(true)}
         onContextMenu={(e) => e.preventDefault()}
       >
+        {useSwitch && <input className="heart-switch" type="checkbox" {...{ switch: '' }} role="button" aria-label={label} />}
         {active && !reduce && (
           <span className="touch-waves" aria-hidden>
             {[0, 0.55, 1.1].map((delay) => (
@@ -205,7 +218,7 @@ function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: 
             </span>
           )}
         </AnimatePresence>
-      </button>
+      </Heart>
       <p className="touch-note" aria-live="polite">
         <AnimatePresence mode="wait">
           {note && (

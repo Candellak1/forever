@@ -312,7 +312,19 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-.hero-heart:focus-visible {
+.hero-heart .heart-switch {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  touch-action: none;
+  cursor: pointer;
+}
+.hero-heart:focus-visible,
+.hero-heart:has(.heart-switch:focus-visible) {
   outline: 3px solid var(--focus);
 }
 .hero-heart-beat {

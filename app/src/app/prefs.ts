@@ -7,7 +7,7 @@ export type ThemePref = 'system' | 'light' | 'dark'
 // heard — сообщать собеседнику, что его голосовое прослушано.
 // wallpaper — обои чата у каждого свои: живое небо, шёлк, ночь, сердечки или своё фото.
 export type Wallpaper = 'sky' | 'silk' | 'night' | 'hearts' | 'photo'
-export type Prefs = { theme: ThemePref; glass: boolean; live: boolean; effects: boolean; heard: boolean; wallpaper: Wallpaper }
+export type Prefs = { theme: ThemePref; glass: boolean; haptics: boolean; live: boolean; effects: boolean; heard: boolean; wallpaper: Wallpaper }
 
 const KEY = 'forever.prefs'
 // Жидкое стекло — основной стиль, его можно выключить в настройках.
@@ -15,7 +15,7 @@ const KEY = 'forever.prefs'
 // v3: эффекты на слова стали выключены по умолчанию.
 // v4: эффекты на слова снова включены по умолчанию (решение владельца).
 const VERSION = 4
-const defaults: Prefs = { theme: 'system', glass: true, live: true, effects: true, heard: true, wallpaper: 'sky' }
+const defaults: Prefs = { theme: 'system', glass: true, haptics: true, live: true, effects: true, heard: true, wallpaper: 'sky' }
 let current: Prefs = load()
 const listeners = new Set<() => void>()
 
