@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import type { Plugin } from 'vite'
 
-// Только для крупных эмодзи. Изображения © Apple, источник i-amr/Apple-Emojis.
+// Крупные сообщения, панель выбора и черновик. Изображения © Apple, источник i-amr/Apple-Emojis.
 // Запрос выполняется при сборке, клиент получает отдельные PNG со своего сервера.
 const revision = 'f0773b903596c361188630325f9ad8e868b4b79d'
 const digest = '334eaf0569aa877a97cfc569b8846a592f9624214707c7942d2ba771e957a6de'

@@ -34,7 +34,8 @@ import '../screens/chat.css'
 import './live.css'
 import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
 import { ChatProfile } from './Profile'
-import { Emoji, EmojiText, isJumbo } from './appleEmoji'
+import { Emoji, EmojiText } from './appleEmoji'
+import { hasEmoji, isJumbo, previousCharacter } from './emojiCodes'
 import { GestureCard, LoveSheet } from '../love/Love'
 import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
@@ -194,11 +195,10 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   useBack(profile, () => setProfile(false))
   useBack(loveOpen, () => setLoveOpen(false))
 
-  const updateDraft = (value: string) => {
-    if (value === draft) return
+  const updateDraft = useCallback((value: string) => {
     setDraft(value)
     signalTyping(Boolean(value))
-  }
+  }, [])
 
   const historyRef = useRef<HTMLElement>(null)
   const shellRef = useRef<HTMLDivElement>(null)
@@ -242,6 +242,25 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     return () => observer.disconnect()
   }, [])
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const draftLayer = useRef<HTMLSpanElement>(null)
+  const insertEmoji = useCallback((value: string) => {
+    const field = inputRef.current
+    if (!field) return
+    const { selectionStart, selectionEnd } = field
+    const start = !value && selectionStart === selectionEnd
+      ? previousCharacter(field.value, selectionStart) : selectionStart
+    if (!value && start === selectionEnd) return
+    field.setRangeText(value, start, selectionEnd, 'end')
+    updateDraft(field.value)
+  }, [updateDraft])
+
+  useLayoutEffect(() => {
+    const field = inputRef.current
+    if (!field || !draftLayer.current) return
+    if (panel === 'emoji' && field.selectionEnd === draft.length) field.scrollTop = field.scrollHeight
+    draftLayer.current.scrollTop = field.scrollTop
+  }, [draft, panel])
+
   const followLatest = useRef(true)
   const [showDown, setShowDown] = useState(false)
 
@@ -630,8 +649,17 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
             </button>
             <label className="field">
               <span className="sr-only">Сообщение</span>
+              {hasEmoji(draft) && (
+                <span className="draft-layer" ref={draftLayer} aria-hidden>
+                  <EmojiText text={draft} draft />
+                  {draft.endsWith('\n') && '\u200b'}
+                </span>
+              )}
               <textarea
                 ref={inputRef}
+                onScroll={e => {
+                  if (draftLayer.current) draftLayer.current.scrollTop = e.currentTarget.scrollTop
+                }}
                 onFocus={() => setPanel(null)}
                 rows={1}
                 value={draft}
@@ -639,7 +667,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
                 onChange={(e) => updateDraft(e.target.value)}
                 onKeyDown={(e) => {
                   // На компьютере Enter отправляет, Shift+Enter — новая строка. На телефоне Enter — новая строка.
-                  if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey && matchMedia('(pointer: fine)').matches) {
                     e.preventDefault()
                     submit()
                   }
@@ -737,18 +765,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
           </div>
           {panel === 'media' && !editing && <AttachMenu busy={busy} onBusy={setBusy} error={flash}
             add={item => setItems(list => [...list, item])} />}
-          {panel === 'emoji' && <EmojiPicker insert={value => {
-            const field = inputRef.current
-            if (!field) return
-            let start = field.selectionStart
-            if (!value && start === field.selectionEnd) {
-              const parts = Array.from(new Intl.Segmenter().segment(draft.slice(0, start)))
-              start = parts.at(-1)?.index ?? 0
-            }
-            const next = draft.slice(0, start) + value + draft.slice(field.selectionEnd)
-            updateDraft(next)
-            requestAnimationFrame(() => field.setSelectionRange(start + value.length, start + value.length))
-          }} />}
+          {panel === 'emoji' && <EmojiPicker insert={insertEmoji} />}
           </>
       </footer>
       <AnimatePresence>{loveOpen && <LoveSheet key="love" onClose={() => setLoveOpen(false)} onSent={() => (nearBottom.current = true)} />}</AnimatePresence>
