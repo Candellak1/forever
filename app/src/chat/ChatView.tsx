@@ -208,24 +208,45 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   const historyRef = useRef<HTMLElement>(null)
   const shellRef = useRef<HTMLDivElement>(null)
   const footerRef = useRef<HTMLElement>(null)
+  const nearBottom = useRef(true)
+
+  // Клавиатура может и уменьшить видимую область, и сдвинуть её относительно окна.
+  useLayoutEffect(() => {
+    const shell = shellRef.current
+    const viewport = window.visualViewport
+    if (!shell || !viewport) return
+    const fit = () => {
+      // При масштабировании оставляем перемещение страницы браузеру.
+      if (viewport.scale !== 1 || viewport.height <= 0) return
+      shell.style.top = `${viewport.offsetTop}px`
+      shell.style.setProperty('--chat-height', `${viewport.height}px`)
+    }
+    fit()
+    viewport.addEventListener('resize', fit)
+    viewport.addEventListener('scroll', fit)
+    return () => {
+      viewport.removeEventListener('resize', fit)
+      viewport.removeEventListener('scroll', fit)
+    }
+  }, [])
+
   // Высота нижней панели: переписка прокручивается под ней, последнее сообщение не прячется.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const footer = footerRef.current
     const shell = shellRef.current
-    if (!footer || !shell) return
+    const history = historyRef.current
+    if (!footer || !shell || !history) return
     const update = () => {
-      const el = historyRef.current
-      const atBottom = el ? el.scrollHeight - el.scrollTop - el.clientHeight < 40 : false
       shell.style.setProperty('--composer-h', `${footer.offsetHeight}px`)
-      if (el && atBottom) el.scrollTop = el.scrollHeight
+      if (nearBottom.current) history.scrollTop = history.scrollHeight
     }
     update()
     const observer = new ResizeObserver(update)
     observer.observe(footer)
+    observer.observe(history, { box: 'border-box' })
     return () => observer.disconnect()
   }, [])
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const nearBottom = useRef(true)
   const followLatest = useRef(true)
   const [showDown, setShowDown] = useState(false)
 

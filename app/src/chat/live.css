@@ -1,5 +1,8 @@
 .chat-shell.live {
-  height: 100dvh;
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--chat-height, 100dvh);
+  overflow: clip;
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .chat-main {
@@ -288,7 +291,8 @@
   display: block;
   width: 100%;
   min-height: 44px;
-  max-height: 140px;
+  /* В альбомной ориентации длинный черновик прокручивается внутри поля. */
+  max-height: min(140px, calc(var(--chat-height, 100dvh) - 144px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   padding: 11px 16px;
   font: inherit;
   line-height: 1.35;
@@ -527,6 +531,7 @@
 /* ——— Живой фон и стеклянные пузырьки ——— */
 .home-sky.in-chat {
   position: absolute;
+  height: 100dvh;
   z-index: -1;
 }
 .effect-layer {
@@ -829,6 +834,16 @@
   z-index: 6;
   overflow: visible;
 }
+.live .composer-wrap:has(> .emoji-picker) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 64px - env(safe-area-inset-top, 0px));
+}
+.live .composer-wrap > .emoji-picker {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 .live .chat-main .history {
   padding-bottom: calc(var(--composer-h, 72px) + 12px);
   scroll-padding-bottom: calc(var(--composer-h, 72px) + 12px);
@@ -933,6 +948,9 @@
   --bar-feather: 48px;
   -webkit-backdrop-filter: blur(7px) saturate(120%);
   backdrop-filter: blur(7px) saturate(120%);
+}
+.live:has(.composer-wrap :focus:is(textarea, input)) .chat-head::before {
+  background: color-mix(in srgb, var(--canvas) 78%, transparent);
 }
 .live :is(.chat-head, .composer-wrap)::after {
   --bar-feather: 64px;
