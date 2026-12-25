@@ -1289,11 +1289,6 @@ function setTyping(socket, typing) {
 function relayTouch(socket, on) {
   const now = Date.now()
   if (on && now - (socket.lastTouch ?? 0) < 300) return
-  // During a hold the client repeats the same signal every second.
-  if (on && !socket.lastTouch && now - (socket.lastTouchPush ?? 0) > 5000) {
-    socket.lastTouchPush = now
-    notifyPartner(socket.member, 'touch', 'home')
-  }
   socket.lastTouch = on ? now : 0
   sendPartnerStatus(socket.member.id, { type: 'touch', on })
 }

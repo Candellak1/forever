@@ -91,9 +91,14 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
         expect(bubble.locator('.photo-caption .text')).to_have_text('Какой закат!')
         expect(bubble.locator('.meta')).to_have_count(1)
         expect(p.locator('.row-wrap')).to_have_count(2)
-        assert bubble.evaluate("""el => el.scrollWidth <= el.clientWidth + 1 &&
-            el.querySelector('.photo-caption').getBoundingClientRect().top >=
-            el.querySelector('.photo-bubble').getBoundingClientRect().bottom - 1""")
+        assert bubble.evaluate("""el => {
+            const box = el.getBoundingClientRect()
+            const img = el.querySelector('.photo-bubble img').getBoundingClientRect()
+            const caption = el.querySelector('.photo-caption').getBoundingClientRect()
+            return el.scrollWidth <= el.clientWidth + 1 &&
+                Math.abs(box.left - img.left) < 1 && Math.abs(box.right - img.right) < 1 &&
+                Math.abs(box.top - img.top) < 1 && Math.abs(caption.top - img.bottom) < 1
+        }""")
         if os.getenv('MEDIA_SHOTS'):
             p.wait_for_timeout(450)
             p.screenshot(path=os.path.join(os.environ['MEDIA_SHOTS'], 'out.png' if p == a else 'in.png'))

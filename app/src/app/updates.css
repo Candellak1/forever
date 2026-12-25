@@ -1,16 +1,3 @@
-.home-gear { position: relative; }
-.update-dot {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 13px;
-  height: 13px;
-  border: 2px solid var(--pane-solid);
-  border-radius: 50%;
-  background: linear-gradient(140deg, #ffd3df, #ff78ae 70%, #ce457f);
-  box-shadow: 0 0 10px #ff86b956;
-}
-
 /* Оставляем прокрутку над навигацией, даже если на главной есть ещё и настроение партнёра. */
 .app-page:has(.home-update) {
   height: calc(100dvh - 74px - max(12px, env(safe-area-inset-bottom, 0px)));
@@ -45,14 +32,6 @@
   background: radial-gradient(130px 82px at 7% 0%, var(--pill), transparent), var(--pane);
 }
 .home-update > *, .release-panel > * { position: relative; }
-.release-details {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  text-align: left;
-  min-height: 46px;
-  gap: 11px;
-}
 .release-icon {
   display: grid;
   place-items: center;
@@ -73,7 +52,6 @@
   font-size: 13px;
   margin-top: 1px;
 }
-.release-details small svg { transform: rotate(180deg); }
 .pill-btn.release-action {
   flex: none;
   margin-left: auto;

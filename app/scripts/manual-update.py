@@ -47,6 +47,10 @@ def accepted(page, build):
     page.locator('.home-update').get_by_text('Forever обновлён', exact=False).wait_for()
     expect(page.locator('.home-update small')).to_contain_text(build[:8].upper())
     page.get_by_role('button', name='Готово', exact=True).click()
+    wait_installed(page, build)
+
+
+def wait_installed(page, build):
     page.wait_for_function("""async v => (await (await caches.match('/app-build.json',
         {cacheName:'forever-installed'}))?.text()) === 'forever-manual-'+v""", arg=build)
 
@@ -62,7 +66,6 @@ def exercise(browser, base, key):
     loaded(page, version(start))
     home = page.get_by_role('button', name='Настройки', exact=True)
     home.wait_for()
-    action = page.locator('.home-update').get_by_role('button', name='Обновить', exact=True)
     if start != current:
         publish(current)
         page.reload()
@@ -74,7 +77,7 @@ def exercise(browser, base, key):
         accepted(page, version(current))
         print('legacy cold start stayed on previous build until tap, success acknowledged')
     else:
-        page.wait_for_function("caches.has('forever-installed')")
+        wait_installed(page, version(current))
     home.click()
     status = page.locator('.set-update [role=status]')
     expect(status).to_have_text('Установлена последняя версия')
@@ -92,14 +95,12 @@ def exercise(browser, base, key):
     manifest.write_text(json.dumps({**target, 'indexHash': '0' * 64}))
     publish(run / 'future')
     page.evaluate("window.dispatchEvent(new Event('focus'))")
-    action.wait_for()
-    page.locator('.home-greet + .home-update').wait_for()
-    page.locator('.home-gear .update-dot').wait_for()
-    page.get_by_text('Что нового', exact=True).click()
+    home.click()
     expect(page.locator('.release-panel p')).to_have_text('Обновили оформление чата.')
     assert not page.locator('.set-update').count()
     page.locator('.settings-bar button').click()
     page.locator('.settings-screen').wait_for(state='detached')
+    expect(page.locator('.home-update, .app-update, .update-dot')).to_have_count(0)
     for label in ('Любовь', 'Память', 'Планы'):
         page.locator('.tabbar').get_by_text(label, exact=True).click()
         expect(page.locator('.home-update, .app-update, .release-panel')).to_have_count(0)
@@ -114,12 +115,14 @@ def exercise(browser, base, key):
     page.locator('.who b').wait_for()
     expect(page.locator('.home-update, .app-update, .release-panel')).to_have_count(0)
     page.get_by_role('button', name='Назад', exact=True).click()
-    action = page.locator('.home-update').get_by_role('button', name='Обновить', exact=True)
+    page.get_by_role('button', name='Настройки', exact=True).click()
+    action = page.get_by_role('button', name='Обновить Forever', exact=True)
     action.wait_for()
+    expect(page.locator('.home-update, .app-update, .update-dot')).to_have_count(0)
     has_version(page, version(current))
     print('foreground and reopen in chat keep selected version')
     action.click()
-    page.locator('.home-update').get_by_text('Не удалось обновить').wait_for()
+    page.locator('.release-panel').get_by_text('Не удалось обновить').wait_for()
     assert not page.evaluate('v=>caches.has("forever-manual-"+v)', target['version'])
     page.reload()
     loaded(page, version(current))

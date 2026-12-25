@@ -10,7 +10,7 @@ import { ChatView } from '../chat/ChatView'
 import { CallOverlay } from '../chat/CallOverlay'
 import { PausedScreen } from './Admin'
 import { personalLink, setPaused, trackPushSection, useChat } from '../data/chat'
-import { HomeScreen, TabBar, TouchToast, type TabId } from '../screens/Home'
+import { HomeScreen, TabBar, type TabId } from '../screens/Home'
 import { GiftFlow } from './flow/Gift'
 import { SplashScreen } from './flow/Welcome'
 import { LoveSection } from './Sections'
@@ -19,7 +19,7 @@ import { PlansSection } from './Plans'
 import { SettingsScreen } from './Settings'
 import { Sky } from './Sky'
 import { usePrefs } from './prefs'
-import { HomeUpdate } from './UpdateCards'
+import { UpdateReceipt } from './UpdateCards'
 import { useAppUpdate } from './useAppUpdate'
 import { InfinityMark, Wordmark } from '../brand/Brand'
 import './app.css'
@@ -162,10 +162,7 @@ export function App() {
                     partnerName={chat.partner.name}
                     last={lastMessage}
                     unread={unread}
-                    hasUpdate={update.available}
-                    updateCard={(update.available || update.installed) && (
-                      <HomeUpdate update={update} onUpdate={install} onDetails={openSettings} />
-                    )}
+                    updateCard={update.installed && <UpdateReceipt update={update} />}
                     onSettings={openSettings}
                     onLove={() => setTab('love')}
                     onChat={() => setTab('chat')}
@@ -188,7 +185,6 @@ export function App() {
             <div className="paused-pill" role="status">🌙 Forever на паузе <button type="button" onClick={() => void setPaused(false)}>Снять</button></div>
           )}
           <CallOverlay partner={chat.partner} onChat={() => { setSettings(false); setTab('chat') }} />
-          <AnimatePresence>{chat.partnerTouch && tab !== 'home' && <TouchToast name={chat.partner.name} />}</AnimatePresence>
         </div>
       )}
     </>

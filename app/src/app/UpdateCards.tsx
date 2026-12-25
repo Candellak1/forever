@@ -14,35 +14,12 @@ function progress(update: AppUpdate) {
   }
 }
 
-function InstallButton({ update, onUpdate, full = false }: Props & { full?: boolean }) {
-  return (
-    <button type="button" className="pill-btn release-action" disabled={update.status === 'installing'} onClick={onUpdate}>
-      {full ? 'Обновить Forever' : 'Обновить'}
-    </button>
-  )
-}
-
-export function HomeUpdate({ update, onUpdate, onDetails }: Props & { onDetails: () => void }) {
+export function UpdateReceipt({ update }: { update: AppUpdate }) {
   return (
     <div className="home-update pane">
-      {update.available ? (
-        <>
-          <button type="button" className="release-details" onClick={onDetails}>
-            <span className="release-icon"><Icon name="download" /></span>
-            <span>
-              <b role="status">{progress(update) || 'Новая версия'}</b>
-              <small>Что нового <Icon name="back" size={14} /></small>
-            </span>
-          </button>
-          <InstallButton update={update} onUpdate={onUpdate} />
-        </>
-      ) : (
-        <>
-          <span className="release-icon"><Icon name="check" /></span>
-          <span role="status"><b>Forever обновлён</b><small>Сборка {update.buildLabel}</small></span>
-          <button type="button" className="pill-btn release-action" onClick={update.dismiss}>Готово</button>
-        </>
-      )}
+      <span className="release-icon"><Icon name="check" /></span>
+      <span role="status"><b>Forever обновлён</b><small>Сборка {update.buildLabel}</small></span>
+      <button type="button" className="pill-btn release-action" onClick={update.dismiss}>Готово</button>
     </div>
   )
 }
@@ -68,7 +45,9 @@ export function SettingsUpdate({ update, onUpdate }: Props) {
       <h2 className="brand-italic">Новая версия Forever</h2>
       <p>{update.notes || 'После обновления Forever откроется заново.'}</p>
       {status && <p role="status">{status}</p>}
-      <InstallButton update={update} onUpdate={onUpdate} full />
+      <button type="button" className="pill-btn release-action" disabled={update.status === 'installing'} onClick={onUpdate}>
+        Обновить Forever
+      </button>
     </section>
   )
 }

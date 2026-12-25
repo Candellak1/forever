@@ -15,6 +15,11 @@ test('only known push actions reach the lock screen, with a matching destination
   }
   runInNewContext(source, { self, URL })
   const waitUntil = promise => { pending = promise }
+  for (const event of ['touch', 'update']) {
+    handlers.push({ data: { json: () => ({ event, tab: 'home' }) }, waitUntil })
+    await pending
+    assert.equal(shown, undefined)
+  }
   for (const [event, tab, label, url] of [
     ['text', 'chat', 'Новое сообщение', '/?chat=1'],
     ['reaction-added', 'chat', 'Поставила реакцию на сообщение', '/?chat=1'],

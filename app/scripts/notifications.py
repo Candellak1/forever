@@ -7,7 +7,7 @@ import tempfile
 import time
 from uuid import uuid4
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from history_fixture import ROOT, server_for
 
 # Copy code only. The test transport writes event codes inside this temporary directory.
@@ -95,12 +95,31 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         page.locator('.splash-screen').wait_for(state='detached')
         page.locator('button.pulse-row').first.wait_for()
         assert b.put('push', data={'endpoint':'other'}).ok
+        # A hold still animates both hearts. No push, no banner over chat.
+        sender = browser.new_page(service_workers='block')
+        sender.set_default_timeout(10000)
+        sender.add_init_script("localStorage.setItem('forever.gift.done','1')")
+        sender.goto(base+'/#key='+keys[0])
+        sender.locator('.splash-screen').wait_for(state='detached')
+        heart = sender.locator('[data-home-heart]')
+        heart.focus()
+        sender.keyboard.down('Enter')
+        page.locator('[data-home-heart].active').wait_for()
+        expect(page.locator('.touch-note')).to_have_text('')
+        sender.keyboard.up('Enter')
+        page.locator('[data-home-heart].active').wait_for(state='detached')
         post(a, 'mood', id='grateful')
         page.locator('.pulse-row').get_by_text('Как хорошо, что ты есть').wait_for()
         post(a, 'memories', text=secret)
         page.wait_for_timeout(1500)
         page.locator('.tabbar').get_by_text('Чат', exact=True).click()
         page.locator('.history').wait_for()
+        heart.focus()
+        sender.keyboard.down('Enter')
+        sender.locator('[data-home-heart].active').wait_for()
+        page.wait_for_timeout(500)
+        assert not page.locator('.touch-toast').count()
+        sender.keyboard.up('Enter')
         post(a, mid+'/react', emoji='🤗')
         post(a, 'messages', text=secret)
         page.wait_for_timeout(1600)

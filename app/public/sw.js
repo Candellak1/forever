@@ -48,7 +48,6 @@ const activityLabels = {
   'reaction-added': ['Поставил реакцию на сообщение', 'Поставила реакцию на сообщение'],
   'reaction-changed': ['Изменил реакцию на сообщение', 'Изменила реакцию на сообщение'],
   'reaction-removed': ['Убрал реакцию с сообщения', 'Убрала реакцию с сообщения'],
-  touch: 'Прикосновение к сердцу',
   mood: 'Новое настроение',
   'mood-removed': 'Настроение убрано',
   profile: 'Изменилось имя в профиле',
@@ -76,6 +75,8 @@ self.addEventListener('push', event => {
   let call
   try {
     const data = event.data?.json()
+    // Ignore any queued legacy touches instead of labelling them as new messages.
+    if (data?.event === 'touch' || data?.event === 'update') return
     test = data?.test === true
     if (typeof data?.event === 'string' && Object.hasOwn(activityLabels, data.event)) {
       const label = activityLabels[data.event]
