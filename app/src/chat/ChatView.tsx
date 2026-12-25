@@ -556,7 +556,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
         <AnimatePresence>
           {showDown && (
             <motion.button className="to-new" aria-label="К новым сообщениям" onClick={toBottom} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
-              <Icon name="back" size={20} style={{ transform: 'rotate(-90deg)' }} />
+              <Icon name="chevronDown" />
             </motion.button>
           )}
         </AnimatePresence>
@@ -638,7 +638,9 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
             <button className="icon-btn" aria-label={panel === 'emoji' ? 'Клавиатура' : 'Эмодзи'} onClick={() => {
               if (panel === 'emoji') inputRef.current?.focus()
               else setPanel('emoji')
-            }}>{panel === 'emoji' ? '⌨' : <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 14q4 5 8 0M9 8v2m6-2v2"/></svg>}</button>
+            }}>
+              {panel === 'emoji' ? <Icon name="keyboard" /> : <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 14q4 5 8 0M9 8v2m6-2v2"/></svg>}
+            </button>
             </div>
             </div>
             <AnimatePresence mode="popLayout" initial={false}>

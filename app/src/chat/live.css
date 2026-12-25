@@ -830,6 +830,13 @@
 .live .to-new {
   bottom: calc(var(--composer-h, 72px) + 12px);
 }
+.glass .live .to-new {
+  border: 1px solid var(--pill-edge);
+  background: color-mix(in srgb, var(--glass) 80%, var(--tile));
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%), var(--shadow);
+}
 
 /* ——— Эмодзи Apple ——— */
 .apple-emoji {
