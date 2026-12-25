@@ -1,3 +1,4 @@
+import { doneText, finishInput } from './finishInput'
 import { AnimatePresence, motion } from 'motion/react'
 import { useBack } from './back'
 import { useEffect, useRef, useState } from 'react'
@@ -138,6 +139,7 @@ function AddMemory({ onClose }: { onClose: () => void }) {
     setPhotos((list) => list.filter((p) => p.id !== id))
   }
   const save = async () => {
+    finishInput()
     if (busy || (!photos.length && !text.trim())) return
     setBusy(true)
     setError('')
@@ -179,7 +181,7 @@ function AddMemory({ onClose }: { onClose: () => void }) {
         <input hidden ref={input} type="file" accept="image/*" multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void choose(files) }} />
         <label className="memory-field">
           <span>Подпись</span>
-          <textarea rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Что это был за день?" />
+          <textarea {...doneText} rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Что это был за день?" />
         </label>
         <label className="memory-field">
           <span>Дата</span>

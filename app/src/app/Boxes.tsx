@@ -1,3 +1,4 @@
+import { doneField, doneText, finishInput } from './finishInput'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { DraftPhoto } from './DraftPhoto'
@@ -86,6 +87,7 @@ export function BoxEditor({ start, onClose }: { start: Draft; onClose: () => voi
   const ready = draft.kind === 'date' ? Boolean(draft.date) : draft.kind === 'phrase' ? Boolean(draft.text.trim()) : Boolean(photo || existing?.mediaId || existing?.localUrl)
 
   const save = async () => {
+    finishInput()
     if (!ready || busy) return
     setBusy(true)
     setError('')
@@ -122,12 +124,12 @@ export function BoxEditor({ start, onClose }: { start: Draft; onClose: () => voi
         {draft.kind === 'phrase' && (
           <label className="memory-field">
             <span>Фраза</span>
-            <textarea rows={3} maxLength={600} value={draft.text} placeholder="Наша фраза, шутка или словечко" onChange={(e) => patch({ text: e.target.value })} />
+            <textarea {...doneText} rows={3} maxLength={600} value={draft.text} placeholder="Наша фраза, шутка или словечко" onChange={(e) => patch({ text: e.target.value })} />
           </label>
         )}
         <label className="memory-field">
           <span>{draft.kind === 'date' ? 'Название' : draft.kind === 'phrase' ? 'Чьи слова или когда (по желанию)' : 'Подпись (по желанию)'}</span>
-          <input value={draft.kind === 'photo' ? draft.text : draft.title} maxLength={80}
+          <input {...doneField} value={draft.kind === 'photo' ? draft.text : draft.title} maxLength={80}
             placeholder={draft.kind === 'date' ? 'Вместе, Первая встреча, Знакомство…' : draft.kind === 'phrase' ? 'Алёнушка, весна 2025' : 'Наш лучший день'}
             onChange={(e) => (draft.kind === 'photo' ? patch({ text: e.target.value }) : patch({ title: e.target.value }))} />
         </label>

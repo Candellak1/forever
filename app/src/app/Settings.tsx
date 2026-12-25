@@ -1,3 +1,4 @@
+import { doneField, finishInput } from './finishInput'
 import { useOpaqueSlide } from './coverage'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -49,6 +50,7 @@ function NameEditor() {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const save = async () => {
+    finishInput()
     setError('')
     try {
       await renameMe(value)
@@ -72,7 +74,7 @@ function NameEditor() {
         >
           <label>
             <span className="sr-only">Твоё имя</span>
-            <input autoFocus value={value} maxLength={32} onChange={(e) => setValue(e.target.value)} />
+            <input {...doneField} autoFocus value={value} maxLength={32} onChange={(e) => setValue(e.target.value)} />
           </label>
           <div className="name-actions">
             <button type="button" className="quiet-link" onClick={() => (setEditing(false), setValue(chat.me.name), setError(''))}>

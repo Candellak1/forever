@@ -1,3 +1,4 @@
+import { doneField, finishInput } from './finishInput'
 import { AnimatePresence } from 'motion/react'
 import { useBack } from './back'
 import { recentStart } from '../data/merge'
@@ -260,9 +261,9 @@ function InviteScreen({ expired }: { expired: boolean }) {
         {'clipboard' in navigator && 'readText' in navigator.clipboard && (
           <button className="pill-btn" type="button" onClick={() => void paste()}>Вставить ссылку</button>
         )}
-        <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); open(value) }}>
+        <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); finishInput(); open(value) }}>
           <label htmlFor="forever-invite">или вставь сюда вручную</label>
-          <input id="forever-invite" name="invite" type="url" inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
+          <input {...doneField} id="forever-invite" name="invite" type="url" inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
             placeholder="https://…" value={value} onChange={(e) => setValue(e.target.value)} required />
           <button className="pill-btn ghost" type="submit">Открыть</button>
         </form>

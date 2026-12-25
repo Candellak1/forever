@@ -1,3 +1,4 @@
+import { doneField, doneText, finishInput } from './finishInput'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { deletePlan, savePlan, useChat, type Plan } from '../data/chat'
@@ -54,12 +55,13 @@ function PlanEditor({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
         className="memory-form"
         onSubmit={(e) => {
           e.preventDefault()
+          finishInput()
           if (title.trim()) void run(() => savePlan({ id: plan?.id, title: title.trim(), date, note: note.trim() }))
         }}
       >
         <label className="memory-field">
           <span>Что</span>
-          <input autoFocus={!plan} value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Например, ужин у моря" />
+          <input {...doneField} autoFocus={!plan} value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Например, ужин у моря" />
         </label>
         <label className="memory-field">
           <span>Когда</span>
@@ -67,7 +69,7 @@ function PlanEditor({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
         </label>
         <label className="memory-field">
           <span>Заметка</span>
-          <textarea rows={3} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Необязательно" />
+          <textarea {...doneText} rows={3} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Необязательно" />
         </label>
         {error && (
           <p className="set-error" role="alert">

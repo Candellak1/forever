@@ -1,3 +1,4 @@
+import { doneField, doneText, finishInput } from '../app/finishInput'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -230,6 +231,7 @@ function Preview({ g, onBack, onSent }: { g: Gesture; onBack?: () => void; onSen
   const [text, setText] = useState(g.phrase)
   const [sending, setSending] = useState(false)
   const send = () => {
+    finishInput()
     if (sending) return
     setSending(true)
     buzz(20)
@@ -247,7 +249,7 @@ function Preview({ g, onBack, onSent }: { g: Gesture; onBack?: () => void; onSen
       <h2 className="love-preview-title brand-italic">{g.title}</h2>
       <label className="love-phrase">
         <span className="sr-only">Подпись</span>
-        <input value={text} maxLength={140} onChange={(e) => setText(e.target.value)} placeholder="Добавь пару слов" />
+        <input {...doneField} value={text} maxLength={140} onChange={(e) => setText(e.target.value)} placeholder="Добавь пару слов" />
       </label>
       <p className="love-hint">Предпросмотр видишь только ты. После отправки анимация покажется у вас обоих, если вы оба в приложении.</p>
       <div className="love-actions">
@@ -492,6 +494,7 @@ function OpenWhenSheet({ onClose, partner, mine, forMe }: {
   const [text, setText] = useState('')
   const finalTopic = (own.trim() || topic).replace(/^когда\s+/i, '')
   const send = () => {
+    finishInput()
     if (!text.trim()) return
     buzz([15, 30, 15])
     sendMessage({ kind: 'gesture', gesture: 'openwhen', topic: finalTopic, text: text.trim().slice(0, 2000) })
@@ -535,11 +538,11 @@ function OpenWhenSheet({ onClose, partner, mine, forMe }: {
           </div>
           <label className="love-phrase">
             <span className="sr-only">Свой повод</span>
-            <input value={own} maxLength={50} onChange={(e) => setOwn(e.target.value)} placeholder="Свой повод: когда…" />
+            <input {...doneField} value={own} maxLength={50} onChange={(e) => setOwn(e.target.value)} placeholder="Свой повод: когда…" />
           </label>
           <label className="letter-text">
             <span className="sr-only">Письмо</span>
-            <textarea value={text} maxLength={2000} rows={6} onChange={(e) => setText(e.target.value)} placeholder="Напиши письмо…" />
+            <textarea {...doneText} value={text} maxLength={2000} rows={6} onChange={(e) => setText(e.target.value)} placeholder="Напиши письмо…" />
           </label>
           <motion.button className="pill-btn" disabled={!text.trim()} onClick={send} whileTap={{ scale: 0.94 }}>
             Запечатать и отправить

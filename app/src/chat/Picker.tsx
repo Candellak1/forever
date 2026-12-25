@@ -7,6 +7,8 @@ import { useObjectUrl, useAttachment } from './useAttachment'
 import type { ChatMsg } from '../data/chat'
 import { preparePhoto } from './preparePhoto'
 import { Emoji } from './appleEmoji'
+import { TonePicker } from './TonePicker'
+import { hasTones, toneBase, useEmojiTones } from './useEmojiTones'
 
 export type Item = { blob: Blob; name: string; previewVideo?: Blob; duration?: number; kind: 'file' | 'photo' | 'video' }
 
@@ -179,6 +181,7 @@ type EmojiPickerProps =
 
 // Общий каталог Apple для клавиатуры и реакций.
 export const EmojiPicker = memo(function EmojiPicker(props: EmojiPickerProps) {
+  const tones = useEmojiTones()
   const isReaction = 'react' in props
   const recentKey = isReaction ? RECENT_REACTIONS_KEY : RECENT_KEY
   const searchLabel = isReaction ? 'Найти реакцию' : 'Найти эмодзи'
@@ -216,7 +219,7 @@ export const EmojiPicker = memo(function EmojiPicker(props: EmojiPickerProps) {
   const pick = (emoji: string) => {
     if (isReaction) props.react(emoji)
     else props.insert(emoji)
-    nextRecent.current = [...new Set([emoji, ...nextRecent.current])].slice(0, 32)
+    nextRecent.current = [emoji, ...nextRecent.current.filter(ch => toneBase(ch) !== toneBase(emoji))].slice(0, 32)
     try { localStorage.setItem(recentKey, nextRecent.current.join(' ')) } catch { /* приватный режим */ }
   }
   const jump = (i: number) => {
@@ -231,16 +234,19 @@ export const EmojiPicker = memo(function EmojiPicker(props: EmojiPickerProps) {
   const found = q && groups ? groups.flatMap((g) => g.list.filter(([emoji, names]) => emoji.includes(q) || names.includes(q))).slice(0, 160) : []
   const grid = (list: string[]) => (
     <div className="emoji-grid">
-      {list.map((emoji, i) => (
-        <button key={emoji + i} type="button" aria-label={isReaction ? `Поставить ${emoji}` : emoji}
+      {list.map((ch, i) => {
+        const emoji = tones.display(ch)
+        return <button key={ch + i} type="button" aria-label={isReaction ? `Поставить ${emoji}` : emoji}
+          data-tone={hasTones(emoji) ? emoji : undefined}
+          aria-description={hasTones(emoji) ? 'Удерживай или нажми стрелку вниз для выбора оттенка' : undefined}
           aria-pressed={isReaction ? props.selected === emoji : undefined} onClick={() => pick(emoji)}>
           <Emoji ch={emoji} large />
         </button>
-      ))}
+      })}
     </div>
   )
 
-  return <div className="picker emoji-picker">
+  return <TonePicker onPick={emoji => { tones.choose(emoji); pick(emoji) }}>
     <div className="emoji-top">
       <label className="emoji-search">
         <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="8" cy="8" r="6"/><path d="m16.5 16.5-4.3-4.3"/></svg>
@@ -277,5 +283,5 @@ export const EmojiPicker = memo(function EmojiPicker(props: EmojiPickerProps) {
         </>
       )}
     </div>
-  </div>
+  </TonePicker>
 })
