@@ -8,7 +8,7 @@ export const moods = [
   { id: 'hug', emoji: '🤗', label: 'Хочу обнимашек' },
   { id: 'tender', emoji: '🥰', label: 'Нежность' },
   { id: 'butterflies', emoji: '🦋', label: 'Бабочки в животе' },
-  { id: 'kiss', emoji: '😘', label: 'Хочу поцелуй' },
+  { id: 'grateful', emoji: '☀️', label: 'Как хорошо, что ты есть' },
   { id: 'near', emoji: '🫶', label: 'Хочу быть рядом' },
   { id: 'thinking', emoji: '💭', label: 'Думаю о тебе' },
   { id: 'happy', emoji: '🤩', label: 'Радость' },
@@ -23,7 +23,8 @@ export const moods = [
   { id: 'sad', emoji: '😭', label: 'Грустинка' },
   { id: 'drained', emoji: '🪫', label: 'Нет сил' },
   { id: 'anxious', emoji: '😟', label: 'Тревожно' },
-  { id: 'support', emoji: '🫂', label: 'Нужна поддержка' },
+  { id: 'worried', emoji: '😥', label: 'Переживаю' },
+  { id: 'support', emoji: '🫂', label: 'Хочу поддержки' },
 ] as const
 
 // Настроение — про «сейчас»: через сутки оно тихо исчезает, чтобы не вводить в заблуждение.

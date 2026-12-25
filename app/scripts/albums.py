@@ -36,18 +36,21 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
 
     a, b = client(0, 320, 'light'), client(1, 396, 'dark')
     a.locator('button.pulse-row').first.click()
-    expect(a.locator('.mood-tile')).to_have_count(20)
-    assert 'Дурачусь' not in a.locator('.mood-grid').inner_text()
+    expect(a.locator('.mood-tile')).to_have_count(21)
+    for retired in ['Дурачусь', 'Хочу поцелуй', 'Нужна поддержка']:
+        assert retired not in a.locator('.mood-grid').inner_text()
     assert a.locator('.mood-grid').evaluate('el => el.scrollWidth <= el.clientWidth')
-    a.get_by_role('radio', name='Нужна поддержка').click()
-    b.locator('.pulse-row').get_by_text('Нужна поддержка').wait_for()
-    a.locator('.mood-sheet').wait_for(state='detached')
-    a.locator('button.pulse-row').first.click()
-    expect(a.locator('.mood-tile.on')).to_be_in_viewport()
+    for label in ['Как хорошо, что ты есть', 'Переживаю', 'Хочу поддержки']:
+        a.get_by_role('radio', name=label).click()
+        b.locator('.pulse-row').get_by_text(label, exact=True).wait_for()
+        a.locator('.mood-sheet').wait_for(state='detached')
+        a.locator('button.pulse-row').first.click()
+        expect(a.locator('.mood-tile.on').get_by_text(label, exact=True)).to_be_visible()
+        expect(a.locator('.mood-tile.on')).to_be_in_viewport()
     a.locator('.mood-clear').click()
-    b.locator('.pulse-row').get_by_text('Нужна поддержка').wait_for(state='detached')
+    b.locator('.pulse-row').get_by_text('Хочу поддержки').wait_for(state='detached')
     a.locator('.mood-sheet').wait_for(state='detached')
-    print('20 moods, partner sync, active tile and clear OK')
+    print('21 moods, partner sync, active tile and clear OK')
 
     def memory(page):
         page.locator('.tabbar').get_by_text('Память', exact=True).click()

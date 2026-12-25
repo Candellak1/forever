@@ -25,7 +25,7 @@ const CONFIG_FILE = join(DATA, 'config.json')
 
 const MAX_TEXT = 4000
 // Настроения из src/data/moods.ts.
-const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad', 'kiss', 'near', 'thinking', 'inspired', 'festive', 'drained', 'anxious', 'support'])
+const MOOD_IDS = new Set(['miss', 'hug', 'tender', 'butterflies', 'happy', 'good', 'calm', 'touched', 'sleepy', 'busy', 'hold', 'sad', 'grateful', 'near', 'thinking', 'inspired', 'festive', 'drained', 'anxious', 'worried', 'support'])
 const MAX_MEDIA = 25 * 1024 * 1024
 const MEDIA_TYPES = { 'application/octet-stream': '.bin', 'audio/wav': '.wav', 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'video/webm': '.webm', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 
