@@ -38,6 +38,7 @@ export type ChatMsg = {
   heardBy?: string[]
   gesture?: string
   replyTo?: string
+  forwardedFrom?: string
   createdAt: number
   editedAt?: number
   deleted?: boolean
@@ -682,6 +683,24 @@ export const editMessage = (id: string, text: string) =>
     () => api(`/api/messages/${id}`, { method: 'PATCH', body: JSON.stringify({ text }) }),
     (m) => ({ ...m, text, editedAt: Date.now() }),
   )
+
+export async function forwardMessages(originals: ChatMsg[]) {
+  const opId = uid()
+  if (state.mode === 'demo') {
+    const now = Date.now()
+    for (const [i, m] of originals.entries()) upsert({
+      id: uid(), author: state.me.id, forwardedFrom: m.forwardedFrom ?? m.author, createdAt: now + i,
+      kind: m.kind === 'call' ? 'text' : m.kind, text: m.text, localUrl: m.localUrl,
+      duration: m.duration, wave: m.wave, shape: m.shape, gesture: m.gesture, topic: m.topic,
+      reactions: {}, readBy: [state.me.id], status: 'sent',
+    })
+    return
+  }
+  const { messages } = await api<{ messages: ChatMsg[] }>('/api/messages/forward', {
+    method: 'POST', body: JSON.stringify({ ids: originals.map(m => m.id), opId }),
+  })
+  acceptBatch(messages)
+}
 
 export function deleteMessage(id: string, scope: 'me' | 'all') {
   if (state.mode === 'demo') {

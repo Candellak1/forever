@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { hasSeen } from '../data/seen'
 import { indexHistory } from './indexHistory'
 import { History } from './HistoryBlock'
@@ -10,6 +11,7 @@ import {
   deleteMessage,
   dialPartner,
   editMessage,
+  forwardMessages,
   markRead,
   observeOpenChat,
   retrySend,
@@ -29,12 +31,13 @@ import { CircleBubble, CircleComposer } from './Circle'
 import { VoiceBubble, VoiceButton } from './Voice'
 import { ChatPreviews, PreviewCache } from './previews'
 import { PhotoBubble, VideoBubble } from './Attachment'
-import { MessageReactions, ReactionPicker, QUICK_REACTIONS } from './Reactions'
+import { MessageReactions, ReactionPicker } from './Reactions'
+import { MessageMenu, ReactionBar, SelectionHeader, type MessageAction } from './MessageActions'
 import '../screens/chat.css'
 import './live.css'
 import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Picker'
 import { ChatProfile } from './Profile'
-import { Emoji, EmojiText } from './appleEmoji'
+import { EmojiText } from './appleEmoji'
 import { hasEmoji, isJumbo, previousCharacter } from './emojiCodes'
 import { GestureCard, LoveSheet } from '../love/Love'
 import type { QuickCircle } from './Circle'
@@ -48,6 +51,7 @@ const removedLabel: Partial<Record<ChatMsg['kind'], string>> = { photo: 'Фот�
 
 function messageLabel(message: ChatMsg) {
   if (message.deleted) return 'Сообщение удалено'
+  if (message.gesture === 'openwhen') return 'Открой, когда ' + (message.topic || '…')
   if (message.kind === 'voice') return 'Голосовое сообщение'
   if (message.kind === 'photo') return 'Фото'
   if (message.kind === 'video') return 'Видео'
@@ -112,7 +116,16 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
   )
 }
 
-type Sheet = { kind: 'delete' | 'details'; msg: ChatMsg } | null
+type Sheet = { kind: 'details' | 'reactions'; msg: ChatMsg }
+  | { kind: 'delete' | 'forward'; messages: ChatMsg[] } | null
+
+function canEdit(m: ChatMsg, meId: string) {
+  return m.author === meId && m.kind === 'text' && !m.forwardedFrom
+}
+
+function canForward(m: ChatMsg) {
+  return !m.deleted && !m.mediaRemoved && (!m.status || m.status === 'sent')
+}
 
 function replyCaption(partner: Member) {
   const name = nameInCase(partner, 'dative')
@@ -136,9 +149,14 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   const [draft, setDraft] = useState('')
   const [replyTo, setReplyTo] = useState<ChatMsg | null>(null)
   const [editing, setEditing] = useState<ChatMsg | null>(null)
-  const [menuFor, setMenuFor] = useState<ChatMsg | null>(null)
+  const [menuId, setMenuId] = useState<string | null>(null)
+  const menuFor = menuId ? visible.find(m => m.id === menuId && !m.deleted) : undefined
   const [selecting, setSelecting] = useState<Set<string> | null>(null)
+  const selected = useMemo(() => selecting ? visible.filter(m => !m.deleted && selecting.has(m.id)) : [], [visible, selecting])
+  const single = selected.length === 1 ? selected[0] : undefined
   const [sheet, setSheet] = useState<Sheet>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const closeSheet = () => { if (!submitting) setSheet(null) }
   const [toast, setToast] = useState('')
   const [items, setItems] = useState<Item[]>([])
   const [busy, setBusy] = useState(false)
@@ -187,11 +205,11 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   }, [visible, me.id, partner.id, prefs.effects])
 
   // Кнопка «Назад» закрывает верхний уровень чата: меню, шторки, панели, поиск, выбор, профиль.
-  useBack(Boolean(menuFor), () => setMenuFor(null))
-  useBack(Boolean(sheet), () => setSheet(null))
   useBack(Boolean(panel), () => setPanel(null))
   useBack(search !== null, () => setSearch(null))
-  useBack(Boolean(selecting), () => setSelecting(null))
+  useBack(Boolean(selected.length), () => setSelecting(null))
+  useBack(Boolean(menuFor), () => setMenuId(null))
+  useBack(Boolean(sheet), closeSheet)
   useBack(profile, () => setProfile(false))
   useBack(loveOpen, () => setLoveOpen(false))
 
@@ -387,19 +405,82 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     if (hitId) revealHit(hitId)
   }, [hitId])
 
+  const startSelection = useCallback((m: ChatMsg) => {
+    inputRef.current?.blur()
+    setPanel(null)
+    setSearch(null)
+    setSelecting(new Set([m.id]))
+    requestAnimationFrame(() => {
+      const row = document.getElementById('m-' + m.id)
+      const bar = row?.querySelector('.selection-reactions')
+      if (bar && row && historyRef.current) {
+        const history = historyRef.current
+        const top = bar.getBoundingClientRect().top - history.getBoundingClientRect().top
+        const bottom = row.getBoundingClientRect().bottom - history.getBoundingClientRect().top
+        const limit = history.clientHeight - (footerRef.current?.offsetHeight ?? 0)
+        const head = shellRef.current?.querySelector('header')?.offsetHeight ?? 0
+        // На краю экрана оставляем видимыми реакции и начало сообщения.
+        history.scrollTop += Math.min(top - head, Math.max(0, bottom - limit))
+      }
+    })
+  }, [])
+  const openMenu = useCallback((m: ChatMsg) => setMenuId(m.id), [])
+  const moreReactions = useCallback((msg: ChatMsg) => setSheet({ kind: 'reactions', msg }), [])
+  const reactToSelected = useCallback((msg: ChatMsg, emoji: string) => {
+    react(msg, emoji)
+    setSelecting(null)
+    setSheet(null)
+  }, [react])
+  const onReply = useCallback((m: ChatMsg) => {
+    setReplyTo(m)
+    setEditing(null)
+    inputRef.current?.focus()
+  }, [])
+  const edit = (m: ChatMsg) => {
+    setEditing(m)
+    setReplyTo(null)
+    setDraft(m.text)
+    inputRef.current?.focus()
+  }
+  const runSelected = (action: (m: ChatMsg) => void) => {
+    if (!single) return
+    // Возвращаем поле ввода до focus(), пока браузер обрабатывает касание.
+    flushSync(() => setSelecting(null))
+    action(single)
+  }
+
   const menuActions = (m: ChatMsg) => {
-    const mine = m.author === me.id
-    const list: { icon: Parameters<typeof Icon>[0]['name']; label: string; run: () => void; danger?: boolean }[] = [
-      { icon: 'reply', label: 'Ответить', run: () => (setReplyTo(m), setEditing(null), inputRef.current?.focus()) },
-      { icon: 'bookmark', label: m.pinned ? 'Открепить' : 'Закрепить', run: () => void togglePin(m.id) },
-    ]
-    if (mine && m.kind === 'text') list.push({ icon: 'edit', label: 'Изменить', run: () => (setEditing(m), setReplyTo(null), setDraft(m.text), inputRef.current?.focus()) })
+    const list: MessageAction[] = [{ icon: 'reply', label: 'Ответить', run: () => onReply(m) }]
     if (m.text) list.push({ icon: 'copy', label: 'Копировать', run: () => void copy(m.text) })
-    list.push({ icon: 'love', label: 'Сохранить в Память', run: () => void onSaveToMemory?.(m).then(() => flash('Сохранено в Память ♡'), () => flash('Не получилось сохранить в Память')) })
-    list.push({ icon: 'check', label: 'Выбрать', run: () => setSelecting(new Set([m.id])) })
+    if (canEdit(m, me.id)) list.push({ icon: 'edit', label: 'Изменить', run: () => edit(m) })
+    if (canForward(m)) list.push({ icon: 'forward', label: 'Переслать', run: () => setSheet({ kind: 'forward', messages: [m] }) })
+    list.push({ icon: 'pin', label: m.pinned ? 'Открепить' : 'Закрепить', run: () => void togglePin(m.id).catch(() => flash('Не удалось изменить закрепление')) })
+    if (onSaveToMemory) list.push({ icon: 'memory', label: 'Сохранить в Память', run: () => void onSaveToMemory(m).then(() => flash('Сохранено в Память ♡'), () => flash('Не получилось сохранить в Память')) })
+    list.push({ icon: 'love', label: 'Выбрать', run: () => startSelection(m) })
     list.push({ icon: 'clock', label: 'Подробнее', run: () => setSheet({ kind: 'details', msg: m }) })
-    list.push({ icon: 'trash', label: 'Удалить', run: () => setSheet({ kind: 'delete', msg: m }), danger: true })
+    list.push({ icon: 'trash', label: 'Удалить', run: () => setSheet({ kind: 'delete', messages: [m] }), danger: true })
     return list
+  }
+
+  const confirmAction = async (scope: 'me' | 'all' = 'me') => {
+    if (submitting || !sheet || !('messages' in sheet)) return
+    setSubmitting(true)
+    try {
+      if (sheet.kind === 'forward') {
+        await forwardMessages(sheet.messages)
+        toBottom()
+        flash('Переслано')
+      } else {
+        for (const msg of sheet.messages) await deleteMessage(msg.id, scope)
+      }
+      setSelecting(null)
+      setSheet(null)
+    } catch {
+      flash(sheet.kind === 'forward' ? 'Не удалось переслать' : 'Не удалось удалить')
+      setSheet(null)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const copy = async (text: string) => {
@@ -433,11 +514,6 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   // of unmounted blocks. Preload that block while the current voice plays.
   const [voiceId, setVoiceId] = useState('')
   const onSelect = useCallback((id: string) => setSelecting(s => s && toggleSet(s, id)), [])
-  const onReply = useCallback((m: ChatMsg) => {
-    setReplyTo(m)
-    setEditing(null)
-    inputRef.current?.focus()
-  }, [])
   const voiceIndex = useMemo(() => voiceId ? visible.findIndex(m => m.id === voiceId) : -1, [voiceId, visible])
   const nextVoice = useMemo(() => {
     return voiceIndex < 0 ? -1 : visible.findIndex((m, i) => i > voiceIndex && m.kind === 'voice' &&
@@ -463,9 +539,13 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
             first={showDay || !near(prev)}
             last={!near(next) || !sameDay(m.createdAt, next.createdAt)}
             reply={m.replyTo ? byId.get(m.replyTo) : undefined}
-            selected={selecting?.has(m.id)}
+            selected={selected.length && !m.deleted ? selecting?.has(m.id) : undefined}
+            quick={single?.id === m.id}
+            onQuick={reactToSelected}
+            onMore={moreReactions}
             onSelect={onSelect}
-            onLong={setMenuFor}
+            onLong={startSelection}
+            onMenu={openMenu}
             onReact={react}
             onVoice={setVoiceId}
             onQuote={m.replyTo ? scrollToMsg : undefined}
@@ -476,9 +556,9 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
         )
       })}
     </History>
-  ), [observeBlocks, visible, prefix, byId, me.id, partner, openedAt, selecting, search, query, hitId, voiceIndex, nextVoice, scrollToMsg, onSelect, react, onReply])
+  ), [observeBlocks, visible, prefix, byId, me.id, partner, openedAt, selecting, selected.length, single, reactToSelected, moreReactions, startSelection, openMenu, search, query, hitId, voiceIndex, nextVoice, scrollToMsg, onSelect, react, onReply])
   return (
-    <div className="chat-shell live" ref={shellRef}>
+    <div className={`chat-shell live${selected.length ? ' selecting' : ''}`} ref={shellRef}>
       <ChatWallpaper />
       <EffectLayer effect={effect} onDone={() => setEffect(null)} />
 
@@ -516,37 +596,18 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
               Готово
             </button>
           </div>
-        ) : selecting ? (
-          <>
-            <button className="icon-btn" aria-label="Отменить выбор" onClick={() => setSelecting(null)}>
-              <Icon name="close" />
-            </button>
-            <div className="who">
-              <b>Выбрано: {selecting.size}</b>
-            </div>
-            <button
-              className="icon-btn"
-              aria-label="Копировать выбранное"
-              onClick={() => {
-                void copy(visible.filter((m) => selecting.has(m.id) && m.text).map((m) => m.text).join('\n'))
-                setSelecting(null)
-              }}
-            >
-              <Icon name="copy" />
-            </button>
-            <button
-              className="icon-btn"
-              aria-label="Удалить выбранное у меня"
-              disabled={!selecting.size}
-              onClick={() => {
-                selecting.forEach((id) => void deleteMessage(id, 'me'))
-                setSelecting(null)
-                flash('Удалено у вас')
-              }}
-            >
-              <Icon name="trash" />
-            </button>
-          </>
+        ) : selected.length ? (
+          <SelectionHeader
+            count={selected.length}
+            onClose={() => setSelecting(null)}
+            onReply={single && (() => runSelected(onReply))}
+            onEdit={single && canEdit(single, me.id) ? () => runSelected(edit) : undefined}
+            onMediaMenu={single && single.kind !== 'text' ? () => runSelected(openMenu) : undefined}
+            onCopy={selected.some(m => m.text) ? () => {
+              void copy(selected.map(m => m.text).filter(Boolean).join('\n'))
+              setSelecting(null)
+            } : undefined}
+          />
         ) : (
           <>
             <button className="icon-btn" aria-label="Назад" onClick={onBack}>
@@ -566,9 +627,9 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
 
       <div className="chat-main">
         <AnimatePresence>
-          {pinned && (
+          {pinned && !selected.length && (
             <motion.button className="pinned-bar" onClick={() => scrollToMsg(pinned.id)} initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -40, opacity: 0 }}>
-              <Icon name="bookmark" size={18} />
+              <Icon name="pin" size={18} />
               <span>
                 <b>Закреплено</b>
                 <span>{messageLabel(pinned)}</span>
@@ -598,6 +659,12 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
       </div>
 
       <footer className="composer-wrap" ref={footerRef}>
+        {selected.length > 0 && (
+          <div className="selection-actions">
+            <button onClick={() => setSheet({ kind: 'delete', messages: selected })}><Icon name="trash" size={21} />Удалить</button>
+            <button disabled={!selected.every(canForward)} onClick={() => setSheet({ kind: 'forward', messages: selected })}><Icon name="forward" size={21} />Переслать</button>
+          </div>
+        )}
         <AnimatePresence>
           {(replyTo || editing) && (
             <motion.div className="compose-ctx" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
@@ -801,39 +868,36 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
             key="menu"
             m={menuFor}
             mine={menuFor.author === me.id}
-            myReaction={Object.entries(menuFor.reactions).find(([, w]) => w.includes(me.id))?.[0]}
+            me={me}
+            partner={partner}
+            preview={messageLabel(menuFor)}
             actions={menuActions(menuFor)}
-            onReact={(e) => (react(menuFor, e), setMenuFor(null))}
-            onClose={() => setMenuFor(null)}
+            onReact={(e) => (react(menuFor, e), setMenuId(null))}
+            onClose={() => setMenuId(null)}
           />
         )}
         {sheet && (
-          <BottomSheet key="sheet" onClose={() => setSheet(null)}>
-            {sheet.kind === 'delete' ? (
+          <BottomSheet key="sheet" onClose={closeSheet}>
+            {sheet.kind === 'reactions' ? (
+              <ReactionPicker onPick={emoji => reactToSelected(sheet.msg, emoji)} selected={Object.keys(sheet.msg.reactions).find(e => sheet.msg.reactions[e].includes(me.id))} />
+            ) : 'messages' in sheet ? (
               <div className="sheet-actions">
-                <p className="sheet-title">Удалить сообщение?</p>
-                <button
-                  onClick={() => {
-                    void deleteMessage(sheet.msg.id, 'me')
-                    setSheet(null)
-                  }}
-                >
-                  Удалить у меня
-                </button>
-                {sheet.msg.author === me.id && (
-                  <button
-                    className="danger"
-                    onClick={() => {
-                      void deleteMessage(sheet.msg.id, 'all')
-                      setSheet(null)
-                    }}
-                  >
-                    Удалить у нас обоих
-                  </button>
+                {sheet.kind === 'forward' ? (
+                  <>
+                    <p className="sheet-title">Переслать в этот чат?</p>
+                    <p className="forward-summary">{sheet.messages.length === 1 ? messageLabel(sheet.messages[0]) : `Выбрано: ${sheet.messages.length}`}</p>
+                    <button disabled={submitting} onClick={() => void confirmAction()}>Переслать в чат</button>
+                  </>
+                ) : (
+                  <>
+                    <p className="sheet-title">{sheet.messages.length === 1 ? 'Удалить сообщение?' : `Удалить выбранные сообщения (${sheet.messages.length})?`}</p>
+                    <button disabled={submitting} onClick={() => void confirmAction()}>Удалить у меня</button>
+                    {sheet.messages.every(m => m.author === me.id) && (
+                      <button disabled={submitting} className="danger" onClick={() => void confirmAction('all')}>Удалить у нас обоих</button>
+                    )}
+                  </>
                 )}
-                <button className="quiet" onClick={() => setSheet(null)}>
-                  Отмена
-                </button>
+                <button disabled={submitting} className="quiet" onClick={closeSheet}>Отмена</button>
               </div>
             ) : (
               <dl className="details">
@@ -873,12 +937,12 @@ const toggleSet = (s: Set<string>, id: string) => {
   const n = new Set(s)
   if (n.has(id)) n.delete(id)
   else n.add(id)
-  return n
+  return n.size ? n : null
 }
 
-// Нажатие или удержание — меню, свайп вправо — ответ, двойное касание — ❤️.
+// Нажатие — меню, удержание — выбор, свайп вправо — ответ, двойное касание — ❤️.
 const SWIPE_REPLY = 56
-function useBubbleGestures({ onMenu, onTap, onReply, onDouble }: { onMenu?: () => void; onTap?: () => void; onReply?: () => void; onDouble?: () => void }) {
+function useBubbleGestures({ onMenu, onLong, onReply, onDouble }: { onMenu?: () => void; onLong?: () => void; onReply?: () => void; onDouble?: () => void }) {
   const timer = useRef(0)
   const tapTimer = useRef(0)
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -893,6 +957,12 @@ function useBubbleGestures({ onMenu, onTap, onReply, onDouble }: { onMenu?: () =
     window.clearTimeout(timer.current)
     window.clearTimeout(tapTimer.current)
   }, [])
+  useEffect(() => {
+    if (!onMenu) {
+      window.clearTimeout(tapTimer.current)
+      tapTimer.current = 0
+    }
+  }, [onMenu])
   const openMenu = () => {
     window.clearTimeout(tapTimer.current)
     tapTimer.current = 0
@@ -912,10 +982,12 @@ function useBubbleGestures({ onMenu, onTap, onReply, onDouble }: { onMenu?: () =
         moved.current = false
         swallowClick.current = false
         start.current = { x: e.clientX, y: e.clientY }
-        if (onMenu) timer.current = window.setTimeout(() => {
+        if (onLong) timer.current = window.setTimeout(() => {
           fired.current = true
+          window.clearTimeout(tapTimer.current)
+          tapTimer.current = 0
           navigator.vibrate?.(12)
-          openMenu()
+          onLong()
         }, 430)
       },
       onPointerMove: (e: React.PointerEvent) => {
@@ -950,7 +1022,6 @@ function useBubbleGestures({ onMenu, onTap, onReply, onDouble }: { onMenu?: () =
           swallowClick.current = true
           return
         }
-        if (!moved.current) onTap?.()
       },
       onPointerCancel: () => {
         window.clearTimeout(timer.current)
@@ -960,9 +1031,11 @@ function useBubbleGestures({ onMenu, onTap, onReply, onDouble }: { onMenu?: () =
       onContextMenu: (e: React.MouseEvent) => {
         e.preventDefault()
         window.clearTimeout(timer.current)
-        if (fired.current) return
-        fired.current = true
-        openMenu()
+        if (e.button === 2 && (e.nativeEvent as PointerEvent).pointerType !== 'touch') return openMenu()
+        if (!fired.current && !moved.current) {
+          fired.current = true
+          onLong?.()
+        }
       },
       onClick: (e: React.MouseEvent) => {
         if (!onMenu || moved.current || (e.target as Element).closest('button, a, input, video, audio')) return
@@ -1011,6 +1084,10 @@ type RowProps = {
   selected?: boolean
   onSelect: (id: string) => void
   onLong: (m: ChatMsg) => void
+  onMenu: (m: ChatMsg) => void
+  quick: boolean
+  onQuick: (m: ChatMsg, emoji: string) => void
+  onMore: (m: ChatMsg) => void
   onReact: (m: ChatMsg, emoji: string) => void
   onVoice: (id: string) => void
   onQuote?: (id: string) => void
@@ -1039,6 +1116,11 @@ const MessageEntry = memo(function MessageEntry({ enter, marginTop, day, ...row 
       transition={{ type: 'spring', stiffness: 420, damping: 30 }}
     >
       {day && <div className="day-pill">{day}</div>}
+      {row.quick && (
+        <div className="selection-reactions">
+          <ReactionBar m={m} meId={row.meId} onReact={emoji => row.onQuick(m, emoji)} onMore={() => row.onMore(m)} />
+        </div>
+      )}
       <MessageRow {...row} mine={mine} />
     </motion.div>
   )
@@ -1048,11 +1130,13 @@ function MessageRow(props: RowProps & { mine: boolean }) {
   const { m, mine } = props
   const [heartReplay, setHeartReplay] = useState(0)
   const side = mine ? 'out' : 'in'
+  const selecting = props.selected !== undefined
+  const startedSelecting = useRef(false)
   const tappable = !m.deleted && ['text', 'gesture', 'file', 'voice', 'circle'].includes(m.kind)
   const { shift, handlers: press } = useBubbleGestures({
-    onMenu: props.selected === undefined && !m.deleted ? () => props.onLong(m) : undefined,
-    onTap: props.selected === undefined ? undefined : () => props.onSelect(m.id),
-    onReply: m.deleted ? undefined : () => props.onReply(m),
+    onMenu: !selecting && !m.deleted ? () => props.onMenu(m) : undefined,
+    onLong: !selecting && !m.deleted ? () => props.onLong(m) : undefined,
+    onReply: selecting || m.deleted ? undefined : () => props.onReply(m),
     onDouble: tappable ? () => {
       if (m.reactions['❤️']?.includes(props.meId)) setHeartReplay(count => count + 1)
       else props.onReact(m, '❤️')
@@ -1084,15 +1168,22 @@ function MessageRow(props: RowProps & { mine: boolean }) {
   return (
     <motion.div
       className={`row ${side} ${props.selected ? 'selected' : ''}`}
+      onPointerDownCapture={() => { startedSelecting.current = selecting }}
+      onClickCapture={selecting ? event => {
+        event.stopPropagation()
+        event.preventDefault()
+        // Отпускание после удержания ещё относится к предыдущему режиму.
+        if (startedSelecting.current || event.detail === 0) props.onSelect(m.id)
+      } : undefined}
       layout="position"
       initial={m.status === 'sending' || m.status === 'queued' ? { opacity: 0, y: 14, scale: 0.96 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
     >
-      {props.selected !== undefined && (
-        <svg className={`select-heart ${props.selected ? 'on' : ''}`} viewBox="0 0 24 24" aria-hidden>
-          <path d="M12 20.2C9.1 18.4 3 14.3 3 9a4.6 4.6 0 0 1 9-1.3A4.6 4.6 0 0 1 21 9c0 5.3-6.1 9.4-9 11.2Z" />
-        </svg>
+      {selecting && (
+        <button type="button" className="select-toggle" aria-pressed={props.selected} aria-label={props.selected ? 'Снять выбор' : 'Выбрать сообщение'}>
+          <Icon name="love" className={`select-heart ${props.selected ? 'on' : ''}`} />
+        </button>
       )}
       {shift > 0 && (
         <span className={`swipe-reply ${shift >= SWIPE_REPLY ? 'armed' : ''}`} style={{ opacity: Math.min(1, shift / SWIPE_REPLY) }} aria-hidden>
@@ -1104,6 +1195,9 @@ function MessageRow(props: RowProps & { mine: boolean }) {
         style={shift ? { transform: `translateX(${shift}px)`, transition: 'none' } : undefined}
         {...press}
       >
+        {m.forwardedFrom && !m.deleted && (
+          <span className="forward-origin"><Icon name="forward" size={15} />Переслано · {m.forwardedFrom === props.meId ? 'Вы' : props.partner.name}</span>
+        )}
         {props.reply && !m.deleted && (
           <button className="reply-quote" onClick={(e) => (e.stopPropagation(), m.replyTo && props.onQuote?.(m.replyTo))}>
             <b>{props.reply.author === props.meId ? 'Вы' : props.partner.name}</b>
@@ -1118,89 +1212,6 @@ function MessageRow(props: RowProps & { mine: boolean }) {
           Не отправлено · Повторить
         </button>
       )}
-    </motion.div>
-  )
-}
-
-function MessageMenu({
-  m,
-  mine,
-  myReaction,
-  actions,
-  onReact,
-  onClose,
-}: {
-  m: ChatMsg
-  mine: boolean
-  myReaction?: string
-  actions: { icon: Parameters<typeof Icon>[0]['name']; label: string; run: () => void; danger?: boolean }[]
-  onReact: (e: string) => void
-  onClose: () => void
-}) {
-  const [all, setAll] = useState(false)
-  const pressedInMenu = useRef(false)
-  return (
-    <motion.div
-      className="menu-layer"
-      onPointerDownCapture={() => { pressedInMenu.current = true }}
-      onPointerCancelCapture={() => { pressedInMenu.current = false }}
-      onClickCapture={event => {
-        const pressed = pressedInMenu.current
-        pressedInMenu.current = false
-        // Releasing the long press can send a click to the newly opened menu.
-        if (event.detail > 0 && !pressed) event.stopPropagation()
-      }}
-      onClick={onClose}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-    >
-      <div className={`menu-col ${mine ? 'out' : 'in'}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Действия с сообщением">
-        <motion.div className="reaction-bar" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 30 }}>
-          {QUICK_REACTIONS.map((r, i) => (
-            <motion.button
-              key={r}
-              className={`r ${myReaction === r ? 'on' : ''}`}
-              aria-label={`Поставить ${r}`}
-              aria-pressed={myReaction === r}
-              onClick={() => onReact(r)}
-              initial={{ scale: 0.2, y: 10 }}
-              animate={{ scale: 1, y: 0 }}
-              transition={{ delay: 0.03 * i, type: 'spring', stiffness: 600, damping: 20 }}
-              whileTap={{ scale: 1.35 }}
-            >
-              <Emoji ch={r} size={26} />
-            </motion.button>
-          ))}
-          <button className={`r more ${all ? 'open' : ''}`} aria-label="Все реакции" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-            <Icon name="back" size={18} style={{ transform: 'rotate(-90deg)' }} />
-          </button>
-        </motion.div>
-        <AnimatePresence>{all && <ReactionPicker onPick={onReact} selected={myReaction} />}</AnimatePresence>
-        <motion.div className="menu-preview" initial={{ scale: 0.96 }} animate={{ scale: 1.02 }}>
-          <div className={`bubble ${mine ? 'out' : 'in'} v-tail first last`}>
-            <span className="text">{messageLabel(m)}</span>
-          </div>
-        </motion.div>
-        {!all && (
-          <motion.ul className="action-list" initial={{ y: -8, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>
-            {actions.map((a) => (
-              <li key={a.label}>
-                <button
-                  className={a.danger ? 'danger' : ''}
-                  onClick={() => {
-                    onClose()
-                    a.run()
-                  }}
-                >
-                  {a.label}
-                  <Icon name={a.icon} size={20} />
-                </button>
-              </li>
-            ))}
-          </motion.ul>
-        )}
-      </div>
     </motion.div>
   )
 }

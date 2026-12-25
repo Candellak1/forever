@@ -755,6 +755,33 @@ route('POST', /^\/api\/messages$/, async (req, res, me) => {
   notifyPartner(msg, partnerOf(me).id)
 })
 
+// Пересылаем внутри диалога. Содержимое и автор берутся только из видимых
+// оригиналов. Вложения остаются на месте, у копии свои реакции и прочтения.
+route('POST', /^\/api\/messages\/forward$/, async (req, res, me) => {
+  const { ids, opId } = await readJson(req)
+  if (!Array.isArray(ids) || !ids.length || typeof opId !== 'string' || !/^[\w-]{8,48}$/.test(opId))
+    return send(res, 400, { error: 'Выбери сообщения' })
+  const wanted = new Set(ids)
+  const previous = db.messages.filter(m => m.author === me.id && m.opId?.startsWith(opId + ':'))
+  if (previous.length) return send(res, 200, { messages: previous.map(m => view(m, me)) })
+  const originals = db.messages.filter(m => wanted.has(m.id) && !m.deleted && !m.mediaRemoved && !m.hiddenFor?.includes(me.id))
+  if (originals.length !== ids.length) return send(res, 409, { error: 'Сообщение уже недоступно' })
+  const draft = historyDraft()
+  const createdAt = Date.now()
+  const messages = originals.map((m, i) => ({
+    id: randomUUID(), seq: ++draft.seq, opId: opId + ':' + i, author: me.id,
+    forwardedFrom: m.forwardedFrom ?? m.author, createdAt: createdAt + i,
+    kind: m.kind === 'call' ? 'text' : m.kind, text: m.text, mediaId: m.mediaId,
+    duration: m.duration, wave: m.wave, shape: m.shape, gesture: m.gesture, topic: m.topic,
+    reactions: {}, readBy: [me.id],
+  }))
+  draft.messages.push(...messages)
+  await save(draft)
+  for (const msg of messages) broadcast('message', msg)
+  send(res, 200, { messages })
+  notifyPartner(messages.at(-1), partnerOf(me).id)
+})
+
 function findMessageIndex(id, res) {
   const index = db.messages.findIndex((x) => x.id === id)
   if (index < 0) send(res, 404, { error: 'Сообщение не найдено' })
@@ -765,7 +792,7 @@ route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =>
   const index = findMessageIndex(id, res)
   if (index < 0) return
   const m = db.messages[index]
-  if (m.author !== me.id || m.kind !== 'text' || m.deleted) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
+  if (m.author !== me.id || m.kind !== 'text' || m.deleted || m.forwardedFrom) return send(res, 403, { error: 'Изменять можно только свои сообщения' })
   const body = await readJson(req)
   const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : ''
   if (!text.trim()) return send(res, 400, { error: 'Пустое сообщение' })

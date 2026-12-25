@@ -208,19 +208,28 @@
 .row {
   transition: background-color 220ms ease;
 }
-.row:has(.select-heart) {
+.row:has(.select-toggle) {
   border-radius: 18px;
   cursor: pointer;
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .row.selected {
   background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
+.selecting .bubble > * {
+  pointer-events: none;
+}
+.select-toggle {
+  align-self: stretch;
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+}
 .select-heart {
-  align-self: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin: 0 8px 0 4px;
+  width: 23px;
+  height: 23px;
   overflow: visible;
 }
 .select-heart path {
@@ -241,7 +250,7 @@
 @keyframes select-heart-pop {
   40% { transform: scale(1.28); }
 }
-.row.out .select-heart {
+.row.out .select-toggle {
   margin-right: auto;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -382,24 +391,153 @@
   opacity: 0.5;
 }
 
-/* Меню сообщения */
+/* Действия над сообщениями. Цветная подложка сохраняет контраст и без размытия. */
+.live :is(.reaction-bar, .action-list, .selection-header, .selection-copy, .selection-actions button, .sheet-panel) {
+  background: var(--tile);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), var(--shadow);
+}
+.glass .live :is(.reaction-bar, .action-list, .selection-header, .selection-copy, .selection-actions button, .sheet-panel) {
+  background: linear-gradient(145deg, rgb(255 255 255 / 9%), transparent 48%),
+    color-mix(in srgb, var(--glass) 36%, var(--tile));
+  backdrop-filter: blur(26px) saturate(155%);
+  -webkit-backdrop-filter: blur(26px) saturate(155%);
+}
+.live .reaction-bar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: min(100%, 322px);
+  padding: 5px 7px;
+  gap: 1px;
+}
+.live .reaction-bar .r {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  animation: none;
+}
+.live .reaction-bar .r.on {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 52%, transparent);
+}
+.live .reaction-bar .more {
+  color: var(--word);
+  background: color-mix(in srgb, var(--word) 12%, transparent);
+  transform: scale(.86);
+}
+.reaction-bar .more svg {
+  transition: transform 0.25s var(--spring);
+}
+.reaction-bar .more.open svg {
+  transform: rotate(180deg);
+}
+.selection-reactions {
+  display: flex;
+  padding: 10px 0 4px 38px;
+}
+.out > .selection-reactions {
+  justify-content: flex-end;
+}
+.live.selecting .composer-wrap > :not(.selection-actions) {
+  display: none;
+}
+.selection-header, .selection-actions, .selection-actions button, .selection-copy {
+  display: flex;
+  align-items: center;
+}
+.selection-header {
+  width: 100%;
+  padding: 2px 3px;
+  border-radius: 22px;
+  color: var(--ink);
+  gap: 2px;
+}
+.selection-header b {
+  flex: 1;
+  font-size: clamp(16px, 4.7vw, 19px);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.selection-header .icon-btn:active, .selection-header .icon-btn[aria-expanded=true] {
+  background: color-mix(in srgb, var(--word) 13%, transparent);
+}
+.selection-more {
+  position: relative;
+}
+.selection-copy {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  gap: 12px;
+  font-weight: 550;
+  padding: 14px 22px;
+  border-radius: 22px;
+  color: var(--ink);
+}
+.selection-actions {
+  gap: 9px;
+  padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+}
+.selection-actions button {
+  flex: 1;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  border-radius: 18px;
+  font-size: clamp(14px, 4vw, 17px);
+  font-weight: 600;
+  color: var(--error);
+}
+.live .selection-actions button:last-child,
+.glass .live .selection-actions button:last-child {
+  background: linear-gradient(160deg, rgb(255 255 255 / 16%), transparent 65%),
+    color-mix(in srgb, var(--button) 90%, transparent);
+  color: var(--button-ink);
+}
+.selection-actions button:disabled {
+  opacity: .5;
+}
+.selection-actions button:active, .selection-copy:active {
+  transform: scale(.97);
+}
+.forward-origin {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  color: var(--word);
+}
+.forward-summary {
+  margin: 0 0 10px;
+  color: var(--muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .menu-layer {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 50;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: color-mix(in srgb, var(--canvas) 72%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--canvas) 42%, transparent);
+}
+/* Размываем саму переписку, чтобы текст не просвечивал через вложенное стекло. */
+.live:has(> .menu-layer) > :is(.chat-main, .chat-head, .composer-wrap) {
+  filter: blur(6px);
+  pointer-events: none;
 }
 .menu-col {
   width: min(100%, 26rem);
+  margin: auto;
   display: grid;
-  gap: 10px;
-  /* Пустое место вокруг пузырька и списка закрывает меню: касание проходит к подложке. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
   pointer-events: none;
 }
 .menu-col > * {
@@ -411,24 +549,90 @@
 .menu-col.in {
   justify-items: start;
 }
+.menu-preview {
+  max-width: 100%;
+}
+.menu-photo {
+  display: block;
+  max-width: 100%;
+  max-height: 21dvh;
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
 .menu-preview .bubble {
+  margin: 0;
   max-width: 100%;
   box-shadow: var(--shadow);
 }
 .menu-preview .text {
   display: -webkit-box;
-  -webkit-line-clamp: 6;
+  -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  margin: 0;
 }
-.reaction-bar .r.on {
-  background: var(--tint);
+.live .action-list {
+  width: min(100%, 254px);
+  padding: 4px 0;
+  border-radius: 23px;
+  overflow: hidden;
 }
-.reaction-bar .more {
-  transition: transform 0.25s var(--spring);
+.live .action-list button, .reaction-summary {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  min-height: 44px;
+  gap: 14px;
+  padding: 8px 17px;
+  color: var(--ink);
+  font-size: 16px;
+  text-align: left;
 }
-.reaction-bar .more.open svg {
-  transform: rotate(90deg) !important;
+.live .action-list li + li {
+  border: none;
+}
+.live .action-list .reaction-summary {
+  border-bottom: 1px solid var(--hairline);
+  padding-block: 10px;
+  font-weight: 550;
+}
+.live .action-list li:has(.danger) {
+  border-top: 1px solid var(--hairline);
+}
+.live .action-list button:active {
+  background: color-mix(in srgb, var(--word) 14%, transparent);
+}
+@media (max-height: 610px) {
+  .live .action-list button {
+    min-height: 40px;
+    padding-block: 6px;
+  }
+  .menu-preview .text {
+    -webkit-line-clamp: 2;
+  }
+}
+.reaction-members {
+  margin-left: auto;
+  display: flex;
+  gap: 9px;
+}
+.reaction-members > span {
+  position: relative;
+}
+.reaction-members .apple-emoji {
+  position: absolute;
+  bottom: -3px;
+  right: -6px;
+}
+.reaction-avatar {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  background: var(--love);
+  border-radius: 50%;
+  font-size: 13px;
+  overflow: hidden;
 }
 .reaction-picker {
   width: 100%;
@@ -444,7 +648,7 @@
   margin: 0;
   vertical-align: middle;
 }
-.action-list button.danger {
+.live .action-list button.danger {
   color: var(--error);
 }
 .action-list button.danger svg {
