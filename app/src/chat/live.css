@@ -135,6 +135,12 @@
   background: #fff;
   box-shadow: 0 2px 6px #160c1850, inset 0 0 0 1px #ffffff90;
 }
+.message-reaction[aria-pressed='false'] .message-reaction-disc {
+  background: linear-gradient(150deg,
+    color-mix(in srgb, var(--bubble-out) 52%, transparent),
+    color-mix(in srgb, var(--tint) 28%, transparent));
+  box-shadow: var(--glass-out-edge), 0 2px 5px #160c1826;
+}
 .message-reaction-symbol {
   position: relative;
   display: grid;
