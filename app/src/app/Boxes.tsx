@@ -194,17 +194,17 @@ function AddTile({ label, onClick, wide }: { label: string; onClick: () => void;
   )
 }
 
-/** «Наше» в «Памяти»: общее фото и памятные даты со счётчиками. */
+/** Общее фото и памятные даты со счётчиками в «Памяти». */
 export function OurSection() {
   const { boxes } = useChat()
   const [editing, setEditing] = useState<Draft | null>(null)
   const dates = boxes.filter((b) => b.kind === 'date' && b.date).sort((a, b) => (a.date! < b.date! ? -1 : 1))
   const photo = [...boxes].reverse().find((b) => b.kind === 'photo')
   return (
-    <section className="our" aria-label="Наше">
-      <h2 className="section-h">Наше</h2>
+    <section className="our" aria-labelledby="our-photo-title">
+      <h2 id="our-photo-title" className="section-h">Наше фото</h2>
       {photo ? (
-        <motion.button type="button" className="polaroid our-photo" onClick={() => setEditing(draftFor('photo', photo))} whileTap={{ scale: 0.97 }}>
+        <motion.button type="button" className="polaroid our-photo" aria-label={photo.text || 'Изменить общее фото'} onClick={() => setEditing(draftFor('photo', photo))} whileTap={{ scale: 0.97 }}>
           <span className="tape" aria-hidden />
           <span className="polaroid-photo"><BoxPhoto box={photo} /></span>
           {photo.text && <span className="polaroid-caption">{photo.text}</span>}
