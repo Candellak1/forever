@@ -47,16 +47,26 @@ function Changes({ text, expanded }: { text?: string; expanded: boolean }) {
   return (
     <details className="release-changes" open={expanded}>
       <summary>Что нового <Icon name="back" size={18} /></summary>
-      <ul>
-        {text.split(/\r?\n/).filter(Boolean).map(line => {
-          const end = line.indexOf('. ')
-          return (
-            <li key={line}>
-              {end > 0 ? <><strong>{line.slice(0, end + 1)}</strong>{line.slice(end + 1)}</> : line}
-            </li>
-          )
-        })}
-      </ul>
+      {text.trim().split(/\r?\n\s*\r?\n/).map(section => {
+        // Plain headings are readable even on older clients that show one list.
+        const lines = section.split(/\r?\n/)
+        const title = lines[0] === 'В этом обновлении' || lines[0] === 'В прошлом обновлении' ? lines.shift() : undefined
+        return (
+          <div className="release-group" key={section}>
+            {title && <h3>{title}</h3>}
+            <ul>
+              {lines.map(line => {
+                const end = line.indexOf('. ')
+                return (
+                  <li key={line}>
+                    {end > 0 ? <><strong>{line.slice(0, end + 1)}</strong>{line.slice(end + 1)}</> : line}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )
+      })}
     </details>
   )
 }
