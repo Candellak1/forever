@@ -8,7 +8,7 @@ from fake_voice import install_mic
 from synthetic_video import record_clip
 
 with server_for([]) as (base, keys), sync_playwright() as pw:
-    browser = pw.webkit.launch() if os.getenv('WEBKIT') else pw.chromium.launch(executable_path=os.getenv('CHROME_BIN'))
+    browser = pw.webkit.launch(executable_path=os.getenv('WEBKIT_BIN')) if os.getenv('WEBKIT') else pw.chromium.launch(executable_path=os.getenv('CHROME_BIN'))
     page = browser.new_page(viewport=dict(width=360, height=780), has_touch=True, is_mobile=True, service_workers='block')
     page.set_default_timeout(12000)
     errors = []
@@ -73,6 +73,30 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
     assert api(1, 'winter').json()['gift']['wish'] == ''
     for mid in assets:
         assert api(1, 'media/' + mid).ok
+    # Automatic steps must leave all personal media and the wish under user control.
+    page = browser.new_page(viewport=dict(width=375, height=812), has_touch=True, is_mobile=True, service_workers='block')
+    page.set_default_timeout(15000)
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.add_init_script("localStorage.setItem('forever.gift.done','1')")
+    page.goto(base + '/#key=' + keys[1])
+    click('Открыть дверь')
+    for toy in ('Наши кадры', 'Наш год', 'Записки', 'Письмо'):
+        click(toy)
+        if toy == 'Записки':
+            expect(page.locator('.ny-slip')).to_have_text('1')
+            click('Достать записку')
+            expect(page.locator('.ny-slip')).to_have_text('2')
+        if toy == 'Письмо':
+            expect(page.locator('.ny-paper p')).to_have_text('3')
+            assert page.locator('.ny-voice audio').evaluate('el => el.paused')
+        page.locator('.ny-inner > .ny-link').last.click()
+    click('Две звезды')
+    page.locator('.ny textarea').fill('6')
+    click('Запечатать желание')
+    page.locator('.ny-hold').wait_for()
+    page.locator('.ny-hold').click(delay=1750)
+    click('В наш дом')
+    page.locator('.ny').wait_for(state='detached')
     assert api(1, 'winter/wish', 'POST', dict(wish='6')).ok
     assert api(1, 'winter/wish', 'POST', dict(wish='7')).status == 409
     assert 'reply' not in api(0, 'admin/winter').json()['draft']

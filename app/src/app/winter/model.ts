@@ -11,7 +11,7 @@ export type Gift = {
   wishes?: string[]; sealed?: boolean; stats: Stats
 }
 export type Assets = Map<string, Blob>
-export type Scene = 'cabin' | 'tree' | 'album' | 'stats' | 'notes' | 'letter' | 'wish' | 'house' | 'end'
+export type Scene = 'cabin' | 'entry' | 'tree' | 'album' | 'stats' | 'notes' | 'letter' | 'wish' | 'house' | 'end'
 export const toys = [
   ['album', 'Наши кадры', 39, 28, '#c95675', 'M3 6h18v13H3z M3 16l5-5 5 5 3-3 5 5 M16 9h.1'],
   ['stats', 'Наш год', 62, 34, '#367e79', 'M5 18v-4m6 4V9m6 9v-6 M4 10l6-6 5 3 5-4'],

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useVoicePlayback } from '../../chat/useVoicePlayback'
 import { useAsset } from './model'
@@ -48,29 +48,60 @@ export function Album({ gift, assets }: { gift: Gift; assets?: Assets }) {
   </>
 }
 
+function formatCount(n: number, duration: boolean) {
+  return duration
+    ? [Math.floor(n / 3600) ? Math.floor(n / 3600) + ' ч' : '', Math.floor(n / 60) % 60 + ' мин', n % 60 + ' с'].filter(Boolean).join(' ')
+    : n.toLocaleString('ru-RU')
+}
+
+function Count({ value, delay, duration }: { value: number; delay: number; duration: boolean }) {
+  const ref = useRef<HTMLElement>(null)
+  const reduce = useReducedMotion()
+  useEffect(() => {
+    const node = ref.current
+    if (!node || reduce || !value) return
+    const start = performance.now() + delay * 1000
+    let frame = 0
+    const draw = (t: number) => {
+      const elapsed = Math.min(1, Math.max(0, t - start) / 1150)
+      node.textContent = formatCount(Math.round(value * (1 - (1 - elapsed) ** 3)), duration)
+      if (elapsed < 1) frame = requestAnimationFrame(draw)
+    }
+    draw(start)
+    return () => cancelAnimationFrame(frame)
+  }, [value, delay, reduce, duration])
+  return <strong ref={ref} aria-label={formatCount(value, duration)}>{formatCount(value, duration)}</strong>
+}
+
 export function Recap({ stats: s }: { stats: Stats }) {
+  const reduce = useReducedMotion()
   const rows = [
     [s.days, 'Дней вместе'], [s.messages, 'Сообщений'], [s.hearts, 'Сердечек в реакциях'],
-    [s.gestures, 'Знаков внимания'], [Math.floor(s.seconds / 60) + ' мин ' + s.seconds % 60 + ' с', 'Говорили по телефону'],
-  ]
-  return <div className="ny-numbers">{rows.map(([n, label], i) =>
-    (i || n) ? <motion.div key={label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .17 }}>
-      <strong>{n.toLocaleString('ru-RU')}</strong>{label}
-    </motion.div> : null)}</div>
+    [s.gestures, 'Знаков внимания'], [s.seconds, 'Говорили по телефону'],
+  ] as const
+  return <div className="ny-numbers">{rows.map(([n, label], i) => {
+    const delay = reduce ? 0 : .54 + i * .23
+    return (i || n) ? <motion.div key={label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay }}>
+      <Count value={n} delay={delay} duration={i === 4} />{label}
+    </motion.div> : null
+  })}</div>
 }
 
 export function Notes({ notes }: { notes: string[] }) {
-  const [index, set] = useState(-1)
+  const [index, set] = useState(0)
   const reduce = useReducedMotion()
   if (!notes.length) return <p>Добавь несколько записок в редакторе.</p>
   const next = () => { buzz(10); set((index + 1) % notes.length) }
   return <>
-    {index >= 0 && <motion.p key={index} className="ny-paper ny-slip" initial={{ y: reduce ? 0 : 80, rotate: reduce ? 0 : -8, opacity: 0 }} animate={{ y: 0, rotate: 0, opacity: 1 }}>{notes[index]}</motion.p>}
-    <button className="ny-jar" onClick={next} aria-label="Достать записку">
+    <motion.p key={index} className="ny-paper ny-slip" aria-live="polite"
+      initial={{ y: reduce ? 0 : 125, rotate: reduce ? 0 : -9, scale: reduce ? 1 : .35, opacity: 0 }}
+      animate={{ y: 0, rotate: 0, scale: 1, opacity: 1 }}
+      transition={{ delay: !reduce && !index ? .62 : 0, duration: reduce ? .15 : .62, ease: [.18, .8, .26, 1] }}>{notes[index]}</motion.p>
+    <button className="ny-jar" onClick={next} aria-label="Достать записку" disabled={notes.length === 1}>
       {notes.slice(0, 12).map((_, i) => <i key={i} style={{ bottom: 10 + (i % 5) * 13 + '%', left: 8 + (i * 43) % 46 + '%', transform: 'rotate(' + ((i * 61) % 78 - 38) + 'deg)' }} />)}
       <b>♡</b>
     </button>
-    <button className="ny-link" onClick={next}>{index < 0 ? 'Достань записку' : 'Ещё одну · ' + (index + 1) + ' / ' + notes.length}</button>
+    {notes.length > 1 && <button className="ny-link" onClick={next}>{index === notes.length - 1 ? 'Прочитать снова' : 'Ещё одну'} · {index + 1} / {notes.length}</button>}
   </>
 }
 
@@ -98,13 +129,20 @@ function VoicePlayer({ src }: { src: string }) {
 export function Letter({ gift, assets }: { gift: Gift; assets?: Assets }) {
   const [opened, open] = useState(false)
   const reduce = useReducedMotion()
+  useEffect(() => {
+    if (opened || reduce) return
+    const timer = window.setTimeout(() => open(true), 1700)
+    return () => window.clearTimeout(timer)
+  }, [opened, reduce])
   return <AnimatePresence mode="wait">
-    {!opened ? <motion.button key="envelope" className="ny-envelope" onClick={() => { buzz([18, 30, 12]); open(true) }} exit={{ opacity: 0, y: 32 }} transition={{ delay: .34 }}>
-      <motion.i exit={{ rotateX: reduce ? 0 : 175 }} /><motion.b exit={{ scale: .5, opacity: 0 }}>♥</motion.b>
-      <span>Сними печать</span>
-    </motion.button> : <motion.div key="paper" className="ny-paper" initial={{ opacity: 0, y: 25 }} animate={{ opacity: 1, y: 0 }}>
+    {!opened ? <motion.button key="envelope" aria-label="Снять печать" className="ny-envelope"
+      onClick={() => { buzz([18, 30, 12]); open(true) }} exit={{ opacity: 0, y: 46 }} transition={{ delay: reduce ? 0 : .46, duration: .22 }}>
+      <motion.i exit={{ rotateX: reduce ? 0 : 175 }} transition={{ delay: .13, duration: .45 }} />
+      <motion.b exit={{ scale: .5, opacity: 0 }} transition={{ duration: .18 }}>♥</motion.b>
+      {reduce && <span>Сними печать</span>}
+    </motion.button> : <motion.div key="paper" className="ny-paper" initial={{ opacity: 0, y: 48, rotate: reduce ? 0 : -3 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ duration: .56 }}>
       <p>{gift.letter || 'Здесь будет твоё письмо.'}</p>
-      <em>{gift.signature}</em>
+      <motion.em initial={{ clipPath: 'inset(0 100% 0 0)' }} animate={{ clipPath: 'inset(0 0% 0 0)' }} transition={{ delay: reduce ? 0 : .52, duration: reduce ? 0 : 1.15 }}>{gift.signature}</motion.em>
       {gift.voice && <Voice id={gift.voice} assets={assets} />}
     </motion.div>}
   </AnimatePresence>
@@ -115,7 +153,7 @@ export function Wish({ gift, preview, owner, sealed, onSeal }: WishProps) {
   const [wish, set] = useState('')
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
-  const date = gift.unlockAt ? new Date(gift.unlockAt).toLocaleDateString('ru-RU', { dateStyle: 'long' }) : 'через год'
+  const date = gift.unlockAt ? new Date(gift.unlockAt).toLocaleDateString('ru-RU', { dateStyle: 'long' }).replace(/ г\.$/, '') : 'через год'
   async function seal() {
     wait(true)
     try {
@@ -135,9 +173,9 @@ export function Wish({ gift, preview, owner, sealed, onSeal }: WishProps) {
       : owner && !sealed ? <p>Твоё желание уже в капсуле.<br />Она откроется {date}</p>
       : sealed ? <p>Наши желания запечатаны.<br />Откроем их {date}</p>
       : <>
-        <p>Одна звезда уже хранит желание.<br />Загадай своё для второй.</p>
+        <p>Одна звезда уже хранит моё желание.<br />Загадай своё для второй.</p>
         <textarea {...doneText} aria-label="Твоё желание" maxLength={500} placeholder="В новом году я хочу…" value={wish} onChange={e => set(e.target.value)} />
-        <small>{preview ? 'В предпросмотре желание не сохранится' : 'До ' + date + ' прочитать и изменить его нельзя'}</small>
+        <small>{preview ? 'В предпросмотре желание не сохранится' : 'Прочитаем вместе ' + date + '. Изменить желание после отправки нельзя.'}</small>
         <button className="ny-gold" disabled={!wish.trim() || busy} onClick={seal}>Запечатать желание</button>
         {error && <p role="alert">{error}</p>}
       </>}
