@@ -343,65 +343,40 @@ function OpenWhen({ play }: SceneProps) {
 
 function WithYou({ play }: SceneProps) {
   const from = useFrom(play)
-  const left = '#FFD5B7'
-  const right = '#EBA17E'
-  const approach = (side: number) => ({
-    initial: from({ x: side * 33, y: 9 }),
-    animate: { x: 0, y: 0 },
-    transition: t(.04, .81),
-  })
   return (
     <Frame>
-      <g transform="translate(100 39)">
+      <g transform="translate(100 33)">
         <motion.g initial={from({ opacity: 0, scale: .4 })}
           animate={from.k({ opacity: [0, 1, .6], scale: [.4, 1.12, 1] }, { opacity: .6, scale: 1 })}
           transition={t(.89, 1.1)}>
-          <circle r="39" fill={C.roseLight} opacity=".22" />
-          <circle r="32" fill={C.blush} opacity=".6" />
+          <circle r="33" fill={C.roseLight} opacity=".22" />
+          <circle r="26" fill={C.blush} opacity=".6" />
         </motion.g>
       </g>
-      {[-1, 1].map(side => (
-        <motion.g key={side} {...approach(side)}>
-          <g transform={side === 1 ? 'translate(200 0) scale(-1 1)' : undefined}>
-            <path d="M25 132L52 112Q60 101 78 96L101 97L102 152Q83 161 66 155L47 171Z"
-              fill={side === -1 ? left : right} />
-            <g transform="translate(35 149) rotate(-35)">
-              <rect x="-21" y="-24" width="42" height="48" rx="9" fill={side === -1 ? C.rose : C.lilac} />
-              <path d="M13-17V17" stroke={C.cream} strokeWidth="4" opacity=".48" strokeLinecap="round" />
+      {[C.rose, C.lilac].map((sleeve, i) => (
+        <g key={sleeve} transform={i ? 'translate(200 0) scale(-1 1)' : undefined}>
+          <motion.g initial={from({ x: -7, y: 1, rotate: -12 })}
+            animate={{ x: 0, y: 0, rotate: 0 }} transition={t(.08, .83)}
+            style={{ originX: '70px', originY: '138px' }}>
+            {/* Дальний палец и ребро ладони. */}
+            <path d="M75 110L84 68C86 58 99 57 100 68V130H76Z" fill="#EDA987" />
+            <path d="M40 143C54 132 62 119 66 102Q68 93 73 87L83 67Q86 61 91 62L97 73L100 124Q101 146 84 154L55 172Z"
+              fill="#FFD4B6" />
+            <path d="M79 105L86 74C88 64 99 65 100 74V128C100 142 93 151 80 155L57 167"
+              fill="#FFE3CC" />
+            <path d="M79 104L86 74C88 64 99 65 100 74V128C100 142 93 151 80 155"
+              stroke="#CC8066" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+            <path d="M68 116Q74 104 76 94M92 76L90 87" stroke="#FFF4E2" strokeWidth="4"
+              strokeLinecap="round" fill="none" />
+            <g transform="translate(43 156) rotate(-35)">
+              <rect x="-21" y="-22" width="42" height="44" rx="9" fill={sleeve} />
+              <path d="M13-15V15" stroke={C.cream} strokeWidth="4" opacity=".48" strokeLinecap="round" />
               <path d={HEART} transform="translate(-4 1) scale(.6)" fill={C.cream} />
             </g>
-          </g>
-        </motion.g>
-      ))}
-      {/* Пальцы двух рук чередуются от мизинцев к указательным. */}
-      <g fill="none" strokeLinecap="round">
-        {([
-          [1, 'M117 144Q103 155 90 155'],
-          [-1, 'M79 140C88 146 99 152 116 147'],
-          [1, 'M122 130Q105 147 79 140'],
-          [-1, 'M74 127Q95 140 123 133'],
-          [1, 'M127 115Q105 131 75 124'],
-          [-1, 'M72 111Q93 124 126 116'],
-          [1, 'M127 102Q106 116 74 108'],
-          [-1, 'M77 96Q99 107 120 99'],
-        ] as const).map(([side, d], i) => (
-          <motion.g key={d} {...approach(side)}>
-            <motion.g initial={from({ rotate: side * 14 })} animate={{ rotate: 0 }}
-              transition={t(.23 + i * .035, .55)}
-              style={{ originX: side === 1 ? 1 : 0, originY: .5, transformBox: 'fill-box' }}>
-              <path d={d} stroke="#AC5843" strokeOpacity=".38" strokeWidth={i < 2 ? 15 : 17} />
-              <path d={d} stroke={side === -1 ? left : right} strokeWidth={i < 2 ? 12 : 14} />
-            </motion.g>
           </motion.g>
-        ))}
-        <motion.path {...approach(1)} d="M137 110L115 91Q106 84 92 92L80 99" stroke={right} strokeWidth="19" />
-        <motion.g {...approach(-1)}>
-          <path d="M64 113L82 97Q90 91 100 97L111 102" stroke="#BC7158" strokeWidth="21" opacity=".5" />
-          <path d="M60 113L82 94Q89 88 100 94L111 100" stroke={left} strokeWidth="19" />
-          <path d="M105 96L111 99" stroke="#FFF1DD" strokeWidth="6" />
-        </motion.g>
-      </g>
-      <g transform="translate(100 42) scale(.86)">
+        </g>
+      ))}
+      <g transform="translate(100 35) scale(.73)">
         <motion.g initial={from({ scale: 0, y: 28 })} transition={t(.84, 1.14)}
           animate={from.k({ scale: [0, 1.1, .96, 1.06, 1], y: [28, -3, 0, -2, 0] }, { scale: 1, y: 0 })}>
           <path d={HEART} transform="scale(2.6)" fill={C.deep} />
@@ -409,7 +384,7 @@ function WithYou({ play }: SceneProps) {
           <path d="M-22-15Q-21-22-15-22" fill="none" stroke={C.blush} strokeWidth="5" strokeLinecap="round" />
         </motion.g>
       </g>
-      {[[56, 49, .85], [145, 35, 1], [69, 17, .5]].map(([x, y, size], i) => (
+      {[[56, 61, .85], [140, 38, 1], [63, 26, .5]].map(([x, y, size], i) => (
         <g key={x} transform={`translate(${x} ${y}) scale(${size})`}>
           <motion.path d="M0-12Q2-2 10 0Q2 2 0 12Q-2 2-10 0Q-2-2 0-12" fill={C.gold}
             initial={from({ scale: 0, y: 12 })} animate={from.k({ scale: [0, 1.4, 1], y: 0 }, { scale: 1, y: 0 })}
