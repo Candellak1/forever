@@ -3,7 +3,8 @@ import { useOpaqueSlide } from './coverage'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Wordmark } from '../brand/Brand'
-import { preparePhoto } from '../chat/preparePhoto'
+import { maxPhotoBytes, preparePhoto } from '../chat/preparePhoto'
+import { AvatarEditor } from './AvatarEditor'
 import { AdminScreen } from './Admin'
 import { renameMe, setProfilePhoto, useChat } from '../data/chat'
 import { Icon } from '../ui/Icons'
@@ -110,11 +111,18 @@ function ProfilePhotoPicker() {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const change = async (file: File | null) => {
+  const [file, setFile] = useState<File>()
+  const close = () => {
+    if (busy) return
+    setFile(undefined)
+    setError('')
+  }
+  const change = async (photo: Promise<Blob> | null) => {
     setBusy(true)
     setError('')
     try {
-      await setProfilePhoto(file ? await preparePhoto(file, 512) : null)
+      await setProfilePhoto(await photo)
+      setFile(undefined)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Не удалось сохранить фото')
     } finally {
@@ -125,13 +133,17 @@ function ProfilePhotoPicker() {
     <input ref={input} type="file" accept="image/*" hidden onChange={event => {
       const file = event.currentTarget.files?.[0]
       event.currentTarget.value = ''
-      if (file) void change(file)
+      if (!file) return
+      if (file.size > maxPhotoBytes) return setError('Выбери фото размером до 25 МБ.')
+      setError('')
+      setFile(file)
     }} />
     <button className="pill-btn small ghost" type="button" disabled={busy} onClick={() => input.current?.click()}>
       {busy ? 'Сохраняем…' : me.avatarMediaId ? 'Сменить фото' : 'Добавить фото профиля'}
     </button>
     {me.avatarMediaId && <button className="quiet-link" type="button" disabled={busy} onClick={() => void change(null)}>Убрать фото</button>}
-    {error && <p className="set-error" role="alert">{error}</p>}
+    {file && <AvatarEditor file={file} busy={busy} error={error} onSave={change} onClose={close} />}
+    {!file && error && <p className="set-error" role="alert">{error}</p>}
   </div>
 }
 
