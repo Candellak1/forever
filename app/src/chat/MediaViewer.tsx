@@ -16,18 +16,19 @@ const clock = (seconds: number) => {
  * Фото или видео на весь экран. Касание прячет и показывает панели,
  * смахивание вниз закрывает. У видео внизу тонкая полоса прогресса, её можно тянуть.
  */
-export function MediaViewer({ kind, src, originalId, author, at, inlineVideo, onClose }: {
+export function MediaViewer({ kind, src, originalId, author, at, inlineVideo, gallery, onClose }: {
   kind: 'photo' | 'video'
   src: string
   originalId?: string
   author: string
   at: number | string
   inlineVideo?: HTMLVideoElement
+  gallery?: { index: number; count: number; onSelect: (index: number) => void; retry?: () => void }
   onClose: () => void
 }) {
   useBack(true, onClose)
   const original = useAttachment({ mediaId: originalId })
-  const download = originalId ? original.src : src
+  const download = originalId ? original.src : src || undefined
   const [decoded, setDecoded] = useState('')
   useEffect(() => {
     if (!original.src) return
@@ -53,7 +54,16 @@ export function MediaViewer({ kind, src, originalId, author, at, inlineVideo, on
   }, [closing, dragging])
   const shade = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
-  const swipe = useRef<{ id: number; y: number; dy: number } | null>(null)
+  const swipe = useRef<{ id: number; x: number; y: number; dx: number; dy: number; axis?: 'x' | 'y' } | null>(null)
+  const multiple = gallery && gallery.count > 1
+  const canPrev = gallery && gallery.index > 0
+  const canNext = gallery && gallery.index < gallery.count - 1
+  const [direction, setDirection] = useState(0)
+  const step = (delta: number) => {
+    if (!gallery || closing || !(delta < 0 ? canPrev : canNext)) return
+    setDirection(delta)
+    gallery.onSelect(gallery.index + delta)
+  }
   const closingTimer = useRef(0)
   const dragFrame = useRef(0)
   useEffect(() => () => {
@@ -66,10 +76,17 @@ export function MediaViewer({ kind, src, originalId, author, at, inlineVideo, on
     closingTimer.current = window.setTimeout(onClose, 180)
   }
 
-  const closeRef = useRef(close)
-  useEffect(() => { closeRef.current = close })
+  const actions = useRef({ close, step, multiple })
+  useEffect(() => { actions.current = { close, step, multiple } })
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') closeRef.current() }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') actions.current.close()
+      if (!actions.current.multiple || event.altKey || event.metaKey || event.ctrlKey) return
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        actions.current.step(event.key === 'ArrowLeft' ? -1 : 1)
+      }
+    }
     window.addEventListener('keydown', onKey)
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -79,22 +96,34 @@ export function MediaViewer({ kind, src, originalId, author, at, inlineVideo, on
     }
   }, [])
 
-  // Смахнуть вниз — закрыть.
+  // Фиксируем направление жеста, чтобы диагональный свайп не закрыл альбом.
   const onDown = (event: ReactPointerEvent) => {
     if ((event.target as HTMLElement).closest('button, a, .viewer-seek')) return
-    swipe.current = { id: event.pointerId, y: event.clientY, dy: 0 }
+    if (!event.isPrimary || event.button !== 0 || closing) return
+    swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0 }
+    if (multiple) event.currentTarget.setPointerCapture(event.pointerId)
   }
   const onMove = (event: ReactPointerEvent) => {
     const state = swipe.current
     const element = stage.current
     if (!state || state.id !== event.pointerId || !element) return
+    state.dx = event.clientX - state.x
     state.dy = Math.max(0, event.clientY - state.y)
-    if (state.dy < 6 && !dragging) return
-    if (!dragging) setDragging(true)
+    if (!state.axis) {
+      if (multiple && Math.abs(state.dx) >= 6 && Math.abs(state.dx) > state.dy) state.axis = 'x'
+      else if (state.dy >= 6) state.axis = 'y'
+      else return
+      setDragging(true)
+    }
     if (dragFrame.current) return
     dragFrame.current = requestAnimationFrame(() => {
       dragFrame.current = 0
       element.style.transition = 'none'
+      if (state.axis === 'x') {
+        const allowed = state.dx < 0 ? canNext : canPrev
+        element.style.translate = `${state.dx * (allowed ? 1 : .18)}px 0`
+        return
+      }
       element.style.translate = `0 ${state.dy}px`
       if (shade.current) shade.current.style.opacity = String(Math.max(0.2, 1 - state.dy / 400))
     })
@@ -108,10 +137,13 @@ export function MediaViewer({ kind, src, originalId, author, at, inlineVideo, on
     dragFrame.current = 0
     setDragging(false)
     element.style.transition = ''
-    if (event.type !== 'pointercancel' && state.dy > 110) return close()
+    if (event.type !== 'pointercancel' && state.axis === 'y' && state.dy > 110) return close()
     element.style.translate = ''
     shade.current?.removeAttribute('style')
-    if (!dragging && event.type !== 'pointercancel' && state.dy < 6 && kind === 'photo') setChrome(value => !value)
+    if (event.type === 'pointercancel') return
+    if (state.axis === 'x' && Math.abs(state.dx) >= Math.min(60, element.clientWidth * .15)) {
+      step(state.dx < 0 ? 1 : -1)
+    } else if (!state.axis && kind === 'photo') setChrome(value => !value)
   }
 
   return createPortal(
@@ -132,10 +164,21 @@ export function MediaViewer({ kind, src, originalId, author, at, inlineVideo, on
           </svg>
         </a>}
       </header>
-      <div ref={stage} className="viewer-stage">
-        {kind === 'photo'
-          ? <img src={decoded && decoded === original.src ? decoded : src} alt={typeof at === 'string' ? 'Фото из воспоминания' : 'Фото из переписки'} draggable={false} />
-          : <ViewerVideo src={src} chrome={chrome} onChrome={setChrome} inlineVideo={inlineVideo} />}
+      {multiple && <div className="viewer-gallery" inert={!chrome}>
+        <button type="button" className="viewer-btn" disabled={!canPrev} aria-label="Предыдущее фото" onClick={() => step(-1)}><Icon name="back" size={20} /></button>
+        <span aria-live="polite" aria-atomic="true">{gallery.index + 1} / {gallery.count}</span>
+        <button type="button" className="viewer-btn" disabled={!canNext} aria-label="Следующее фото" onClick={() => step(1)}><Icon name="back" size={20} /></button>
+      </div>}
+      <div key={gallery?.index} ref={stage} className={`viewer-stage${direction ? ' sliding' : ''}`}>
+        {gallery && !src
+          ? gallery.retry
+            ? <button className="viewer-retry" onClick={gallery.retry}>Повторить загрузку</button>
+            : <span role="status">Загрузка…</span>
+          : kind === 'photo'
+            ? <img className={direction < 0 ? 'from-left' : undefined}
+                src={decoded && decoded === original.src ? decoded : src}
+                alt={typeof at === 'string' ? 'Фото из воспоминания' : 'Фото из переписки'} draggable={false} />
+            : <ViewerVideo src={src} chrome={chrome} onChrome={setChrome} inlineVideo={inlineVideo} />}
       </div>
     </div>,
     document.body,

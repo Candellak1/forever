@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { ChatPreviews } from './previews'
 import { mediaBlob, type ChatMsg } from '../data/chat'
 
@@ -54,14 +54,15 @@ export function useAttachment(m: Pick<ChatMsg, 'mediaId' | 'localUrl' | 'opId' |
       }
     }
   }, [enabled, localUrl, mediaId, attempt, preview, previews])
+  const retry = useCallback(() => {
+    if (preview && mediaId) previews?.remove('photo:' + mediaId)
+    setResult(undefined)
+    setAttempt((value) => value + 1)
+  }, [preview, mediaId, previews])
   return {
     local: Boolean(localUrl),
     src: localUrl ?? (result && result.id === mediaId ? result.src : undefined),
     failed: !localUrl && Boolean(result && result.id === mediaId && !result.src),
-    retry: () => {
-      if (preview && mediaId) previews?.remove('photo:' + mediaId)
-      setResult(undefined)
-      setAttempt((value) => value + 1)
-    },
+    retry,
   }
 }

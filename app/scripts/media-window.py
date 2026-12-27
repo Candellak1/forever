@@ -84,6 +84,26 @@ with sync_playwright() as pw:
         page.wait_for_timeout(400)
         assert page.locator('.carousel-slide img').count() <= 3
         assert page.evaluate('urls.size') <= 4  # Three slides and the cover.
+    before = len([k for k in loads('album') if '?' not in k])
+    page.locator('.memory-expand.photo').click()
+    page.locator('.viewer-stage img').wait_for()
+    for target in range(1, 10):
+        page.mouse.move(285, 380)
+        page.mouse.down()
+        page.mouse.move(90, 388, steps=4)
+        page.mouse.up()
+        page.wait_for_function("""i => {
+          const photo = document.querySelector('.viewer-stage img')
+          return document.querySelector('.viewer-gallery span').textContent === (i+1) + ' / 10'
+            && photo?.naturalWidth === 640
+            && photo.src === document.querySelectorAll('.carousel-slide')[i].querySelector('img')?.src
+            && urls.size <= 4
+        }""", arg=target)
+    assert len([k for k in loads('album') if '?' not in k]) == before + 8
+    page.keyboard.press('Escape')
+    page.locator('.media-viewer').wait_for(state='detached')
+    page.locator('.carousel-dots i:last-child.on').wait_for()
+    print('Swiped through ten photos without duplicate loads or retained URLs')
     page.get_by_role('button', name='Закрыть', exact=True).click()
     page.locator('.memory-viewer').wait_for(state='detached')
     page.locator('.tabbar').get_by_text('Чат', exact=True).click()

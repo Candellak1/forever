@@ -1,7 +1,7 @@
 import { doneText, finishInput } from './finishInput'
 import { AnimatePresence, motion } from 'motion/react'
 import { useBack } from './back'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DraftPhoto } from './DraftPhoto'
 import { MediaViewer } from '../chat/MediaViewer'
@@ -50,38 +50,29 @@ function MediaArt({ kind }: { kind: 'video' | 'audio' }) {
   )
 }
 
-function ExpandMedia({ album, src, kind, video }: {
-  album: Memory
-  src: string
-  kind: 'photo' | 'video'
-  video?: React.RefObject<HTMLVideoElement | null>
-}) {
-  const [expanded, setExpanded] = useState<{ player?: HTMLVideoElement }>()
+function ExpandButton({ kind, onClick }: { kind: 'photo' | 'video'; onClick: () => void }) {
   return (
-    <>
-      <button type="button" className={`memory-expand ${kind}`}
-        aria-label={kind === 'photo' ? 'Открыть фото на весь экран' : 'Открыть видео на весь экран'}
-        onClick={() => {
-          const player = video?.current
-          player?.pause()
-          setExpanded({ player: player ?? undefined })
-        }}>
-        <span><Icon name="expand" size={19} /></span>
-      </button>
-      {expanded && <MediaViewer kind={kind} src={src} author={album.text || 'Воспоминание'}
-        at={memoryDate(album)} inlineVideo={expanded.player} onClose={() => setExpanded(undefined)} />}
-    </>
+    <button type="button" className={`memory-expand ${kind}`} onClick={onClick}
+      aria-label={kind === 'photo' ? 'Открыть фото на весь экран' : 'Открыть видео на весь экран'}>
+      <span><Icon name="expand" size={19} /></span>
+    </button>
   )
 }
 
 function Playback({ kind, src, album }: { kind: 'video' | 'audio'; src: string; album?: Memory }) {
   const [failed, setFailed] = useState(false)
   const video = useRef<HTMLVideoElement>(null)
+  const [expanded, setExpanded] = useState<HTMLVideoElement>()
   if (failed) return <span className="memory-unsupported">Этот файл не воспроизводится в браузере. <a href={src} download>Скачать</a></span>
   return kind === 'video'
     ? <>
         <video ref={video} playsInline controls preload="metadata" src={src} onError={() => setFailed(true)} />
-        {album && <ExpandMedia kind="video" src={src} album={album} video={video} />}
+        {album && <ExpandButton kind="video" onClick={() => {
+          video.current?.pause()
+          setExpanded(video.current ?? undefined)
+        }} />}
+        {album && expanded && <MediaViewer kind="video" src={src} author={album.text || 'Воспоминание'}
+          at={memoryDate(album)} inlineVideo={expanded} onClose={() => setExpanded(undefined)} />}
       </>
     : <audio controls preload="metadata" src={src} onError={() => setFailed(true)} />
 }
@@ -98,7 +89,14 @@ function MemoryPlayer({ shot, album }: { shot: Shot; album: Memory }) {
   )
 }
 
-function MemoryPhoto({ shot, cover = false, album }: { shot: Shot; cover?: boolean; album?: Memory }) {
+type PhotoSource = { src?: string; retry?: () => void }
+
+function MemoryPhoto({ shot, cover = false, onExpand, onSource }: {
+  shot: Shot
+  cover?: boolean
+  onExpand?: () => void
+  onSource?: (source: PhotoSource) => void
+}) {
   const ref = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(!cover)
   useEffect(() => {
@@ -108,11 +106,15 @@ function MemoryPhoto({ shot, cover = false, album }: { shot: Shot; cover?: boole
     return () => observer.disconnect()
   }, [cover])
   const { src, failed, retry } = useAttachment(shot, near, cover)
+  // Один URL для слайда и просмотра на весь экран, в том числе при медленной загрузке.
+  useLayoutEffect(() => {
+    onSource?.({ src, retry: failed ? retry : undefined })
+  }, [onSource, src, failed, retry])
   if (failed) return <button className="polaroid-wait" onClick={retry}>Повторить</button>
   if (!src) return <span ref={ref} className="polaroid-wait" style={near ? undefined : { animationPlayState: 'paused' }} />
   return <>
     <img src={src} alt="" loading="lazy" draggable={false} />
-    {album && <ExpandMedia kind="photo" src={src} album={album} />}
+    {onExpand && <ExpandButton kind="photo" onClick={onExpand} />}
   </>
 }
 
@@ -150,10 +152,25 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
 
 /** Плеер монтируется только на активном слайде. */
 function ShotCarousel({ shots, album }: { shots: Shot[]; album: Memory }) {
-  const photosOnly = shots.every(shot => shot.kind === 'photo')
   const track = useRef<HTMLSpanElement>(null)
   const [position, setIndex] = useState(0)
-  const index = Math.min(position, shots.length - 1)
+  const [fullIndex, setFullIndex] = useState<number | null>(null)
+  const [source, setSource] = useState<PhotoSource>({})
+  const photos = shots.flatMap((shot, n) => shot.kind === 'photo' ? [n] : [])
+  const index = fullIndex ?? Math.min(position, shots.length - 1)
+  const photoIndex = photos.indexOf(index)
+  const photosOnly = photos.length === shots.length
+  // В полноэкранном режиме соседями становятся снимки даже через видео и голосовые.
+  const nearPhoto = (n: number) => fullIndex === null
+    ? Math.abs(index - n) <= 1
+    : Math.abs(photoIndex - photos.indexOf(n)) <= 1
+  const closePhoto = () => {
+    setIndex(index)
+    setFullIndex(null)
+    setSource({})
+    const element = track.current
+    if (element) element.scrollTo({ left: index * element.clientWidth, behavior: 'instant' })
+  }
   const onScroll = (element: HTMLSpanElement) => {
     const slide = Math.round(element.scrollLeft / Math.max(1, element.clientWidth))
     setIndex(Math.max(0, Math.min(shots.length - 1, slide)))
@@ -164,16 +181,23 @@ function ShotCarousel({ shots, album }: { shots: Shot[]; album: Memory }) {
     element.scrollTo({ left: next * element.clientWidth, behavior: 'smooth' })
   }
   return (
-    <span className={`polaroid-photo carousel ${shots[index]?.kind}`}>
+    <span className={`polaroid-photo carousel ${shots[index]?.kind}`} inert={fullIndex !== null}>
       <span ref={track} className="carousel-track" onScroll={(e) => onScroll(e.currentTarget)}>
         {shots.map((shot, n) => (
           <span key={shot.mediaId ?? n} className="carousel-slide">
             {shot.kind === 'photo'
-              ? Math.abs(index - n) <= 1 && <MemoryPhoto shot={shot} album={index === n ? album : undefined} />
+              ? nearPhoto(n) &&
+                <MemoryPhoto shot={shot} onExpand={index === n ? () => setFullIndex(n) : undefined}
+                  onSource={fullIndex === n ? setSource : undefined} />
               : index === n ? <MemoryPlayer shot={shot} album={album} /> : <MediaArt kind={shot.kind} />}
           </span>
         ))}
       </span>
+      {fullIndex !== null && <MediaViewer kind="photo" src={source.src ?? ''} author={album.text || 'Воспоминание'}
+        at={memoryDate(album)} onClose={closePhoto} gallery={{
+          index: photoIndex, count: photos.length, retry: source.retry,
+          onSelect: next => setFullIndex(photos[next]),
+        }} />}
       {shots.length > 1 && (
         <>
           {index > 0 && <button type="button" className="carousel-arrow prev" aria-label={photosOnly ? 'Предыдущее фото' : 'Предыдущее вложение'} onClick={() => go(index - 1)}><Icon name="back" size={18} /></button>}
