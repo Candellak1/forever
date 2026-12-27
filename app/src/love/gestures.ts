@@ -1,7 +1,7 @@
 // Каталог знаков внимания (DESIGN.md → «Язык любви»).
 export type GestureId =
   | 'hug' | 'kiss' | 'heartbeat' | 'hands' | 'tulip' | 'night' | 'sun' | 'letter' | 'butterflies' | 'blanket' | 'cheer' | 'proud' | 'forever'
-  | 'tea' | 'miss' | 'umbrella'
+  | 'withyou' | 'tea' | 'miss' | 'umbrella'
   | 'teddy' | 'surprise' | 'magic'
   | 'flame' | 'openwhen'
 
@@ -18,6 +18,7 @@ export const gestures: Gesture[] = [
   { id: 'butterflies', title: 'Бабочки', phrase: 'Бабочки в животе от тебя', burst: ['🦋', '💜', '✨'] },
   { id: 'blanket', title: 'Пледик', phrase: 'Укутываю тебя в пледик', burst: ['☁️', '💗', '✨'] },
   { id: 'cheer', title: 'Ты справишься', phrase: 'Ты справишься, я в тебя верю', burst: ['💪', '⭐', '💗'] },
+  { id: 'withyou', title: 'Я с тобой', phrase: 'Даже на расстоянии я рядом с тобой ❤️', burst: ['❤️', '✨', '🫶'] },
   { id: 'proud', title: 'Горжусь тобой', phrase: 'Я так тобой горжусь', burst: ['🏅', '🌟', '💛'] },
   { id: 'forever', title: 'Навсегда', phrase: 'Ты и я. Навсегда', burst: ['♾️', '💗', '✨'] },
 ]

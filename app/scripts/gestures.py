@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 from history_fixture import server_for
 
 signs = ['hug', 'kiss', 'heartbeat', 'hands', 'tulip', 'sun', 'letter', 'butterflies',
-         'blanket', 'cheer', 'proud', 'forever', 'tea', 'miss', 'umbrella', 'flame', 'openwhen']
+         'blanket', 'cheer', 'withyou', 'proud', 'forever', 'tea', 'miss', 'umbrella', 'flame', 'openwhen']
 rows = [dict(id=f'm{i}', seq=i, author='b', kind='text', text=f'Строка {i}',
              createdAt=1700000000000 + i * 60000, readBy=['a', 'b'], reactions={})
         for i in range(1, 10001)]
@@ -60,6 +60,8 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
             p.wait_for_function("document.documentElement.dataset.theme === 'dark'")
         receive(sign)
         check(p, True)
+        if sign == 'withyou':
+            assert p.locator('.gesture-big-title').last.text_content().split() == ['Я', 'с', 'тобой']
         if sign == 'openwhen':
             assert 'Тест openwhen' not in p.locator('.gesture-overlay').text_content()
         if sign == 'hug':
@@ -78,7 +80,7 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
             p.locator('.menu-layer').wait_for(state='detached')
         print(sign, 'OK')
 
-    for via_home in (False, True):
+    for via_home, title in [(False, 'Поцелуй'), (False, 'Я с тобой'), (True, 'Цветочек')]:
         if via_home:
             p.get_by_role('button', name='Назад', exact=True).first.click()
             p.locator('.love-btn').click()
@@ -98,10 +100,19 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
             p.locator('.love-shortcut').click()
         p.locator('.love-card-title').first.wait_for()
         assert not {'Чаёк', 'Скучаю', 'Под зонтом'}.intersection(p.locator('.love-card-title').all_text_contents())
-        p.locator('.love-card-title', has_text='Цветочек' if via_home else 'Поцелуй').first.click()
+        assert p.locator('.love-card-title', has_text='Я с тобой').count() == 1
+        p.locator('.love-card-title', has_text=title).first.click()
+        if title == 'Я с тобой':
+            phrase = p.locator('.love-preview textarea')
+            assert phrase.input_value() == 'Даже на расстоянии я рядом с тобой ❤️'
+            assert phrase.evaluate('el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1')
+            p.locator('.love-preview-art').click()
+            phrase.fill('Тест подписи')
         p.locator('.love-actions .pill-btn').click()
         check(p, False)
         p.locator('.history').wait_for()
+        if title == 'Я с тобой':
+            assert p.locator('.gesture-big-phrase').last.text_content() == 'Тест подписи'
         close(p)
     p.locator('.gesture-inline').last.click()
     check(p, False)
@@ -111,7 +122,7 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
     p.locator('.splash-screen').wait_for(state='detached')
     p.locator('.tabbar').get_by_text('Чат', exact=True).click()
     p.locator('.pinned-bar').wait_for()
-    receive('tulip')
+    receive('withyou')
     assert p.locator('.gesture-burst,.gesture-rays,.gesture-shock').count() == 0
     close(p)
     assert not errors, errors

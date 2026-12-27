@@ -38,14 +38,14 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
     page.get_by_role('button', name='Назад', exact=True).tap()
     page.locator('.tabbar').get_by_text('Любовь').tap()
     page.locator('.love-card').first.tap()
-    phrase = page.locator('.love-preview input')
+    phrase = page.locator('.love-preview textarea')
     phrase.fill('Тест подписи')
     assert phrase.get_attribute('enterkeyhint') == 'done'
     phrase.press('Enter')
     assert phrase.input_value() == 'Тест подписи' and phrase.evaluate('el => el !== document.activeElement')
     phrase.focus()
     page.locator('.love-preview .pill-btn').evaluate('el => el.click()')
-    assert not page.evaluate('document.activeElement instanceof HTMLInputElement')
+    assert not page.evaluate('document.activeElement instanceof HTMLTextAreaElement')
     print('Love preview Done and explicit send dismiss input OK')
 
     page.goto(base + '/')

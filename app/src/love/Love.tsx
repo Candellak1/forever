@@ -252,7 +252,7 @@ function Preview({ g, onBack, onSent }: { g: Gesture; onBack?: () => void; onSen
       <h2 className="love-preview-title brand-italic">{g.title}</h2>
       <label className="love-phrase">
         <span className="sr-only">Подпись</span>
-        <input {...doneField} value={text} maxLength={140} onChange={(e) => setText(e.target.value)} placeholder="Добавь пару слов" />
+        <textarea {...doneText} rows={2} value={text} maxLength={140} onChange={(e) => setText(e.target.value)} placeholder="Добавь пару слов" />
       </label>
       <p className="love-hint">Предпросмотр видишь только ты. После отправки анимация покажется у вас обоих, если вы оба в приложении.</p>
       <div className="love-actions">
