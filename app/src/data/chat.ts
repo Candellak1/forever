@@ -54,7 +54,7 @@ export type ChatMsg = {
 // Общие «Память» и «Планы»: видны обоим, синхронизируются целиком.
 export type MemoryKind = 'photo' | 'video' | 'audio'
 export const memoryKind = (blob: Blob): MemoryKind => blob.type.startsWith('video/') ? 'video' : blob.type.startsWith('audio/') ? 'audio' : 'photo'
-export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; mediaIds?: string[]; mediaKinds?: MemoryKind[]; localUrls?: string[]; text: string; date: string; messageId?: string; createdAt: number }
+export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; mediaIds?: string[]; mediaKinds?: MemoryKind[]; localUrls?: string[]; text: string; date: string; endDate?: string; revision?: number; messageId?: string; createdAt: number }
 export type Plan = { id: string; author: string; title: string; date: string; note: string; createdAt: number }
 // Общие блоки «Наше»: памятные даты со счётчиком, фразы и общее фото. Видны и редактируются обоими.
 export type BoxKind = 'date' | 'phrase' | 'photo'
@@ -63,11 +63,13 @@ export type GiftLetter = { title: string; lead: string; letter: string[]; signat
 
 type MediaKind = 'voice' | 'circle'
 type Activity = { kind: MediaKind; phase: 'recording' | 'uploading' }
+type Favorites = { revision: number; ids: string[] }
 type State = {
   mode: 'server' | 'demo'
   me: Member
   partner: Member
   messages: ChatMsg[]
+  favorites: Favorites
   historyReady: boolean
   refreshing?: boolean
   historyPrefix: number
@@ -160,6 +162,7 @@ let state: State = {
   me: { id: 'a', name: demoNames.me },
   partner: { id: 'b', name: demoNames.partner },
   messages: [],
+  favorites: { revision: 0, ids: [] },
   historyReady: !key,
   historyPrefix: 0,
   partnerTyping: false,
@@ -192,10 +195,10 @@ function set(patch: Partial<State>) {
   state = { ...state, ...patch }
   if (state.authError || (state.paused && !state.admin)) clearPreview()
   if (cacheProfile) {
-    if (patch.me || patch.partner || patch.boxes || patch.moods || patch.meetingDate !== undefined) {
-      const { me, partner, moods, meetingDate } = state
+    if (patch.me || patch.partner || patch.boxes || patch.moods || patch.favorites || patch.meetingDate !== undefined) {
+      const { me, partner, moods, meetingDate, favorites } = state
       const boxes = state.boxes.filter(box => box.featured && (box.kind === 'date' || box.kind === 'phrase'))
-      safeSet('forever.profile.' + cacheProfile, JSON.stringify({ me, partner, moods, boxes, meetingDate }))
+      safeSet('forever.profile.' + cacheProfile, JSON.stringify({ me, partner, moods, boxes, meetingDate, favoriteIds: favorites.ids }))
     }
     if (state.historyReady && (patch.messages || patch.historyReady)) scheduleHistory(cacheProfile, state.messages)
   }
@@ -440,6 +443,7 @@ function connect() {
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
     if (data.type === 'shared') applyShared(data)
+    if (data.type === 'favorites') acceptFavorites(data.favorites)
     if (data.type === 'paused') set({ paused: data.on === true })
     if (data.type === 'profile' && data.member?.id) {
       if (data.member.id === state.me.id) set({ me: data.member })
@@ -529,9 +533,10 @@ async function bootServer() {
 }
 
 async function openSession() {
-  const { moods, admin, paused, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood>; admin?: boolean; paused?: boolean }>('/api/session', { method: 'POST', body: '{}' })
+  const { moods, admin, paused, favorites, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood>; admin?: boolean; paused?: boolean; favorites?: Favorites }>('/api/session', { method: 'POST', body: '{}' })
   if (!cacheProfile && !state.authError) cacheProfile = await accountScope().catch(() => '')
   set({ ...session, moods: moods ?? {}, admin: admin === true, paused: paused === true })
+  if (favorites) acceptFavorites(favorites)
   if (!authReady) {
     for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
   }
@@ -624,7 +629,8 @@ async function restoreLocalState() {
     const cached = safeGet('forever.profile.' + profile)
     if (cached) {
       try {
-        const { me, partner, moods, boxes, meetingDate } = JSON.parse(cached)
+        const { me, partner, moods, boxes, meetingDate, favoriteIds } = JSON.parse(cached)
+        if (Array.isArray(favoriteIds)) set({ favorites: { ids: favoriteIds, revision: 0 } })
         if (me?.id && partner?.id) set({ me, partner, moods: moods ?? {}, meetingDate: typeof meetingDate === 'string' ? meetingDate : null, boxes: Array.isArray(boxes) ? boxes : [] })
       } catch { /* повреждённый снимок не мешает восстановлению очереди */ }
     }
@@ -750,6 +756,26 @@ function resumeSending() {
 }
 
 // ——— Действия с сообщением ———
+const DEMO_FAVORITES = 'forever.demo.favorites'
+
+function acceptFavorites(favorites: Favorites) {
+  // Ответ на запрос может прийти позже следующего изменения с другого устройства.
+  if (favorites.revision < state.favorites.revision) return
+  set({ favorites })
+  if (state.mode === 'demo') safeSet(DEMO_FAVORITES, JSON.stringify(favorites.ids))
+}
+
+export async function setFavorite(id: string, saved: boolean) {
+  if (state.mode === 'demo') {
+    const ids = state.favorites.ids.filter(value => value !== id)
+    acceptFavorites({ revision: 0, ids: saved ? [id, ...ids] : ids })
+    return
+  }
+  acceptFavorites(await api<Favorites>(`/api/messages/${id}/favorite`, {
+    method: 'PUT', body: JSON.stringify({ saved }),
+  }))
+}
+
 async function act(id: string, run: () => Promise<{ message?: ChatMsg }>, demo: (m: ChatMsg) => ChatMsg | null) {
   const m = state.messages.find((x) => x.id === id)
   if (!m) return
@@ -791,6 +817,7 @@ export function deleteMessage(id: string, scope: 'me' | 'all') {
   if (state.mode === 'demo') {
     const m = state.messages.find((x) => x.id === id)
     if (m) upsert(scope === 'all' ? { ...m, deleted: true, text: '', reactions: {}, pinned: false } : { ...m, hidden: true })
+    if (state.favorites.ids.includes(id)) return setFavorite(id, false)
     return Promise.resolve()
   }
   return api(`/api/messages/${id}?scope=${scope}`, { method: 'DELETE' }).then(() => {
@@ -921,18 +948,36 @@ const toDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob)
   })
 
-export async function addMemory(input: { blob?: Blob; blobs?: Blob[]; mediaId?: string; text: string; date: string; messageId?: string; onUpload?: (index: number) => void }) {
+type MemoryInput = {
+  album?: Memory
+  blob?: Blob
+  blobs?: Blob[]
+  mediaId?: string
+  text: string
+  date: string
+  endDate?: string
+  messageId?: string
+  onUpload?: (index: number) => void
+}
+
+export async function addMemory(input: MemoryInput) {
+  const { album, text, date, endDate } = input
   const opId = uid()
   const blobs = input.blobs ?? (input.blob ? [input.blob] : [])
   if (state.mode === 'demo') {
-    const urls = await Promise.all(blobs.map(toDataUrl))
+    const urls = [...(album?.localUrls ?? (album?.localUrl ? [album.localUrl] : [])), ...await Promise.all(blobs.map(toDataUrl))]
     const previous = state.memories
-    set({ memories: [...previous, { id: opId, mediaKinds: blobs.map(memoryKind), author: state.me.id, mediaId: input.mediaId, localUrl: urls[0], localUrls: urls.length > 1 ? urls : undefined, text: input.text, date: input.date, messageId: input.messageId, createdAt: Date.now() }] })
+    const memory: Memory = {
+      ...(album ?? { id: opId, author: state.me.id, mediaId: input.mediaId, messageId: input.messageId, createdAt: Date.now() }),
+      mediaKinds: [...(album?.mediaKinds ?? []), ...blobs.map(memoryKind)],
+      localUrl: urls[0], localUrls: urls.length > 1 ? urls : undefined, text, date, endDate,
+    }
+    set({ memories: album ? previous.map(m => m.id === album.id ? memory : m) : [...previous, memory] })
     try { persistShared() } catch (error) {
       set({ memories: previous })
       throw error
     }
-    return opId
+    return memory.id
   }
   // Вложения загружаются по очереди, у каждой загрузки свой идентификатор — повтор не создаст дублей.
   const uploaded: string[] = []
@@ -941,17 +986,28 @@ export async function addMemory(input: { blob?: Blob; blobs?: Blob[]; mediaId?: 
     uploaded.push((await api<{ mediaId: string }>('/api/media', { method: 'POST', body: blob, headers: { 'content-type': blob.type.split(';')[0], 'x-forever-operation': `${opId}-${index}` } })).mediaId)
   }
   const mediaIds = input.mediaId ? [input.mediaId, ...uploaded] : uploaded
-  const { memory } = await api<{ memory: Memory }>('/api/memories', { method: 'POST', body: JSON.stringify({ opId, mediaId: mediaIds[0], mediaIds, text: input.text, date: input.date, messageId: input.messageId }) })
-  if (!state.memories.some((m) => m.id === memory.id)) set({ memories: [...state.memories, memory] })
+  const path = album ? `/api/memories/${album.id}` : '/api/memories'
+  const { memory } = await api<{ memory: Memory }>(path, {
+    method: album ? 'PATCH' : 'POST',
+    body: JSON.stringify({ opId, mediaId: mediaIds[0], mediaIds, text, date, endDate: endDate ?? null,
+      revision: album?.revision ?? 0, messageId: input.messageId }),
+  })
+  // Событие shared с более свежей версией может обогнать ответ на запрос.
+  if (album) {
+    set({ memories: state.memories.map(m => m.id === memory.id && (m.revision ?? 0) < (memory.revision ?? 0) ? memory : m) })
+  } else if (!state.memories.some(m => m.id === memory.id)) {
+    set({ memories: [...state.memories, memory] })
+  }
   return memory.id
 }
 
 export async function removeMemory(id: string) {
+  // Пока сервер не подтвердил удаление, оставляем открытым просмотр с возможностью повтора.
+  if (state.mode !== 'demo') await api(`/api/memories/${id}`, { method: 'DELETE' })
   const previous = state.memories
   set({ memories: state.memories.filter((m) => m.id !== id) })
-  if (state.mode === 'demo') return persistShared()
   try {
-    await api(`/api/memories/${id}`, { method: 'DELETE' })
+    persistShared()
   } catch (error) {
     set({ memories: previous })
     throw error
@@ -1059,6 +1115,10 @@ function demoSeed(): ChatMsg[] {
 }
 function loadDemo() {
   try {
+    const ids = JSON.parse(safeGet(DEMO_FAVORITES) ?? '[]')
+    if (Array.isArray(ids)) set({ favorites: { ids, revision: 0 } })
+  } catch { /* без сохранённых закладок */ }
+  try {
     const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as Shared | null
     if (shared) applyShared(shared)
     const names = JSON.parse(safeGet(DEMO_NAMES) ?? 'null') as { me?: string } | null
@@ -1108,6 +1168,7 @@ function demoReply(after: ChatMsg) {
 }
 
 export function resetDemo() {
+  acceptFavorites({ ids: [], revision: 0 })
   set({ messages: demoSeed() })
   persistDemo()
 }

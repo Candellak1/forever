@@ -341,6 +341,60 @@ function OpenWhen({ play }: SceneProps) {
   )
 }
 
+function WithYou({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <g transform="translate(100 33)">
+        <motion.g initial={from({ opacity: 0, scale: .4 })}
+          animate={from.k({ opacity: [0, 1, .6], scale: [.4, 1.12, 1] }, { opacity: .6, scale: 1 })}
+          transition={t(.89, 1.1)}>
+          <circle r="33" fill={C.roseLight} opacity=".22" />
+          <circle r="26" fill={C.blush} opacity=".6" />
+        </motion.g>
+      </g>
+      {[C.rose, C.lilac].map((sleeve, i) => (
+        <g key={sleeve} transform={i ? 'translate(200 0) scale(-1 1)' : undefined}>
+          <motion.g initial={from({ x: -7, y: 1, rotate: -12 })}
+            animate={{ x: 0, y: 0, rotate: 0 }} transition={t(.08, .83)}
+            style={{ originX: '70px', originY: '138px' }}>
+            {/* Дальний палец и ребро ладони. */}
+            <path d="M75 110L84 68C86 58 99 57 100 68V130H76Z" fill="#EDA987" />
+            <path d="M40 143C54 132 62 119 66 102Q68 93 73 87L83 67Q86 61 91 62L97 73L100 124Q101 146 84 154L55 172Z"
+              fill="#FFD4B6" />
+            <path d="M79 105L86 74C88 64 99 65 100 74V128C100 142 93 151 80 155L57 167"
+              fill="#FFE3CC" />
+            <path d="M79 104L86 74C88 64 99 65 100 74V128C100 142 93 151 80 155"
+              stroke="#CC8066" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+            <path d="M68 116Q74 104 76 94M92 76L90 87" stroke="#FFF4E2" strokeWidth="4"
+              strokeLinecap="round" fill="none" />
+            <g transform="translate(43 156) rotate(-35)">
+              <rect x="-21" y="-22" width="42" height="44" rx="9" fill={sleeve} />
+              <path d="M13-15V15" stroke={C.cream} strokeWidth="4" opacity=".48" strokeLinecap="round" />
+              <path d={HEART} transform="translate(-4 1) scale(.6)" fill={C.cream} />
+            </g>
+          </motion.g>
+        </g>
+      ))}
+      <g transform="translate(100 35) scale(.73)">
+        <motion.g initial={from({ scale: 0, y: 28 })} transition={t(.84, 1.14)}
+          animate={from.k({ scale: [0, 1.1, .96, 1.06, 1], y: [28, -3, 0, -2, 0] }, { scale: 1, y: 0 })}>
+          <path d={HEART} transform="scale(2.6)" fill={C.deep} />
+          <path d="M-30-13C-32-31-10-37 0-18C10-37 32-31 30-13Q27 0 0 19Q-27 0-30-13" fill="#EC789B" />
+          <path d="M-22-15Q-21-22-15-22" fill="none" stroke={C.blush} strokeWidth="5" strokeLinecap="round" />
+        </motion.g>
+      </g>
+      {[[56, 61, .85], [140, 38, 1], [63, 26, .5]].map(([x, y, size], i) => (
+        <g key={x} transform={`translate(${x} ${y}) scale(${size})`}>
+          <motion.path d="M0-12Q2-2 10 0Q2 2 0 12Q-2 2-10 0Q-2-2 0-12" fill={C.gold}
+            initial={from({ scale: 0, y: 12 })} animate={from.k({ scale: [0, 1.4, 1], y: 0 }, { scale: 1, y: 0 })}
+            transition={t(1.19 + i * .12, .57)} />
+        </g>
+      ))}
+    </Frame>
+  )
+}
+
 function Hands({ play }: SceneProps) {
   const from = useFrom(play)
   const skinA = '#F2C4A8'
@@ -552,11 +606,103 @@ function Umbrella({ play }: SceneProps) {
   )
 }
 
+function Rainbow({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      {[C.rose, '#FFAE8D', C.gold, '#93CFBA', C.lilac].map((color, i) => {
+        const r = 76 - i * 10
+        return <motion.path key={color} d={`M${100 - r} 133a${r} ${r} 0 0 1 ${r * 2} 0`}
+          fill="none" stroke={color} strokeWidth="11" initial={from({ pathLength: 0 })}
+          animate={{ pathLength: 1 }} transition={t(.28 + i * .06, 1)} />
+      })}
+      {[42, 158].map((x, i) => (
+        <g key={x} transform={`translate(${x} 142)`}>
+          <motion.g initial={from({ x: i ? -25 : 25, y: -13 })} animate={{ x: 0, y: 0 }} transition={t(.05, .72)}>
+            <path d="M-19 20a18 18 0 0 1-3-36a23 23 0 0 1 44 0a18 18 0 0 1-3 36Z" fill={i ? C.pink : C.blush} />
+            <path d="M-15-3q4 6 8 0M7-3q4 6 8 0M-5 5q5 6 10 0" fill="none" stroke={C.ink} strokeWidth="3" strokeLinecap="round" />
+            <path d="M-21 5h4M17 5h4" stroke={C.rose} strokeWidth="6" strokeLinecap="round" />
+          </motion.g>
+        </g>
+      ))}
+      <g transform="translate(100 134)">
+        <motion.path d={HEART} fill={C.deep} initial={from({ scale: 0, y: 10 })}
+          animate={from.k({ scale: [0, 1.65, 1.4], y: 0 }, { scale: 1.4, y: 0 })} transition={t(1.05)} />
+      </g>
+      {[[45, 50], [125, 29], [163, 61]].map(([x, y], i) => (
+        <g key={x} transform={`translate(${x} ${y})`}>
+          <motion.path d="M0-12Q2-2 10 0Q2 2 0 12Q-2 2-10 0Q-2-2 0-12" fill={C.gold}
+            initial={from({ scale: 0 })} animate={{ scale: 1 }} transition={t(.8 + i * .2, .4)} />
+        </g>
+      ))}
+    </Frame>
+  )
+}
+
+function Thinking({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      {[[48, 164, 6], [66, 146, 10]].map(([x, y, r], i) => (
+        <motion.circle key={x} cx={x} cy={y} r={r} fill={i ? C.pink : C.lilac}
+          initial={from({ scale: 0, y: 5 })} animate={{ scale: 1, y: 0 }} transition={t(i * .15, .35)} />
+      ))}
+      <motion.g initial={from({ scale: .2, opacity: 0, y: 30 })}
+        animate={{ scale: 1, opacity: 1, y: 0 }} transition={t(.24, .65)}>
+        <path d="M50 119C9 117 6 65 43 58C41 30 74 13 96 30C118 7 158 24 155 55C197 62 192 122 149 120Q130 144 99 129Q66 145 50 119Z" fill={C.lilac} />
+        <path d="M47 111C13 103 11 64 46 58C47 31 73 18 96 35C119 11 152 28 152 56C194 66 181 117 146 111Q129 135 100 120Q68 138 47 111Z" fill={C.cream} />
+        <path d="M37 82Q38 72 49 70" fill="none" stroke={C.pink} strokeLinecap="round" strokeWidth="6" />
+        <g transform="translate(100 82)">
+          <motion.g initial={from({ scale: 0 })} animate={from.k({ scale: [0, 2.85, 2.25, 2.65, 2.45] }, { scale: 2.45 })} transition={t(.68, 1.1)}>
+            <path d={HEART} fill={C.deep} />
+            <path d="M-9-5Q-9-8-6-8" stroke={C.blush} strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          </motion.g>
+        </g>
+      </motion.g>
+    </Frame>
+  )
+}
+
+function Cottage({ play }: SceneProps) {
+  const from = useFrom(play)
+  return (
+    <Frame>
+      <motion.g initial={from({ y: 14, opacity: 0 })} animate={{ y: 0, opacity: 1 }} transition={t(0)}>
+        <rect x="131" y="46" width="21" height="46" rx="4" fill={C.deep} />
+        <path d="M39 98L100 47L161 98V164Q161 174 151 174H49Q39 174 39 164Z" fill={C.pink} />
+        <path d="M39 111L100 61L161 111V97L100 46L39 97Z" fill={C.roseLight} />
+        <path d="M24 103L100 40L176 103" stroke={C.deep} strokeLinejoin="round" strokeWidth="17" strokeLinecap="round" fill="none" />
+        <path d="M24 99L100 36L176 99" stroke={C.rose} strokeLinejoin="round" strokeWidth="11" strokeLinecap="round" fill="none" />
+        <path d="M58 174V128a18 18 0 0 1 36 0V174Z" fill={C.deep} />
+        <circle cx="85" cy="147" r="3" fill={C.gold} />
+        <rect x="107" y="109" width="38" height="39" rx="6" fill={C.ink} />
+        <motion.g initial={from({ opacity: 0 })} animate={{ opacity: 1 }} transition={t(.5, .5)}>
+          <circle cx="126" cy="129" r="35" fill="#FFE08C" opacity=".36" />
+          <rect x="107" y="109" width="38" height="39" rx="6" fill="#FFDA7C" />
+        </motion.g>
+        <path d="M126 109V148M107 128H145M105 149H147" stroke={C.cream} strokeWidth="5" strokeLinecap="round" />
+        <path d={HEART} transform="translate(100 85)" fill={C.deep} />
+        <path d="M20 175a12 12 0 0 1 0-24a17 17 0 0 1 33 8q9 2 6 16ZM143 175a15 15 0 0 1 27-12q17-7 19 12Z" fill="#84B6A1" />
+      </motion.g>
+      {[[142, 29, .64], [164, 15, .91]].map(([x, y, scale], i) => (
+        <g key={x} transform={`translate(${x} ${y}) rotate(${i ? 12 : -10})`}>
+          <motion.path d={HEART} fill={i ? C.rose : C.roseLight} initial={from({ opacity: 0, scale: 0, x: 141 - x, y: 46 - y })}
+            animate={{ opacity: 1, scale, x: 0, y: 0 }} transition={t(.9 + i * .32, .78)} />
+        </g>
+      ))}
+    </Frame>
+  )
+}
+
 export const scenes: Record<GestureId, (props: SceneProps) => ReactNode> = {
+  rainbow: Rainbow,
+  thinking: Thinking,
+  cottage: Cottage,
   tea: Tea,
   miss: Miss,
   umbrella: Umbrella,
   hands: Hands,
+  withyou: WithYou,
   blanket: Blanket,
   cheer: Cheer,
   proud: Proud,

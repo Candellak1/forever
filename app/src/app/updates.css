@@ -162,6 +162,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .release-changes summary svg { transition: transform .2s ease; }
 }
+.release-group + .release-group { border-top: 1px solid var(--pane-line); padding-top: 12px; }
+.release-group h3 { margin: 0 2px 8px; color: var(--word); font-size: 16px; }
 .release-changes ul {
   display: grid;
   gap: 10px;

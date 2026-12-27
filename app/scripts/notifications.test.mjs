@@ -25,6 +25,7 @@ test('only known push actions reach the lock screen, with a matching destination
     ['reaction-added', 'chat', 'Поставила реакцию на сообщение', '/?chat=1'],
     ['voice-letter', 'chat', 'Голосовое письмо «Открой, когда…»', '/?chat=1'],
     ['plan', 'plans', 'Новый общий план', '/?open=plans'],
+    ['memory-edited', 'memory', 'Воспоминание обновлено', '/?open=memory'],
     ['memory', 'memory', 'Новое воспоминание', '/?open=memory'],
     ['mood', 'home', 'Новое настроение', '/?open=home'],
     ['unknown', 'invalid', 'Новое сообщение', '/?chat=1'],

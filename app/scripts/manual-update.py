@@ -49,8 +49,8 @@ def accepted(page, build):
     page.locator('.home-update').get_by_text('Forever обновлён', exact=False).wait_for()
     expect(page.locator('.home-update small')).to_contain_text(build[:8].upper())
     page.locator('.home-update .release-details').click()
-    expect(page.locator('.release-changes li')).to_have_text(installed_changes)
-    expect(page.locator('.release-changes ul')).to_be_visible()
+    expect(page.locator('.release-changes h3, .release-changes li')).to_have_text(installed_changes)
+    expect(page.locator('.release-changes ul').last).to_be_visible()
     expect(page.locator('#set-updates')).to_be_in_viewport()
     assert page.locator('#set-updates').evaluate('el => el.getBoundingClientRect().top') < 140
     page.locator('.settings-bar button').click()
@@ -82,6 +82,12 @@ def exercise(browser, base, key):
         legacy = page.locator('.app-update, .home-update').get_by_role('button', name='Обновить')
         legacy.wait_for()
         has_version(page, version(start))
+        # Older clients render the headings as ordinary lines before installing.
+        if page.locator('.home-update .release-details').count():
+            page.locator('.home-update .release-details').click()
+            expect(page.locator('.release-changes h3, .release-changes li')).to_have_text(installed_changes)
+            page.locator('.settings-bar button').click()
+            page.locator('.settings-screen').wait_for(state='detached')
         legacy.click()
         accepted(page, version(current))
         print('legacy cold start stayed on previous build until tap, success acknowledged')
@@ -96,12 +102,12 @@ def exercise(browser, base, key):
     page.context.set_offline(True)
     expect(status).to_contain_text('Нет сети')
     changes = page.locator('.release-changes')
-    expect(changes.locator('ul')).to_be_hidden()
+    expect(changes.locator('ul').first).to_be_hidden()
     changes.locator('summary').click()
-    expect(changes.locator('ul')).to_be_visible()
-    expect(changes.locator('li')).to_have_text(installed_changes)
+    expect(changes.locator('ul').first).to_be_visible()
+    expect(changes.locator('h3, li')).to_have_text(installed_changes)
     changes.locator('summary').click()
-    expect(changes.locator('ul')).to_be_hidden()
+    expect(changes.locator('ul').first).to_be_hidden()
     page.context.set_offline(False)
     expect(status).to_have_text('Установлена последняя версия')
     page.locator('.settings-bar button').click()
@@ -117,10 +123,10 @@ def exercise(browser, base, key):
     page.locator('.home-gear .update-dot').wait_for()
     page.get_by_text('Что нового', exact=True).click()
     expect(page.locator('.release-panel p')).to_have_text('Обновили оформление чата.')
-    expect(changes.locator('ul')).to_be_visible()
+    expect(changes.locator('ul').first).to_be_visible()
     expect(changes.locator('li')).to_have_text(['Чат. Новые реакции.', 'Фото. Удобные подписи.'])
     changes.locator('summary').click()
-    expect(changes.locator('ul')).to_be_hidden()
+    expect(changes.locator('ul').first).to_be_hidden()
     assert not page.locator('.set-update').count()
     page.locator('.settings-bar button').click()
     page.locator('.settings-screen').wait_for(state='detached')
@@ -148,7 +154,7 @@ def exercise(browser, base, key):
     page.reload()
     loaded(page, version(current))
     page.get_by_role('button', name='Настройки', exact=True).click()
-    expect(page.locator('.release-changes ul')).to_be_hidden()
+    expect(page.locator('.release-changes ul').first).to_be_hidden()
     action = page.get_by_role('button', name='Обновить Forever', exact=True)
     expect(action).to_have_count(1)
     manifest.write_text(json.dumps(target))
@@ -165,7 +171,8 @@ def exercise(browser, base, key):
 with tempfile.TemporaryDirectory() as tmp:
     run = Path(tmp)
     current = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'dist'
-    installed_changes = json.loads((current / 'app-build.json').read_text())['changes'].splitlines()
+    installed_changes = json.loads((current / 'app-build.json').read_text())['changes'].strip().splitlines()
+    installed_changes = [line for line in installed_changes if line]
     assert installed_changes
     start = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else current
     shutil.copytree(ROOT / 'server', run / 'server')
