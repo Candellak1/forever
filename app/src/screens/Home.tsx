@@ -96,7 +96,7 @@ const HINT_KEY = 'forever.touch.hinted'
 
 // Сердце между двумя. Короткое нажатие — всплеск сердечек. Если зажать — «Касание»:
 // у второго в этот момент сердце бьётся на экране. Ничего не сохраняется и не уведомляет.
-function TouchHeart({ onActive }: { onActive: (on: boolean) => void }) {
+function TouchHeart({ partnerName, onActive }: { partnerName: string; onActive: (on: boolean) => void }) {
   const reduce = useReducedMotion()
   const chat = useChat()
   const [holding, setHolding] = useState(false)
@@ -157,7 +157,14 @@ function TouchHeart({ onActive }: { onActive: (on: boolean) => void }) {
     if (held.current) sendTouch(false)
   }, [])
 
-  const note = hinted || active ? '' : 'Зажми сердце, чтобы коснуться'
+  const online = chat.mode === 'demo' || chat.partnerOnline
+  const note = receiving
+    ? `${partnerName} касается тебя ♡`
+    : holding
+      ? online
+        ? `${partnerName} чувствует твоё касание`
+        : `${partnerName} сейчас не здесь — касание не дойдёт`
+      : hinted ? '' : 'Зажми сердце, чтобы коснуться'
 
   return (
     <>
@@ -358,7 +365,7 @@ export function HomeScreen({
         <section className={`hero pane ${touching ? 'touching' : ''}`} aria-label={`${meName} и ${partnerName}`}>
           <div className="pair">
             <Avatar name={meName} side="a" live={live} />
-            <TouchHeart onActive={setTouching} />
+            <TouchHeart partnerName={partnerName} onActive={setTouching} />
             <Avatar name={partnerName} side="b" live={live} />
           </div>
           <p className="motto brand-italic">Вместе навсегда</p>

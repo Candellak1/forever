@@ -418,19 +418,23 @@
   top: -6px;
 }
 .touch-note {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(100% + 2px);
-  min-height: 1.4em;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: stretch;
+  min-height: 34px;
+  padding: 2px 0 6px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   color: var(--word);
   font-size: 14px;
   pointer-events: none;
 }
+.touch-note span {
+  display: block;
+}
 .motto {
   font-size: clamp(32px, 9.5vw, 40px);
   line-height: 1.15;
-  margin-top: 34px;
 }
 .hero-line {
   margin-top: 6px;
