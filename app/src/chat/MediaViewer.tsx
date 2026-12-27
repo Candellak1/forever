@@ -16,12 +16,13 @@ const clock = (seconds: number) => {
  * Фото или видео на весь экран. Касание прячет и показывает панели,
  * смахивание вниз закрывает. У видео внизу тонкая полоса прогресса, её можно тянуть.
  */
-export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
+export function MediaViewer({ kind, src, originalId, author, at, inlineVideo, onClose }: {
   kind: 'photo' | 'video'
   src: string
   originalId?: string
   author: string
-  at: number
+  at: number | string
+  inlineVideo?: HTMLVideoElement
   onClose: () => void
 }) {
   useBack(true, onClose)
@@ -122,7 +123,7 @@ export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
         <button type="button" className="viewer-btn" aria-label="Закрыть" onClick={close}><Icon name="back" /></button>
         <div className="viewer-title">
           <b>{author}</b>
-          <span>{new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} в {time(at)}</span>
+          <span>{typeof at === 'string' ? at : `${new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} в ${time(at)}`}</span>
         </div>
         {original.failed ? <button className="viewer-btn" aria-label="Повторить загрузку оригинала" onClick={original.retry}>↻</button> :
         <a className="viewer-btn" aria-disabled={!download} href={download} download={kind === 'photo' ? 'forever-photo.jpg' : 'forever-video'} aria-label="Сохранить">
@@ -133,15 +134,15 @@ export function MediaViewer({ kind, src, originalId, author, at, onClose }: {
       </header>
       <div ref={stage} className="viewer-stage">
         {kind === 'photo'
-          ? <img src={decoded && decoded === original.src ? decoded : src} alt="Фото из переписки" draggable={false} />
-          : <ViewerVideo src={src} chrome={chrome} onChrome={setChrome} />}
+          ? <img src={decoded && decoded === original.src ? decoded : src} alt={typeof at === 'string' ? 'Фото из воспоминания' : 'Фото из переписки'} draggable={false} />
+          : <ViewerVideo src={src} chrome={chrome} onChrome={setChrome} inlineVideo={inlineVideo} />}
       </div>
     </div>,
     document.body,
   )
 }
 
-function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; onChrome: (value: boolean) => void }) {
+function ViewerVideo({ src, chrome, onChrome, inlineVideo }: { src: string; chrome: boolean; onChrome: (value: boolean) => void; inlineVideo?: HTMLVideoElement }) {
   const video = useRef<HTMLVideoElement>(null)
   const bar = useRef<HTMLSpanElement>(null)
   const [paused, setPaused] = useState(true)
@@ -161,14 +162,21 @@ function ViewerVideo({ src, chrome, onChrome }: { src: string; chrome: boolean; 
     const element = video.current
     if (!element) return
     if (element.getAttribute('src') !== src) element.src = src
+    if (inlineVideo) {
+      element.muted = inlineVideo.muted
+      if (!inlineVideo.ended) element.currentTime = inlineVideo.currentTime
+    }
     void element.play().catch(() => setPaused(true))
     return () => {
       window.clearTimeout(hide.current)
       element.pause()
+      if (inlineVideo?.isConnected && element.readyState >= 1) {
+        inlineVideo.currentTime = element.ended ? 0 : element.currentTime
+      }
       element.removeAttribute('src')
       element.load()
     }
-  }, [src])
+  }, [src, inlineVideo])
 
   useEffect(() => {
     const element = video.current
