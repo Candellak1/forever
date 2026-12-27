@@ -17,6 +17,7 @@ import {
   observeOpenChat,
   retrySend,
   sendMessage,
+  setFavorite,
   signalTyping,
   toggleReaction,
   togglePin,
@@ -40,6 +41,8 @@ import { AttachMenu, EmojiPicker, FileBubble, Thumbnail, type Item } from './Pic
 import { ChatProfile } from './Profile'
 import { EmojiText } from './appleEmoji'
 import { hasEmoji, isJumbo, previousCharacter } from './emojiCodes'
+import { gestureById } from '../love/gestures'
+import { Scene } from '../love/scenes'
 import { GestureCard, LoveSheet } from '../love/Love'
 import type { QuickCircle } from './Circle'
 import { EffectLayer, effectFor, type EffectKind } from './Effects'
@@ -114,6 +117,7 @@ function ReadMark({ m, partnerId }: { m: ChatMsg; partnerId: string }) {
 }
 
 type Sheet = { kind: 'details' | 'reactions'; msg: ChatMsg }
+  | { kind: 'favorites' }
   | { kind: 'delete' | 'forward'; messages: ChatMsg[] } | null
 
 function canEdit(m: ChatMsg, meId: string) {
@@ -460,11 +464,25 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
     action(single)
   }
 
+  const changeFavorite = async (id: string, saved: boolean) => {
+    try {
+      await setFavorite(id, saved)
+      buzz(9)
+      if (!sheet) flash(saved ? 'Добавлено в избранное' : 'Убрано из избранного')
+    } catch {
+      flash('Не удалось изменить избранное')
+    }
+  }
+
   const menuActions = (m: ChatMsg) => {
     const list: MessageAction[] = [{ icon: 'reply', label: 'Ответить', run: () => onReply(m) }]
     if (m.text) list.push({ icon: 'copy', label: 'Копировать', run: () => void copy(m.text) })
     if (canEdit(m, me.id)) list.push({ icon: 'pencil', label: 'Изменить', run: () => edit(m) })
     if (canForward(m)) list.push({ icon: 'forward', label: 'Переслать', run: () => setSheet({ kind: 'forward', messages: [m] }) })
+    if (!m.status || m.status === 'sent') {
+      const saved = chat.favorites.ids.includes(m.id)
+      list.push({ icon: 'bookmark', label: saved ? 'Убрать из избранного' : 'В избранное', run: () => void changeFavorite(m.id, !saved) })
+    }
     list.push({ icon: 'pin', label: m.pinned ? 'Открепить' : 'Закрепить', run: () => void togglePin(m.id).catch(() => flash('Не удалось изменить закрепление')) })
     if (onSaveToMemory) list.push({ icon: 'memory', label: 'Сохранить в Память', run: () => void onSaveToMemory(m).then(() => flash('Сохранено в Память ♡'), () => flash('Не получилось сохранить в Память')) })
     list.push({ icon: 'love', label: 'Выбрать', run: () => startSelection(m) })
@@ -633,7 +651,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
               {statusLine}
             </div>
             </button>
-            <Calls onDial={dialPartner} onSearch={() => { setSearch(''); setHitIndex(0) }} onWallpaper={onWallpaper} />
+            <Calls onDial={dialPartner} onFavorites={() => { setPanel(null); setSheet({ kind: 'favorites' }) }} onSearch={() => { setSearch(''); setHitIndex(0) }} onWallpaper={onWallpaper} />
           </>
         )}
       </header>
@@ -896,7 +914,11 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
         )}
         {sheet && (
           <BottomSheet key="sheet" onClose={closeSheet}>
-            {sheet.kind === 'reactions' ? (
+            {sheet.kind === 'favorites' ? (
+              <FavoriteMessages ids={chat.favorites.ids} messages={visible} me={me} partner={partner}
+                loading={!chat.historyReady} onClose={closeSheet} onRemove={id => void changeFavorite(id, false)}
+                onShow={id => { closeSheet(); scrollToMsg(id) }} />
+            ) : sheet.kind === 'reactions' ? (
               <ReactionPicker onPick={emoji => reactToSelected(sheet.msg, emoji)} selected={Object.keys(sheet.msg.reactions).find(e => sheet.msg.reactions[e].includes(me.id))} />
             ) : 'messages' in sheet ? (
               <div className="sheet-actions">
@@ -1241,6 +1263,78 @@ function MessageRow(props: RowProps & { mine: boolean }) {
         </button>
       )}
     </motion.div>
+  )
+}
+
+const favoriteIcons = { text: 'chat', voice: 'mic', photo: 'memory', video: 'video', circle: 'play', file: 'clip', gesture: 'love', call: 'speaker' } as const
+
+function FavoriteMessages({ ids, messages, me, partner, loading, onClose, onRemove, onShow }: {
+  ids: string[]
+  messages: ChatMsg[]
+  me: Member
+  partner: Member
+  loading: boolean
+  onClose: () => void
+  onRemove: (id: string) => void
+  onShow: (id: string) => void
+}) {
+  const saved = useMemo(() => {
+    const wanted = new Set(ids)
+    const byId = new Map<string, ChatMsg>()
+    for (const m of messages) if (wanted.has(m.id) && !m.deleted) byId.set(m.id, m)
+    return ids.flatMap(id => byId.get(id) ?? [])
+  }, [ids, messages])
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [onClose])
+
+  return (
+    <div className="favorites" role="dialog" aria-label="Избранное" aria-modal="true">
+      <div className="sheet-head">
+        <h2>Избранное</h2>
+        <button className="icon-btn" aria-label="Закрыть избранное" onClick={onClose}><Icon name="close" /></button>
+      </div>
+      {saved.length ? (
+        <>
+          <p>Только ты видишь эти закладки</p>
+          <div className="favorites-list">
+            {saved.map(m => {
+              const author = m.author === me.id ? me : partner
+              const sign = m.kind === 'gesture' ? gestureById(m.gesture) : null
+              const label = m.mediaRemoved ? removedLabel[m.kind] ?? 'Файл удалён'
+                : sign && m.gesture !== 'openwhen' ? [sign.title, m.text].filter(Boolean).join(' · ')
+                : messageLabel(m)
+              return (
+                <div className="favorite-row" key={m.id}>
+                  <button className="favorite-link" onClick={() => onShow(m.id)}>
+                    <span className="favorite-art">
+                      {sign ? <Scene id={sign.id} /> : <Icon name={favoriteIcons[m.kind]} size={21} />}
+                    </span>
+                    <span className="favorite-body">
+                      <span className="favorite-meta">
+                        <b>{author === me ? 'Ты' : author.name}</b>
+                        <time>{dayLabel(m.createdAt)} · {time(m.createdAt)}</time>
+                      </span>
+                      <span className="favorite-text"><EmojiText text={label.slice(0, 220)} /></span>
+                    </span>
+                  </button>
+                  <button className="icon-btn" aria-label="Убрать из избранного" onClick={() => onRemove(m.id)}>
+                    <Icon name="bookmark" size={20} fill="currentColor" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      ) : (
+        <div className="favorites-empty">
+          <Icon name="bookmark" size={34} />
+          <p>{loading ? 'Обновление…' : 'Нажми на сообщение в чате и выбери «В избранное». Оно появится здесь.'}</p>
+        </div>
+      )}
+    </div>
   )
 }
 

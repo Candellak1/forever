@@ -63,11 +63,13 @@ export type GiftLetter = { title: string; lead: string; letter: string[]; signat
 
 type MediaKind = 'voice' | 'circle'
 type Activity = { kind: MediaKind; phase: 'recording' | 'uploading' }
+type Favorites = { revision: number; ids: string[] }
 type State = {
   mode: 'server' | 'demo'
   me: Member
   partner: Member
   messages: ChatMsg[]
+  favorites: Favorites
   historyReady: boolean
   refreshing?: boolean
   historyPrefix: number
@@ -160,6 +162,7 @@ let state: State = {
   me: { id: 'a', name: demoNames.me },
   partner: { id: 'b', name: demoNames.partner },
   messages: [],
+  favorites: { revision: 0, ids: [] },
   historyReady: !key,
   historyPrefix: 0,
   partnerTyping: false,
@@ -192,10 +195,10 @@ function set(patch: Partial<State>) {
   state = { ...state, ...patch }
   if (state.authError || (state.paused && !state.admin)) clearPreview()
   if (cacheProfile) {
-    if (patch.me || patch.partner || patch.boxes || patch.moods || patch.meetingDate !== undefined) {
-      const { me, partner, moods, meetingDate } = state
+    if (patch.me || patch.partner || patch.boxes || patch.moods || patch.favorites || patch.meetingDate !== undefined) {
+      const { me, partner, moods, meetingDate, favorites } = state
       const boxes = state.boxes.filter(box => box.featured && (box.kind === 'date' || box.kind === 'phrase'))
-      safeSet('forever.profile.' + cacheProfile, JSON.stringify({ me, partner, moods, boxes, meetingDate }))
+      safeSet('forever.profile.' + cacheProfile, JSON.stringify({ me, partner, moods, boxes, meetingDate, favoriteIds: favorites.ids }))
     }
     if (state.historyReady && (patch.messages || patch.historyReady)) scheduleHistory(cacheProfile, state.messages)
   }
@@ -440,6 +443,7 @@ function connect() {
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
     if (data.type === 'shared') applyShared(data)
+    if (data.type === 'favorites') acceptFavorites(data.favorites)
     if (data.type === 'paused') set({ paused: data.on === true })
     if (data.type === 'profile' && data.member?.id) {
       if (data.member.id === state.me.id) set({ me: data.member })
@@ -529,9 +533,10 @@ async function bootServer() {
 }
 
 async function openSession() {
-  const { moods, admin, paused, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood>; admin?: boolean; paused?: boolean }>('/api/session', { method: 'POST', body: '{}' })
+  const { moods, admin, paused, favorites, ...session } = await api<{ me: Member; partner: Member; moods?: Record<string, Mood>; admin?: boolean; paused?: boolean; favorites?: Favorites }>('/api/session', { method: 'POST', body: '{}' })
   if (!cacheProfile && !state.authError) cacheProfile = await accountScope().catch(() => '')
   set({ ...session, moods: moods ?? {}, admin: admin === true, paused: paused === true })
+  if (favorites) acceptFavorites(favorites)
   if (!authReady) {
     for (const item of outbox.values()) pendingMessage(item, item.error ? 'error' : 'queued', item.error)
   }
@@ -624,7 +629,8 @@ async function restoreLocalState() {
     const cached = safeGet('forever.profile.' + profile)
     if (cached) {
       try {
-        const { me, partner, moods, boxes, meetingDate } = JSON.parse(cached)
+        const { me, partner, moods, boxes, meetingDate, favoriteIds } = JSON.parse(cached)
+        if (Array.isArray(favoriteIds)) set({ favorites: { ids: favoriteIds, revision: 0 } })
         if (me?.id && partner?.id) set({ me, partner, moods: moods ?? {}, meetingDate: typeof meetingDate === 'string' ? meetingDate : null, boxes: Array.isArray(boxes) ? boxes : [] })
       } catch { /* повреждённый снимок не мешает восстановлению очереди */ }
     }
@@ -750,6 +756,26 @@ function resumeSending() {
 }
 
 // ——— Действия с сообщением ———
+const DEMO_FAVORITES = 'forever.demo.favorites'
+
+function acceptFavorites(favorites: Favorites) {
+  // Ответ на запрос может прийти позже следующего изменения с другого устройства.
+  if (favorites.revision < state.favorites.revision) return
+  set({ favorites })
+  if (state.mode === 'demo') safeSet(DEMO_FAVORITES, JSON.stringify(favorites.ids))
+}
+
+export async function setFavorite(id: string, saved: boolean) {
+  if (state.mode === 'demo') {
+    const ids = state.favorites.ids.filter(value => value !== id)
+    acceptFavorites({ revision: 0, ids: saved ? [id, ...ids] : ids })
+    return
+  }
+  acceptFavorites(await api<Favorites>(`/api/messages/${id}/favorite`, {
+    method: 'PUT', body: JSON.stringify({ saved }),
+  }))
+}
+
 async function act(id: string, run: () => Promise<{ message?: ChatMsg }>, demo: (m: ChatMsg) => ChatMsg | null) {
   const m = state.messages.find((x) => x.id === id)
   if (!m) return
@@ -791,6 +817,7 @@ export function deleteMessage(id: string, scope: 'me' | 'all') {
   if (state.mode === 'demo') {
     const m = state.messages.find((x) => x.id === id)
     if (m) upsert(scope === 'all' ? { ...m, deleted: true, text: '', reactions: {}, pinned: false } : { ...m, hidden: true })
+    if (state.favorites.ids.includes(id)) return setFavorite(id, false)
     return Promise.resolve()
   }
   return api(`/api/messages/${id}?scope=${scope}`, { method: 'DELETE' }).then(() => {
@@ -1088,6 +1115,10 @@ function demoSeed(): ChatMsg[] {
 }
 function loadDemo() {
   try {
+    const ids = JSON.parse(safeGet(DEMO_FAVORITES) ?? '[]')
+    if (Array.isArray(ids)) set({ favorites: { ids, revision: 0 } })
+  } catch { /* без сохранённых закладок */ }
+  try {
     const shared = JSON.parse(safeGet(DEMO_SHARED) ?? 'null') as Shared | null
     if (shared) applyShared(shared)
     const names = JSON.parse(safeGet(DEMO_NAMES) ?? 'null') as { me?: string } | null
@@ -1137,6 +1168,7 @@ function demoReply(after: ChatMsg) {
 }
 
 export function resetDemo() {
+  acceptFavorites({ ids: [], revision: 0 })
   set({ messages: demoSeed() })
   persistDemo()
 }

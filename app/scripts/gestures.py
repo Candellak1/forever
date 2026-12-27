@@ -6,7 +6,8 @@ from playwright.sync_api import sync_playwright
 from history_fixture import server_for
 
 signs = ['hug', 'kiss', 'heartbeat', 'hands', 'tulip', 'sun', 'letter', 'butterflies',
-         'blanket', 'cheer', 'withyou', 'proud', 'forever', 'tea', 'miss', 'umbrella', 'flame', 'openwhen']
+         'blanket', 'cheer', 'withyou', 'proud', 'forever', 'rainbow', 'thinking', 'cottage',
+         'tea', 'miss', 'umbrella', 'flame', 'openwhen']
 rows = [dict(id=f'm{i}', seq=i, author='b', kind='text', text=f'Строка {i}',
              createdAt=1700000000000 + i * 60000, readBy=['a', 'b'], reactions={})
         for i in range(1, 10001)]
@@ -103,8 +104,9 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
             p.locator('.love-shortcut').click()
         p.locator('.love-card-title').first.wait_for()
         titles = p.locator('.love-card-title').all_text_contents()
-        assert len(titles) == len(set(titles)) == 12
-        assert not {'Чаёк', 'Скучаю', 'Под зонтом', 'Держу за руку'}.intersection(titles)
+        assert len(titles) == len(set(titles)) == 15
+        assert {'Всё будет хорошо', 'Думаю о тебе', 'Ты мой домик', 'Горжусь тобой'}.issubset(titles)
+        assert not {'Чаёк', 'Скучаю', 'Под зонтом', 'Держу за руку', 'Сладких снов'}.intersection(titles)
         assert p.locator('.love-pinned .love-card-title').all_text_contents() == ['Я с тобой']
         p.locator('.love-card-title', has_text=title).first.click()
         if title == 'Я с тобой':
@@ -127,9 +129,10 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
     p.locator('.splash-screen').wait_for(state='detached')
     p.locator('.tabbar').get_by_text('Чат', exact=True).click()
     p.locator('.pinned-bar').wait_for()
-    receive('withyou')
-    assert p.locator('.gesture-burst,.gesture-rays,.gesture-shock').count() == 0
-    close(p)
+    for sign in ['withyou', 'rainbow', 'thinking', 'cottage']:
+        receive(sign)
+        assert p.locator('.gesture-burst,.gesture-rays,.gesture-shock').count() == 0
+        close(p)
     assert not errors, errors
     browser.close()
     print('Outgoing from chat and Love, replay, timeout, reduced motion OK')

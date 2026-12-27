@@ -346,8 +346,17 @@ function broadcastReads(changed) {
 const routes = []
 const route = (method, pattern, handler) => routes.push({ method, pattern, handler })
 
+// Личные закладки не изменяют сообщение, общий курсор истории и уведомления.
+const favoritesOf = memberId => db.favorites?.[memberId] ?? { revision: 0, ids: [] }
+function pushFavorites(memberId) {
+  const event = JSON.stringify({ type: 'favorites', favorites: favoritesOf(memberId) })
+  for (const ws of sockets) {
+    if (ws.readyState === 1 && ws.member.id === memberId) ws.send(event)
+  }
+}
+
 route('POST', /^\/api\/session$/, async (req, res, me) => {
-  send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)), moods: db.moods ?? {}, admin: isOwner(me), paused: Boolean(db.paused) })
+  send(res, 200, { me: publicMember(me), partner: publicMember(partnerOf(me)), moods: db.moods ?? {}, admin: isOwner(me), paused: Boolean(db.paused), favorites: favoritesOf(me.id) })
 })
 
 // ——— Подарок: обращение и письмо хранятся только в базе, не в Git ———
@@ -881,6 +890,20 @@ route('PATCH', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =>
   send(res, 200, { message: view(edited, me) })
 })
 
+route('PUT', /^\/api\/messages\/([\w-]+)\/favorite$/, async (req, res, me, url, [id]) => {
+  const { saved } = await readJson(req, 256)
+  if (typeof saved !== 'boolean') return send(res, 400, { error: 'Укажи состояние закладки' })
+  const m = db.messages.find(item => item.id === id)
+  if (!m || m.deleted || m.hiddenFor?.includes(me.id)) return send(res, 404, { error: 'Сообщение недоступно' })
+  const { ids, revision } = favoritesOf(me.id)
+  if (ids.includes(id) !== saved) {
+    const updated = { revision: revision + 1, ids: saved ? [id, ...ids] : ids.filter(value => value !== id) }
+    await save({ favorites: { ...db.favorites, [me.id]: updated } })
+    pushFavorites(me.id)
+  }
+  send(res, 200, favoritesOf(me.id))
+})
+
 route('DELETE', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   const index = findMessageIndex(id, res)
   if (index < 0) return
@@ -891,8 +914,17 @@ route('DELETE', /^\/api\/messages\/([\w-]+)$/, async (req, res, me, url, [id]) =
   const deleted = updateMessage(draft, index, both
     ? { deleted: true, text: '', mediaId: undefined, reactions: {}, pinned: false }
     : { hiddenFor: [...new Set([...(m.hiddenFor ?? []), me.id])] })
+  const changed = []
+  for (const member of both ? config.members : [me]) {
+    const { ids, revision } = favoritesOf(member.id)
+    if (!ids.includes(id)) continue
+    draft.favorites ??= { ...db.favorites }
+    draft.favorites[member.id] = { revision: revision + 1, ids: ids.filter(value => value !== id) }
+    changed.push(member.id)
+  }
   await save(draft)
   broadcast('update', deleted)
+  changed.forEach(pushFavorites)
   if (both && !m.deleted) notifyPartner(me, 'deleted', 'chat', id)
   if (m.mediaId && !mediaUses().has(m.mediaId)) await dropMediaFiles([m.mediaId])
   send(res, 200, { ok: true })
@@ -1127,7 +1159,7 @@ async function sendBackup(req, res, token) {
   const zip = createZip(res)
   try {
     // Ключи ссылок и адреса push-подписок в копию не попадают.
-    const { keys: _keys, push: _push, ...data } = db
+    const { keys: _keys, push: _push, favorites: _favorites, ...data } = db
     await zip.add('forever.json', Buffer.from(JSON.stringify({ exportedAt: Date.now(), members: config.members.map(publicMember), ...data }, null, 1)))
     for (const [id, media] of Object.entries(data.media ?? {})) {
       // Пропавший файл не ломает всю копию: его просто нет в архиве.

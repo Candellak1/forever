@@ -2,6 +2,7 @@
 export type GestureId =
   | 'hug' | 'kiss' | 'heartbeat' | 'hands' | 'tulip' | 'night' | 'sun' | 'letter' | 'butterflies' | 'blanket' | 'cheer' | 'proud' | 'forever'
   | 'withyou' | 'tea' | 'miss' | 'umbrella'
+  | 'rainbow' | 'thinking' | 'cottage'
   | 'teddy' | 'surprise' | 'magic'
   | 'flame' | 'openwhen'
 
@@ -20,6 +21,9 @@ export const gestures: Gesture[] = [
   { id: 'cheer', title: 'Ты справишься', phrase: 'Ты справишься, я в тебя верю', burst: ['💪', '⭐', '💗'] },
   { id: 'proud', title: 'Горжусь тобой', phrase: 'Я так тобой горжусь', burst: ['🏅', '🌟', '💛'] },
   { id: 'forever', title: 'Навсегда', phrase: 'Ты и я. Навсегда', burst: ['♾️', '💗', '✨'] },
+  { id: 'rainbow', title: 'Всё будет хорошо', phrase: 'Мы со всем справимся вместе', burst: ['🌈', '🤍', '✨'] },
+  { id: 'thinking', title: 'Думаю о тебе', phrase: 'Вспоминаю тебя и улыбаюсь', burst: ['💭', '💕', '✨'] },
+  { id: 'cottage', title: 'Ты мой домик', phrase: 'Где бы мы ни были, с тобой я дома', burst: ['🏡', '❤️', '✨'] },
 ]
 
 // Убранные из каталога знаки: остаются только для старых сообщений в истории.
