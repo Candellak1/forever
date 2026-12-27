@@ -1,3 +1,5 @@
+import { useWinter } from './winter/model'
+import { Winter } from './winter/Winter'
 import { doneField, finishInput } from './finishInput'
 import { AnimatePresence } from 'motion/react'
 import { useBack } from './back'
@@ -62,6 +64,8 @@ export function App() {
   const [landed, setLanded] = useState(false)
   const prefs = usePrefs()
   const chat = useChat()
+  const winter = useWinter(chat.mode === 'server' && chat.connection === 'online', chat.me.id,
+    stage === 'main' && tab === 'home' && !settings && !chat.admin && !chat.paused)
   const lastMessage = useMemo(() => {
     if (tab !== 'home') return null
     const m = chat.messages.findLast((x) => !x.hidden && !x.deleted)
@@ -145,6 +149,9 @@ export function App() {
 
   return (
     <>
+      {winter.open && winter.gift && <Winter gift={winter.gift} storage={winter.storage}
+        onSeal={winter.seal} onClose={() => winter.show(false)}
+        onDone={() => { winter.show(false); setTab('home'); setFirstSplash(true); setStage('splash') }} />}
       <AnimatePresence>{stage === 'splash' && <SplashScreen key="splash" first={firstSplash} onDone={toMain} />}</AnimatePresence>
       {(stage === 'main' || stage === 'splash') && (
         <div className={`app-shell ${prefs.glass ? 'glass' : ''} ${stage === 'splash' ? 'arriving' : ''} ${landed ? 'landed' : ''}`}>
@@ -173,7 +180,7 @@ export function App() {
                 )}
                 {tab !== 'home' && <Sky live={prefs.live} density={0.3} className="page-sky" />}
                 {tab === 'love' && <LoveSection onSent={() => setTab('chat')} />}
-                {tab === 'memory' && <MemorySection onOpenGift={() => setStage('gift')} />}
+                {tab === 'memory' && <MemorySection onWinter={winter.gift ? () => winter.show(true) : undefined} onOpenGift={() => setStage('gift')} />}
                 {tab === 'plans' && <PlansSection />}
               </div>
               <div className="app-nav" inert={!!settings}>

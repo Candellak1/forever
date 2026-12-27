@@ -465,7 +465,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   )
 }
 
-export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
+export function MemorySection({ onOpenGift, onWinter }: { onOpenGift: () => void; onWinter?: () => void }) {
   const chat = useChat()
   const saved = useRef<string | null>(null)
   const revealSaved = () => {
@@ -496,6 +496,7 @@ export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
         </motion.button>
       </div>
 
+      {onWinter && <button className="ny-memory pane" onClick={onWinter}>✦ <b>Ещё один год с тобой</b> 2027</button>}
       <h2 className="section-h">Воспоминания{items.length > 0 && <span className="memory-total">{items.length}</span>}</h2>
 
       {items.length === 0 ? (

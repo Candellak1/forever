@@ -1209,7 +1209,7 @@ export async function deleteBox(id: string) {
 
 // ——— Админ-панель владельца ———
 export type AdminStatus = { paused: boolean; messages: number; memories: number; media: number; mediaBytes: number; lastBackupAt: number | null; autoBackupAt: number | null; autoBackups: number; storage: 'supabase' | 'disk' }
-export type FileUse = { type: 'message' | 'memory' | 'avatar' | 'gift' | 'box'; id?: string; kind?: MsgKind; author?: string; at?: number; name?: string }
+export type FileUse = { type: 'message' | 'memory' | 'avatar' | 'gift' | 'winter' | 'box'; id?: string; kind?: MsgKind; author?: string; at?: number; name?: string }
 export type AdminFile = { id: string; type: string; size: number; owner: string; createdAt: number | null; uses: FileUse[] }
 export const adminFiles = () => api<{ files: AdminFile[] }>('/api/admin/files').then((r) => r.files)
 export const deleteAdminFile = (id: string) => api(`/api/admin/files/${id}`, { method: 'DELETE' })
@@ -1269,3 +1269,11 @@ export async function backupLink() {
   const { url } = await api<{ url: string }>('/api/admin/backup', { method: 'POST', body: '{}' })
   return url
 }
+
+export const winterApi = <T>(admin = false, body?: unknown) => api<T>(
+  admin ? '/api/admin/winter' : body ? '/api/winter/wish' : '/api/winter',
+  body ? { method: admin ? 'PUT' : 'POST', body: JSON.stringify(body) } : {},
+)
+export const uploadWinter = (blob: Blob, operation: string) => api<{ mediaId: string }>('/api/media', {
+  method: 'POST', body: blob, headers: { 'content-type': blob.type.split(';')[0], 'x-forever-operation': operation },
+})
