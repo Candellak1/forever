@@ -1,4 +1,5 @@
-import { observePage } from '../app/coverage'
+import { coverPage, observePage } from '../app/coverage'
+import { cameraSettings, detachPreview, preparePreview, stopTracks, switchLens, type Facing } from './circleCamera'
 import { circleStream } from './circleStream'
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { signalRecording, useChat, type ChatMsg } from '../data/chat'
@@ -13,7 +14,6 @@ import { announcePlayback, PlaybackBar, PLAYBACK_START } from './PlaybackBar'
 const maxSeconds = 60
 const maxBytes = 25 * 1024 * 1024
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
-const stopTracks = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop())
 
 // Управление быстрым кружком с кнопки камеры: отпустил — отправить, влево — отмена, вверх — закрепить.
 export type QuickCircle = { send: () => void; cancel: () => void; lock: () => void }
@@ -25,13 +25,14 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
   control?: MutableRefObject<QuickCircle | null>
 }) {
   const [shape, setShape] = useState<CircleShape>('circle')
-  const [facing, setFacing] = useState<'user' | 'environment'>('user')
+  const [facing, setFacing] = useState<Facing>('user')
   const [switching, setSwitching] = useState(false)
   const recording = useRef<ReturnType<typeof circleStream> | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [stream, setStream] = useState<MediaStream | null>(null)
   const [phase, setPhase] = useState<'camera' | 'recording' | 'review'>('camera')
   const [seconds, setSeconds] = useState(0)
+  const timerLabel = useRef<HTMLTimeElement>(null)
   const [result, setResult] = useState<Blob | null>(null)
   const [error, setError] = useState('')
   const recorder = useRef<MediaRecorder | null>(null)
@@ -41,10 +42,13 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
   const pauseAt = useRef(0)
   const sendNow = useRef(false)
   const elapsedFrom = useRef(0)
-  const previewRef = useRef<HTMLVideoElement>(null)
+  const feed = useRef<HTMLDivElement>(null)
+  const previewRef = useRef<HTMLVideoElement | null>(null)
+  const session = useRef<AbortController | null>(null)
   const review = useObjectUrl(result)
   const cameraActive = phase !== 'review'
-  const mirrored = facing === 'user' && typeof HTMLCanvasElement.prototype.captureStream === 'function'
+  // Don't decode loops or redraw the moving wallpaper behind the camera.
+  useEffect(coverPage, [])
 
   function releaseRecording() {
     recording.current?.release()
@@ -53,7 +57,8 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
 
   useEffect(() => {
     if (!cameraActive) return
-    let cancelled = false
+    const capture = new AbortController()
+    session.current = capture
     let acquired: MediaStream | undefined
     const open = async () => {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -63,20 +68,28 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       try {
         acquired = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true },
-          video: { facingMode: { ideal: 'user' }, width: { ideal: 720, max: 720 }, height: { ideal: 720, max: 720 } },
+          video: cameraSettings('user', false),
         })
-        if (cancelled) {
+        if (capture.signal.aborted || !feed.current) {
           stopTracks(acquired)
           return
         }
+        const track = acquired.getVideoTracks()[0]
+        const mode = track.getSettings().facingMode === 'environment' ? 'environment' : 'user'
+        previewRef.current = await preparePreview(feed.current, track, mode, capture.signal)
+        setFacing(mode)
         setStream(acquired)
       } catch {
-        if (!cancelled) setError('Камера или микрофон недоступны. Проверь разрешения браузера и попробуй снова.')
+        if (acquired) stopTracks(acquired)
+        if (!capture.signal.aborted) setError('Камера или микрофон недоступны. Проверь разрешения браузера и попробуй снова.')
       }
     }
     void open()
     return () => {
-      cancelled = true
+      capture.abort()
+      session.current = null
+      if (previewRef.current) detachPreview(previewRef.current)
+      previewRef.current = null
       const active = recorder.current
       if (active) {
         active.onstop = null
@@ -89,16 +102,12 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
     }
   }, [attempt, cameraActive])
 
-  useEffect(() => {
-    const video = previewRef.current
-    if (!video || !stream) return
-    video.srcObject = stream
-    return () => { video.srcObject = null }
-  }, [stream, cameraActive])
-
   function stop() {
     const active = recorder.current
-    if (active && active.state !== 'inactive') active.stop()
+    if (active && active.state !== 'inactive') {
+      session.current?.abort()
+      active.stop()
+    }
   }
 
   // Быстрый кружок: круглая форма, фронтальная камера, запись начинается сама, как только камера готова.
@@ -134,12 +143,16 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
   }, [phase])
 
   useEffect(() => {
-    if (phase !== 'recording' || paused) return
-    const timer = window.setInterval(() => {
-      const elapsed = ((pauseAt.current || performance.now()) - elapsedFrom.current) / 1000
-      setSeconds(Math.min(maxSeconds, elapsed))
+    if (phase !== 'recording') return
+    // Updating one time label shouldn't render the camera and controls ten times a second.
+    const tick = () => {
+      const elapsed = Math.min(maxSeconds, ((pauseAt.current || performance.now()) - elapsedFrom.current) / 1000)
+      if (timerLabel.current) timerLabel.current.textContent = `${clock(elapsed)},${Math.floor(elapsed * 10) % 10}`
       if (elapsed >= maxSeconds) stop()
-    }, 100)
+    }
+    tick()
+    if (paused) return
+    const timer = window.setInterval(tick, 100)
     return () => window.clearInterval(timer)
   }, [phase, paused])
 
@@ -153,48 +166,48 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
     } else {
       active.pause()
       pauseAt.current = performance.now()
-      setSeconds((pauseAt.current - elapsedFrom.current) / 1000)
     }
     recording.current?.setPaused(Boolean(pauseAt.current))
     setPaused(Boolean(pauseAt.current))
   }
 
   async function changeCamera() {
-    if (!stream || switching) return
+    const view = previewRef.current
+    const capture = session.current
+    if (!stream || !view || !capture || capture.signal.aborted || switching) return
     const next = facing === 'user' ? 'environment' : 'user'
     const current = stream.getVideoTracks()[0]
-    const view = previewRef.current
-    if (!view || !current) return
     setSwitching(true)
     setNotice('')
-    setTorch(false)
-    async function acquire(mode: string) {
-      const camera = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: mode === facing ? { ideal: mode } : { exact: mode }, width: { ideal: 720 }, height: { ideal: 720 } },
-      })
-      if (!stream?.getAudioTracks()[0]?.enabled || stream.getAudioTracks()[0].readyState === 'ended' || !view?.isConnected) {
-        stopTracks(camera)
-        return
-      }
-      stream.removeTrack(current)
-      stream.addTrack(camera.getVideoTracks()[0])
-      view.srcObject = stream
-      setFacing(mode === 'user' ? 'user' : 'environment')
-    }
     try {
       if (recorder.current?.stream === stream) {
-        await current.applyConstraints({ facingMode: { exact: next } })
+        // Without canvas capture, replacing tracks would stop MediaRecorder.
+        await current.applyConstraints(cameraSettings(next))
+        if (capture.signal.aborted) return
+        if (current.getSettings().facingMode !== next) return setNotice('Вторая камера недоступна')
         setFacing(next)
       } else {
-        current.stop()
-        await acquire(next)
+        const incoming = await switchLens(stream, view, facing, capture.signal)
+        if (capture.signal.aborted) return
+        if (incoming.video === view) return setNotice('Вторая камера недоступна')
+        previewRef.current = incoming.video
+        recording.current?.setVideo(incoming.video)
+        setFacing(incoming.facing)
+        if (incoming.facing !== next) setNotice('Вторая камера недоступна')
       }
+      setTorch(false)
     } catch {
-      setNotice('Вторая камера недоступна')
-      if (current.readyState === 'ended' && view.isConnected && stream.active) {
-        try { await acquire(facing) } catch { stop(); setError('Не удалось открыть камеру') }
+      if (capture.signal.aborted) return
+      if (current.readyState === 'live' && !current.muted) setNotice('Вторая камера недоступна')
+      else {
+        stop()
+        stopTracks(stream)
+        setStream(null)
+        setError('Не удалось открыть камеру')
       }
-    } finally { setSwitching(false) }
+    } finally {
+      if (session.current === capture) setSwitching(false)
+    }
   }
 
   async function toggleTorch() {
@@ -214,8 +227,8 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
   }
 
   const tools = <div className="record-tools">
-    <button aria-label="Сменить камеру" disabled={!stream || switching} onClick={changeCamera}>↻</button>
-    <button aria-label="Вспышка" aria-pressed={torch} onClick={toggleTorch}>
+    <button aria-label="Сменить камеру" aria-busy={switching} disabled={!stream || switching} onClick={changeCamera}>↻</button>
+    <button aria-label="Вспышка" disabled={!stream || switching} aria-pressed={torch} onClick={toggleTorch}>
       <svg width="24" height="24" viewBox="0 0 24 24" fill={torch ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8"><path d="M14 2 5 14h6l-1 8 9-13h-6Z"/>{!torch && <path d="m3 3 18 18"/>}</svg>
     </button>
   </div>
@@ -236,6 +249,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
     const mimeType = formats.find((format) => MediaRecorder.isTypeSupported(format))
     let instance: MediaRecorder
     try {
+      announcePlayback(previewRef.current)
       const output = circleStream(previewRef.current, stream)
       recording.current = output
       instance = new MediaRecorder(output.stream, { ...(mimeType && { mimeType }), videoBitsPerSecond: 1_600_000, audioBitsPerSecond: 96_000 })
@@ -252,6 +266,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       }
       instance.onerror = () => { failure = 'Запись прервалась. Попробуй ещё раз.' }
       instance.onstop = () => {
+        session.current?.abort()
         signalRecording('circle', false)
         recorder.current = null
         releaseRecording()
@@ -273,7 +288,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       }
       recorder.current = instance
       elapsedFrom.current = performance.now()
-      instance.start(250)
+      instance.start(1000)
       setSeconds(0)
       setPhase('recording')
     } catch {
@@ -285,6 +300,9 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
 
   const restart = () => {
     setFacing('user')
+    setSwitching(false)
+    setNotice('')
+    setTorch(false)
     setStream(null)
     setResult(null)
     setSeconds(0)
@@ -304,10 +322,10 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
       )}
       <div className={torch && facing === 'user' ? 'camera-stage screen-light' : 'camera-stage'}>
         {cameraActive ? (
-          <VideoFrame shape={shape}><video data-mirrored={mirrored || undefined} ref={previewRef} autoPlay muted playsInline aria-label="Предпросмотр камеры" /></VideoFrame>
+          <VideoFrame shape={shape} shadow><div className="camera-feed" ref={feed} /></VideoFrame>
         ) : <CirclePlayer shape={shape} src={review} label="Предпросмотр записи" />}
         {phase === 'recording' &&
-          <ShapeProgress shape={shape} paused={paused} read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
+          <ShapeProgress recording shape={shape} paused={paused} read={() => ((pauseAt.current || performance.now()) - elapsedFrom.current) / (maxSeconds * 1000)} />}
       </div>
       {notice && <div role="status">{notice}</div>}
       {phase === 'camera' && (
@@ -336,7 +354,7 @@ export function CircleComposer({ onClose, onSend, quick = false, control }: {
           </div>
           <div className="record-bar">
             <button aria-label="Удалить запись" onClick={onClose}><svg width="20" height="22" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 5h18M7 2h6M4 7l1 13h10l1-13M8 9v8m4-8v8"/></svg></button>
-            <time>{clock(seconds)},{Math.floor(seconds * 10) % 10}</time>
+            <time ref={timerLabel} />
             <button onClick={onClose}>Отмена</button>
             <button className="round-btn" aria-label="Отправить кружок" onClick={() => { sendNow.current = true; stop() }}><Icon name="send" /></button>
           </div>
@@ -362,7 +380,8 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
   const tile = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLVideoElement>(null)
   const active = Boolean(header)
-  const { src, failed, retry } = useAttachment(m, visible || active)
+  const [near, setNear] = useState(false)
+  const { src, failed, retry } = useAttachment(m, near || visible || active)
   useEffect(() => {
     const player = ref.current
     if (!player || active) return
@@ -380,9 +399,14 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
   const unseen = !useSeen(m.id) && !mine && Boolean(m.mediaId)
 
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: '120px' })
-    if (tile.current) observer.observe(tile.current)
-    return () => observer.disconnect()
+    const node = tile.current
+    if (!node) return
+    // Prefetch as the tile approaches, but only decode muted loops on screen.
+    const preload = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: '120px' })
+    const watch = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting))
+    preload.observe(node)
+    watch.observe(node)
+    return () => { preload.disconnect(); watch.disconnect() }
   }, [])
 
   function close() {
@@ -395,7 +419,7 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     video.muted = true
     video.loop = true
     video.playbackRate = 1
-    void video.play().catch(() => undefined)
+    // The visibility observer resumes the muted loop when the chat is visible.
   }
 
   useEffect(() => {
@@ -449,7 +473,7 @@ export function CircleBubble({ m, selecting }: { m: ChatMsg; selecting: boolean 
     {failed || broken ? <button onClick={() => { setBroken(false); retry() }}>Кружок недоступен · Повторить</button> :
       <button type="button" disabled={!src} aria-label={active ? (paused ? 'Продолжить просмотр' : 'Приостановить просмотр') : 'Воспроизвести видеокружок'} onClick={tap}>
         <VideoFrame shape={shape}>
-          {src && (visible || active) && <video ref={ref} src={src} autoPlay muted={!active} loop={!active} playsInline
+          {src && (visible || active) && <video ref={ref} src={src} muted={!active} loop={!active} playsInline
             onPause={event => {
               if (active) setElapsed(event.currentTarget.currentTime)
               setPaused(true)
@@ -494,7 +518,7 @@ function CirclePlayer({ shape, src, label, onError }: {
   const [error, setError] = useState('')
   return (
     <>
-      <VideoFrame shape={shape}>
+      <VideoFrame shape={shape} shadow>
         <video ref={ref} src={src} playsInline preload="metadata" aria-label={label} onError={() => {
           setError('Не удалось открыть запись.')
           onError?.()

@@ -60,7 +60,7 @@ export function ShapeBadge({ shape }: { shape: CircleShape }) {
   return <svg viewBox="0 0 1 1" width="19" height="19" aria-hidden><ShapeParts shape={shape} /></svg>
 }
 
-export function VideoFrame({ shape, children }: { shape: CircleShape; children: ReactNode }) {
+export function VideoFrame({ shape, children, shadow = false }: { shape: CircleShape; children: ReactNode; shadow?: boolean }) {
   const clip = useId().replace(/:/g, '')
   return (
     <div className="video-frame">
@@ -69,6 +69,7 @@ export function VideoFrame({ shape, children }: { shape: CircleShape; children: 
           <clipPath id={clip} clipPathUnits="objectBoundingBox"><ShapeParts shape={shape} /></clipPath>
         </defs>
       </svg>
+      {shadow && <div className="camera-shadow" aria-hidden><div style={{ clipPath: `url(#${clip})` }} /></div>}
       <div className="video-frame-content" style={{ clipPath: `url(#${clip})` }}>{children}</div>
     </div>
   )
@@ -116,7 +117,7 @@ export function ShapedVideo({
 
 // Мягко светящаяся полоса по контуру формы: прогресс записи или просмотра (0..1).
 // Двигаем обе линии напрямую, без покадровой перерисовки компонента.
-export function ShapeProgress({ shape, read, paused = false, className = '' }: { shape: CircleShape; read: () => number; paused?: boolean; className?: string }) {
+export function ShapeProgress({ shape, read, paused = false, recording = false, className = '' }: { shape: CircleShape; read: () => number; paused?: boolean; recording?: boolean; className?: string }) {
   const lines = useRef<SVGPathElement[]>([])
   const reader = useRef(read)
   useEffect(() => {
@@ -134,8 +135,14 @@ export function ShapeProgress({ shape, read, paused = false, className = '' }: {
       for (const line of lines.current) line?.setAttribute('stroke-dasharray', dash)
     }
     if (paused) return draw()
+    if (recording) {
+      // The camera covers the chat. Its own indicator stays live at camera cadence.
+      draw()
+      const timer = window.setInterval(draw, 1000 / 30)
+      return () => clearInterval(timer)
+    }
     return animatePage(draw)
-  }, [paused, shape])
+  }, [paused, shape, recording])
   const d = shapeOutline[shape] ?? shapeOutline.circle
   return (
     <svg className={`shape-progress ${className}`} viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden>
