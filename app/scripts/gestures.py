@@ -41,6 +41,7 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
     p.on('pageerror', lambda e: errors.append(str(e)))
     p.set_default_timeout(10000)
     p.add_init_script("localStorage.setItem('forever.gift.done','1')")
+    p.add_init_script("""localStorage.setItem('forever.love.pins', JSON.stringify(['hands']))""")
     p.goto(base + '/?chat=1#key=' + keys[0])
     p.locator('.pinned-bar').wait_for()
     p.locator('.splash-screen').wait_for(state='detached')
@@ -62,6 +63,8 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
         check(p, True)
         if sign == 'withyou':
             assert p.locator('.gesture-big-title').last.text_content().split() == ['Я', 'с', 'тобой']
+        if sign == 'hands':
+            assert p.locator('.gesture-big-title').last.text_content().split() == ['Держу', 'за', 'руку']
         if sign == 'openwhen':
             assert 'Тест openwhen' not in p.locator('.gesture-overlay').text_content()
         if sign == 'hug':
@@ -99,8 +102,10 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
         else:
             p.locator('.love-shortcut').click()
         p.locator('.love-card-title').first.wait_for()
-        assert not {'Чаёк', 'Скучаю', 'Под зонтом'}.intersection(p.locator('.love-card-title').all_text_contents())
-        assert p.locator('.love-card-title', has_text='Я с тобой').count() == 1
+        titles = p.locator('.love-card-title').all_text_contents()
+        assert len(titles) == len(set(titles)) == 12
+        assert not {'Чаёк', 'Скучаю', 'Под зонтом', 'Держу за руку'}.intersection(titles)
+        assert p.locator('.love-pinned .love-card-title').all_text_contents() == ['Я с тобой']
         p.locator('.love-card-title', has_text=title).first.click()
         if title == 'Я с тобой':
             phrase = p.locator('.love-preview textarea')

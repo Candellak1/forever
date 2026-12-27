@@ -42,7 +42,8 @@ export const readingStore = createStore<Reading | null>(null)
 const PINS = 'forever.love.pins'
 function loadPins(): GestureId[] {
   try {
-    return JSON.parse(localStorage.getItem(PINS) ?? '[]')
+    const saved: GestureId[] = JSON.parse(localStorage.getItem(PINS) ?? '[]')
+    return [...new Set(saved.map(id => id === 'hands' ? 'withyou' : id))]
   } catch {
     return []
   }

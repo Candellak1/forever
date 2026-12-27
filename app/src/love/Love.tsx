@@ -301,8 +301,9 @@ export function LoveSheet({ start, onClose, onSent }: { start?: Gesture; onClose
   const [picked, setPicked] = useState<Gesture | null>(start ?? null)
   return (
     <Sheet title={picked ? 'Отправить' : 'Знаки внимания'} onClose={onClose}>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={picked?.id ?? 'grid'} initial={{ opacity: 0, x: picked ? 30 : -30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: picked ? -30 : 30 }} transition={{ duration: 0.2 }}>
+      {/* При открытии из каталога анимация самой сцены должна запускаться сразу. */}
+      <AnimatePresence mode="wait" initial={Boolean(start)}>
+        <motion.div key={picked?.id ?? 'grid'} initial={start ? false : { opacity: 0, x: picked ? 30 : -30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: picked ? -30 : 30 }} transition={{ duration: 0.2 }}>
           {picked ? (
             <Preview
               g={picked}
