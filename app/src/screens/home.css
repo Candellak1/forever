@@ -276,11 +276,6 @@
 .avatar-face.b {
   background: radial-gradient(circle at 30% 25%, var(--avatar-b1), var(--avatar-b2));
 }
-.avatar-face img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
 .avatar-initial {
   font-family: var(--font-brand);
   font-style: italic;

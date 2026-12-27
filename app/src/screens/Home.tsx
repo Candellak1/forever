@@ -13,6 +13,7 @@ import { AnimatedEmoji } from '../chat/Reactions'
 import { sendTouch, setMood, useChat } from '../data/chat'
 import { moodInfo, moods, type MoodId } from '../data/moods'
 import { Icon, type IconName } from '../ui/Icons'
+import { ProfileAvatar } from '../ui/ProfileAvatar'
 import { me as demoMe, partner as demoPartner } from './data'
 import './home.css'
 
@@ -71,14 +72,13 @@ export function TabBar({
   )
 }
 
-const initial = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? '♡'
 const HEART = 'M30 50C18 40 4 30 4 17C4 3 21 1 30 15C39 1 56 3 56 17C56 30 42 40 30 50Z'
 
-function Avatar({ name, photo, side, live }: { name: string; photo?: string; side: 'a' | 'b'; live: boolean }) {
+function Avatar({ name, avatarMediaId, side, live }: { name: string; avatarMediaId?: string | null; side: 'a' | 'b'; live: boolean }) {
   return (
     <figure className={`home-avatar ${side}`}>
       <span className={`avatar-orbit ${live ? 'spin' : ''}`}>
-        <span className={`avatar-face ${side}`}>{photo ? <img src={photo} alt="" /> : <span className="avatar-initial">{initial(name)}</span>}</span>
+        <ProfileAvatar member={{ name, avatarMediaId }} className={`avatar-face avatar-initial ${side}`} />
       </span>
       <figcaption>{name}</figcaption>
     </figure>
@@ -364,9 +364,9 @@ export function HomeScreen({
 
         <section className={`hero pane ${touching ? 'touching' : ''}`} aria-label={`${meName} и ${partnerName}`}>
           <div className="pair">
-            <Avatar name={meName} side="a" live={live} />
+            <Avatar name={meName} avatarMediaId={chat.me.avatarMediaId} side="a" live={live} />
             <TouchHeart partnerName={partnerName} onActive={setTouching} />
-            <Avatar name={partnerName} side="b" live={live} />
+            <Avatar name={partnerName} avatarMediaId={chat.partner.avatarMediaId} side="b" live={live} />
           </div>
           <p className="motto brand-italic">Вместе навсегда</p>
           <HomePhrase />
