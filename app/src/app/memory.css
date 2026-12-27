@@ -5,6 +5,7 @@
 }
 .memory-page .memory-gift {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -29,7 +30,8 @@
 }
 .memory-add {
   flex: none;
-  width: 92px;
+  width: clamp(110px, 35%, 160px);
+  padding: 8px;
   display: grid;
   place-items: center;
   align-content: center;
@@ -41,6 +43,37 @@
   background: linear-gradient(145deg, var(--love-a), var(--love-b));
   box-shadow: 0 10px 22px color-mix(in srgb, var(--love-b) 35%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
+.memory-total {
+  display: inline-block;
+  margin-left: 9px;
+  padding: 2px 9px;
+  border-radius: 20px;
+  color: var(--word);
+  background: var(--pill);
+  font-size: 14px;
+}
+.memory-another {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-height: 120px;
+  border-radius: 20px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--word);
+  font-size: 14px;
+  font-weight: 650;
+  background: var(--pill);
+}
+.memory-another:nth-child(odd) {
+  grid-column: 1 / -1;
+  grid-auto-flow: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 56px;
+}
+.memory-grid .polaroid { align-content: start; }
+.memory-grid .polaroid-date { text-wrap: balance; }
 .memory-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -50,6 +83,8 @@
 .polaroid {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 6px;
   padding: 8px 8px 10px;
   border-radius: 6px;
@@ -75,6 +110,7 @@
 }
 .polaroid-photo {
   display: block;
+  width: 100%;
   aspect-ratio: 1;
   overflow: hidden;
   background: #f4e3ea;
@@ -243,6 +279,37 @@
 .memory-form .pill-btn:disabled {
   opacity: 0.5;
 }
+.memory-mode, .memory-dates {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.memory-mode {
+  padding: 4px;
+  border: 1px solid var(--pane-line);
+  border-radius: 24px;
+  background: var(--pill);
+  color: var(--muted);
+}
+.memory-mode button {
+  border-radius: 20px;
+  min-height: 40px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.memory-mode button[aria-pressed=true] {
+  background: linear-gradient(145deg, var(--love-a), var(--love-b));
+  color: var(--love-ink);
+  box-shadow: inset 0 1px 0 #fff6;
+}
+.memory-dates .memory-field { grid-template-columns: minmax(0, 1fr); }
+.memory-dates input { min-width: 0; padding-inline: 9px; }
+@media (max-width: 359px) {
+  .memory-dates { grid-auto-flow: row; }
+  .memory-page .memory-gift { gap: 6px; padding: 8px; }
+  .memory-page .memory-gift svg { width: 48px; }
+}
 
 /* Просмотр */
 .memory-viewer {
@@ -284,6 +351,18 @@
   flex-basis: 100%;
   font-size: 14px;
   color: inherit;
+}
+.memory-extend {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 20px;
+  background: #f3dfe9;
+  color: #763952;
+  font-weight: 650;
 }
 .quiet-link.danger {
   color: var(--error);
@@ -563,6 +642,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
+@media (min-width: 370px) {
+  .memory-shots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .memory-shot {
   position: relative;
   aspect-ratio: 1;
@@ -591,7 +673,7 @@
   position: absolute;
   left: 5px;
   bottom: 5px;
-  padding: 1px 7px;
+  padding: 1px 5px;
   border-radius: 8px;
   color: #fff;
   font-size: 11px;
@@ -655,6 +737,7 @@
   width: 90%;
 }
 .memory-player .memory-art { padding-bottom: 18%; }
+.memory-shot .memory-art > span { display: none; }
 .memory-player .memory-wave { transform: scale(1.6); margin: 12px 0; }
 .memory-unsupported { align-self: center; padding: 16%; text-align: center; }
 .memory-unsupported a { color: inherit; text-decoration: underline; }
@@ -670,7 +753,6 @@
   outline-offset: -3px;
   border-radius: inherit;
 }
-.memory-inspect .memory-art > span { display: none; }
 .memory-cover { pointer-events: none; }
 .memory-review :is(audio, video) {
   display: block;

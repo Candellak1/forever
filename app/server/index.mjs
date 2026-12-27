@@ -586,30 +586,60 @@ const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 route('GET', /^\/api\/shared$/, async (req, res) => send(res, 200, shared()))
 
-route('POST', /^\/api\/memories$/, async (req, res, me) => {
+function validCalendarDate(date) {
+  const time = isoDate(date) && Date.parse(date + 'T00:00:00Z')
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date
+}
+
+route('POST', /^\/api\/memories$/, saveMemory)
+route('PATCH', /^\/api\/memories\/([\w-]+)$/, saveMemory)
+
+async function saveMemory(req, res, me, url, [id]) {
   const body = await readJson(req, 8192)
   const opId = String(body.opId ?? '')
   if (!/^[\w-]{8,64}$/.test(opId)) return send(res, 400, { error: 'Нужен идентификатор операции' })
-  const existing = (db.memories ?? []).find((m) => m.opId === opId && m.author === me.id)
+  const memories = db.memories ?? []
+  const current = id && memories.find(m => m.id === id)
+  if (id && !current) return send(res, 404, { error: 'Воспоминание уже удалено' })
+  const existing = current
+    ? current.lastEdit === opId && current.editor === me.id && current
+    : memories.find(m => m.opId === opId && m.author === me.id)
   if (existing) return send(res, 200, { memory: withMemoryKinds(existing) })
-  // Вложения в одном воспоминании: первое — обложка (mediaId), все вместе — mediaIds.
+  if (current && body.revision !== (current.revision ?? 0)) {
+    return send(res, 409, { error: 'Воспоминание уже изменилось. Открой его заново.' })
+  }
+
+  const date = body.date ?? current?.date ?? new Date().toISOString().slice(0, 10)
+  const endDate = body.endDate === undefined ? current?.endDate : body.endDate
+  if (!validCalendarDate(date) || (endDate != null && (!validCalendarDate(endDate) || endDate < date))) {
+    return send(res, 400, { error: 'Проверь даты воспоминания' })
+  }
+
+  // Дополняем альбом только новыми файлами. Уже сохранённые берём с сервера.
+  const previous = current?.mediaIds ?? (current?.mediaId ? [current.mediaId] : [])
   const requested = [...new Set([...(Array.isArray(body.mediaIds) ? body.mediaIds : []), ...(body.mediaId ? [body.mediaId] : [])])]
-  if (requested.length > 10) return send(res, 400, { error: 'Не больше 10 вложений' })
-  for (const id of requested) {
-    const media = typeof id === 'string' && db.media[id]
-    const fromChat = db.messages.some((m) => m.mediaId === id && !m.deleted && !m.hiddenFor?.includes(me.id))
+  const ordered = [...new Set([...previous, ...requested])]
+  if (ordered.length > 10) return send(res, 400, { error: 'Не больше 10 вложений' })
+  for (const mediaId of requested) {
+    const media = typeof mediaId === 'string' && db.media[mediaId]
+    const fromChat = db.messages.some(m => m.mediaId === mediaId && !m.deleted && !m.hiddenFor?.includes(me.id))
     if (!media || !/^(image|video|audio)\//.test(media.type) || (media.owner !== me.id && !fromChat)) return send(res, 400, { error: 'Вложение недоступно' })
   }
-  const ordered = requested
-  const mediaId = ordered[0]
-  const text = clean(body.text, 1000)
-  if (!mediaId && !text) return send(res, 400, { error: 'Добавь файл или пару слов' })
-  const memory = { id: randomUUID(), opId, author: me.id, mediaId, mediaIds: ordered.length > 1 ? ordered : undefined, text, date: isoDate(body.date) ?? new Date().toISOString().slice(0, 10), messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined, createdAt: Date.now() }
-  await save({ memories: [...(db.memories ?? []), memory] })
+  const text = clean(body.text ?? current?.text, 1000)
+  if (!ordered.length && !text) return send(res, 400, { error: 'Добавь файл или пару слов' })
+  const memory = {
+    ...(current ? { ...current, lastEdit: opId, editor: me.id, revision: (current.revision ?? 0) + 1 } : {
+      id: randomUUID(), opId, author: me.id, createdAt: Date.now(),
+      messageId: typeof body.messageId === 'string' ? body.messageId.slice(0, 64) : undefined,
+    }),
+    mediaId: ordered[0], mediaIds: ordered.length > 1 ? ordered : undefined,
+    text, date, endDate: endDate && endDate !== date ? endDate : undefined,
+  }
+  await save({ memories: current ? memories.map(m => m.id === id ? memory : m) : [...memories, memory] })
   pushShared()
   send(res, 200, { memory: withMemoryKinds(memory) })
-  notifyPartner(me, 'memory', 'memory')
-})
+  notifyPartner(me, current ? 'memory-edited' : 'memory', 'memory')
+}
 
 route('DELETE', /^\/api\/memories\/([\w-]+)$/, async (req, res, me, url, [id]) => {
   if (!(db.memories ?? []).some((m) => m.id === id)) return send(res, 404, { error: 'Не найдено' })
@@ -622,12 +652,7 @@ route('DELETE', /^\/api\/memories\/([\w-]+)$/, async (req, res, me, url, [id]) =
 // Одна общая дата встречи, независимая от планов и даты начала отношений.
 route('PUT', /^\/api\/meeting$/, async (req, res, me) => {
   const date = (await readJson(req, 256))?.date
-  if (date !== null) {
-    const time = isoDate(date) && Date.parse(date + 'T00:00:00Z')
-    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) {
-      return send(res, 400, { error: 'Выбери дату встречи' })
-    }
-  }
+  if (date !== null && !validCalendarDate(date)) return send(res, 400, { error: 'Выбери дату встречи' })
   const changed = (db.meetingDate ?? null) !== date
   await save({ meetingDate: date })
   if (changed) notifyPartner(me, date ? 'meeting' : 'meeting-removed', 'plans')

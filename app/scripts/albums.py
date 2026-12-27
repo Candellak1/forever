@@ -65,7 +65,7 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
     audio = dict(name='voice.wav', mimeType='audio/wav', buffer=silence.getvalue())
     picker = a.locator('.memory-form input[type=file]')
     save = a.locator('.memory-form .pill-btn')
-    a.locator('.memory-add').click()
+    a.get_by_role('button', name='Новый альбом').click()
     assert a.evaluate('!!window.testMic && navigator.mediaDevices.getUserMedia === window.testMic')
     a.locator('.memory-record').click()
     a.get_by_text('Завершить', exact=True).wait_for()
@@ -84,11 +84,17 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
     b.locator('.viewer-actions .pill-btn').click()
     print('Recorded draft, cancel, track release and standalone voice OK')
 
-    a.locator('.memory-add').click()
+    a.get_by_role('button', name='Ещё воспоминание').click()
     picker.set_input_files([photo, photo, video, audio, photo])
     expect(a.locator('.memory-shot img')).to_have_count(3)
     a.get_by_label('Убрать фото 2').click()
     a.locator('.memory-form textarea').fill('Летний день')
+    a.get_by_role('button', name='Период').click()
+    a.get_by_label('Начало', exact=True).fill('2024-07-12')
+    a.get_by_label('Конец', exact=True).fill('2024-07-11')
+    expect(save).to_be_disabled()
+    a.get_by_label('Конец', exact=True).fill('2024-07-19')
+    assert a.locator('.memory-form').evaluate('el => el.scrollWidth <= el.clientWidth')
     save.click()
     expect(b.locator('.memory-grid .polaroid')).to_have_count(2)
     a.locator('.memory-form').wait_for(state='detached')
@@ -99,7 +105,9 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
     b.reload()
     b.locator('.splash-screen').wait_for(state='detached')
     memory(b)
+    expect(b.locator('.memory-grid .stack .polaroid-date')).to_contain_text('19 июля')
     b.locator('.memory-grid .polaroid', has_text='Летний день').click()
+    expect(b.locator('.memory-viewer .polaroid-date')).to_contain_text('12')
     expect(b.locator('.carousel-slide')).to_have_count(4)
     b.wait_for_function("document.querySelector('.carousel-slide img')?.naturalWidth > 0")
     for kind in ['video', 'audio']:
@@ -114,10 +122,46 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
     b.wait_for_function("document.querySelector('.carousel-slide:last-child img')?.naturalWidth > 0")
     print('Mixed album, persisted order, manual playback, slide cleanup OK')
 
+    b.get_by_role('button', name='Дополнить альбом').click()
+    expect(b.locator('.memory-shot:not(.add)')).to_have_count(4)
+    expect(b.get_by_label('Начало', exact=True)).to_have_value('2024-07-12')
+    b.locator('.memory-form input[type=file]').set_input_files([video, photo])
+    expect(b.locator('.memory-shot:not(.add)')).to_have_count(6)
+    b.get_by_label('Конец', exact=True).fill('2024-08-03')
+    b.get_by_role('button', name='Сохранить изменения').click()
+    b.locator('.memory-form').wait_for(state='detached')
+    expect(a.locator('.polaroid-count')).to_have_text('6')
+    expect(a.locator('.memory-grid .polaroid')).to_have_count(2)
+    a.reload()
+    a.locator('.splash-screen').wait_for(state='detached')
+    memory(a)
+    a.locator('.memory-grid .stack').click()
+    expect(a.locator('.carousel-slide')).to_have_count(6)
+    expect(a.locator('.memory-viewer .polaroid-date')).to_contain_text('августа')
+    a.get_by_role('button', name='Дополнить альбом').click()
+    a.get_by_role('button', name='Один день').click()
+    save.click()
+    expect(b.locator('.memory-grid .stack .polaroid-date')).not_to_contain_text('августа')
+    expect(b.locator('.polaroid-count')).to_have_text('6')
+    print('Second album, date range, partner additions, reload and single day OK')
+
     def post(index, path, body, mime_type='application/json'):
         return a.request.post(base+'/api/'+path, headers={'x-forever-key':keys[index], 'content-type':mime_type}, data=body)
 
     private = post(0, 'media', audio['buffer'], audio['mimeType']).json()['mediaId']
+    for bad in [dict(date='2024-02-31'), dict(date='2024-02-28', endDate='2024-02-30'),
+                dict(date='2024-12-03', endDate='2024-12-01')]:
+        assert post(0, 'memories', dict(opId=str(uuid4()), text='test', **bad)).status == 400
+    entry = post(0, 'memories', dict(opId=str(uuid4()), text='test', date='2023-12-31')).json()['memory']
+    def amend(**values):
+        return a.request.patch(base+'/api/memories/'+entry['id'], headers={'x-forever-key':keys[1]},
+                               data=dict(revision=0, **values))
+    assert amend(opId=str(uuid4()), mediaIds=[private]).status == 400
+    change = dict(opId=str(uuid4()), endDate='2024-01-03')
+    updated = amend(**change).json()['memory']
+    assert updated['endDate'] == change['endDate'] and updated['author'] == entry['author']
+    assert amend(**change).json()['memory'] == updated
+    assert amend(opId=str(uuid4()), text='old').status == 409
     assert post(1, 'memories', dict(opId=str(uuid4()), mediaId=private)).status == 400
     assert post(0, 'memories', dict(opId=str(uuid4()), mediaIds=list(map(str, range(11))))).status == 400
     message = post(0, 'messages', dict(opId=str(uuid4()), kind='voice', mediaId=private, duration=4))

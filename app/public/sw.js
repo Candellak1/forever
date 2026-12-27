@@ -54,6 +54,7 @@ const activityLabels = {
   avatar: 'Новое фото профиля',
   'avatar-removed': 'Фото профиля удалено',
   memory: 'Новое воспоминание',
+  'memory-edited': 'Воспоминание обновлено',
   'memory-removed': 'Воспоминание удалено',
   date: 'Обновлена памятная дата',
   'photo-shared': 'Обновлено ваше общее фото',

@@ -54,7 +54,7 @@ export type ChatMsg = {
 // Общие «Память» и «Планы»: видны обоим, синхронизируются целиком.
 export type MemoryKind = 'photo' | 'video' | 'audio'
 export const memoryKind = (blob: Blob): MemoryKind => blob.type.startsWith('video/') ? 'video' : blob.type.startsWith('audio/') ? 'audio' : 'photo'
-export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; mediaIds?: string[]; mediaKinds?: MemoryKind[]; localUrls?: string[]; text: string; date: string; messageId?: string; createdAt: number }
+export type Memory = { id: string; opId?: string; author: string; mediaId?: string; localUrl?: string; mediaIds?: string[]; mediaKinds?: MemoryKind[]; localUrls?: string[]; text: string; date: string; endDate?: string; revision?: number; messageId?: string; createdAt: number }
 export type Plan = { id: string; author: string; title: string; date: string; note: string; createdAt: number }
 // Общие блоки «Наше»: памятные даты со счётчиком, фразы и общее фото. Видны и редактируются обоими.
 export type BoxKind = 'date' | 'phrase' | 'photo'
@@ -921,18 +921,36 @@ const toDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob)
   })
 
-export async function addMemory(input: { blob?: Blob; blobs?: Blob[]; mediaId?: string; text: string; date: string; messageId?: string; onUpload?: (index: number) => void }) {
+type MemoryInput = {
+  album?: Memory
+  blob?: Blob
+  blobs?: Blob[]
+  mediaId?: string
+  text: string
+  date: string
+  endDate?: string
+  messageId?: string
+  onUpload?: (index: number) => void
+}
+
+export async function addMemory(input: MemoryInput) {
+  const { album, text, date, endDate } = input
   const opId = uid()
   const blobs = input.blobs ?? (input.blob ? [input.blob] : [])
   if (state.mode === 'demo') {
-    const urls = await Promise.all(blobs.map(toDataUrl))
+    const urls = [...(album?.localUrls ?? (album?.localUrl ? [album.localUrl] : [])), ...await Promise.all(blobs.map(toDataUrl))]
     const previous = state.memories
-    set({ memories: [...previous, { id: opId, mediaKinds: blobs.map(memoryKind), author: state.me.id, mediaId: input.mediaId, localUrl: urls[0], localUrls: urls.length > 1 ? urls : undefined, text: input.text, date: input.date, messageId: input.messageId, createdAt: Date.now() }] })
+    const memory: Memory = {
+      ...(album ?? { id: opId, author: state.me.id, mediaId: input.mediaId, messageId: input.messageId, createdAt: Date.now() }),
+      mediaKinds: [...(album?.mediaKinds ?? []), ...blobs.map(memoryKind)],
+      localUrl: urls[0], localUrls: urls.length > 1 ? urls : undefined, text, date, endDate,
+    }
+    set({ memories: album ? previous.map(m => m.id === album.id ? memory : m) : [...previous, memory] })
     try { persistShared() } catch (error) {
       set({ memories: previous })
       throw error
     }
-    return opId
+    return memory.id
   }
   // Вложения загружаются по очереди, у каждой загрузки свой идентификатор — повтор не создаст дублей.
   const uploaded: string[] = []
@@ -941,17 +959,28 @@ export async function addMemory(input: { blob?: Blob; blobs?: Blob[]; mediaId?: 
     uploaded.push((await api<{ mediaId: string }>('/api/media', { method: 'POST', body: blob, headers: { 'content-type': blob.type.split(';')[0], 'x-forever-operation': `${opId}-${index}` } })).mediaId)
   }
   const mediaIds = input.mediaId ? [input.mediaId, ...uploaded] : uploaded
-  const { memory } = await api<{ memory: Memory }>('/api/memories', { method: 'POST', body: JSON.stringify({ opId, mediaId: mediaIds[0], mediaIds, text: input.text, date: input.date, messageId: input.messageId }) })
-  if (!state.memories.some((m) => m.id === memory.id)) set({ memories: [...state.memories, memory] })
+  const path = album ? `/api/memories/${album.id}` : '/api/memories'
+  const { memory } = await api<{ memory: Memory }>(path, {
+    method: album ? 'PATCH' : 'POST',
+    body: JSON.stringify({ opId, mediaId: mediaIds[0], mediaIds, text, date, endDate: endDate ?? null,
+      revision: album?.revision ?? 0, messageId: input.messageId }),
+  })
+  // Событие shared с более свежей версией может обогнать ответ на запрос.
+  if (album) {
+    set({ memories: state.memories.map(m => m.id === memory.id && (m.revision ?? 0) < (memory.revision ?? 0) ? memory : m) })
+  } else if (!state.memories.some(m => m.id === memory.id)) {
+    set({ memories: [...state.memories, memory] })
+  }
   return memory.id
 }
 
 export async function removeMemory(id: string) {
+  // Пока сервер не подтвердил удаление, оставляем открытым просмотр с возможностью повтора.
+  if (state.mode !== 'demo') await api(`/api/memories/${id}`, { method: 'DELETE' })
   const previous = state.memories
   set({ memories: state.memories.filter((m) => m.id !== id) })
-  if (state.mode === 'demo') return persistShared()
   try {
-    await api(`/api/memories/${id}`, { method: 'DELETE' })
+    persistShared()
   } catch (error) {
     set({ memories: previous })
     throw error
