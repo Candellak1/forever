@@ -1,3 +1,4 @@
+import { WinterEditor } from './winter/Editor'
 import { doneField, doneText, finishInput } from './finishInput'
 import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -152,7 +153,7 @@ function fileLabel(file: AdminFile, names: Record<string, string>) {
   const day = (at?: number | null) => (at ? new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '')
   if (!use) return 'Не используется — уберётся само'
   const kinds: Record<string, string> = { photo: 'Фото', video: 'Видео', voice: 'Голосовое', circle: 'Кружок', file: use.name || 'Файл' }
-  const where = use.type === 'message' ? `${kinds[use.kind ?? ''] ?? 'Файл'} в чате` : use.type === 'memory' ? 'Фото в «Памяти»' : use.type === 'avatar' ? 'Фото профиля' : use.type === 'gift' ? 'Фото в письме' : 'Наше фото'
+  const where = use.type === 'message' ? `${kinds[use.kind ?? ''] ?? 'Файл'} в чате` : use.type === 'memory' ? 'Фото в «Памяти»' : use.type === 'avatar' ? 'Фото профиля' : use.type === 'winter' ? 'Новогодний подарок' : use.type === 'gift' ? 'Фото в письме' : 'Наше фото'
   return [where, who, day(use.at ?? file.createdAt)].filter(Boolean).join(' · ') + (file.uses.length > 1 ? ` · ещё ${file.uses.length - 1}` : '')
 }
 
@@ -288,6 +289,10 @@ export function AdminScreen({ onClose, onPreviewGift }: { onClose: () => void; o
 
         <Block icon="✉️" title="Подарок" note="Обращение, письмо и подпись, которые она увидит при первом открытии.">
           <GiftEditor onPreview={onPreviewGift} />
+        </Block>
+
+        <Block icon="✦" title="Новогодний подарок" note="Ещё один год с тобой · 2027">
+          <WinterEditor />
         </Block>
 
         <Block icon="💾" title="Резервная копия" note="Один ZIP-архив: переписка, «Память», «Планы», блоки «Наше» и все фото, видео и голосовые.">

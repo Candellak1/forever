@@ -802,3 +802,4 @@
 }
 .memory-recording .memory-record { background: var(--accent); color: var(--canvas); }
 .memory-form button:disabled { opacity: .55; }
+.memory-pending { display:grid; place-items:center; color:var(--muted); opacity:.65 }

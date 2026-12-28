@@ -1,11 +1,11 @@
 import { doneText, finishInput } from './finishInput'
 import { AnimatePresence, motion } from 'motion/react'
 import { useBack } from './back'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DraftPhoto } from './DraftPhoto'
 import { MediaViewer } from '../chat/MediaViewer'
-import { preparePhoto } from '../chat/preparePhoto'
+import { albumPhotos } from './albumPhoto'
 import { useVoiceDraft } from './useVoiceDraft'
 import { VoiceDraftControls } from './VoiceDraftControls'
 import { useAttachment, useObjectUrl } from '../chat/useAttachment'
@@ -113,12 +113,12 @@ function MemoryPhoto({ shot, cover = false, onExpand, onSource }: {
   if (failed) return <button className="polaroid-wait" onClick={retry}>Повторить</button>
   if (!src) return <span ref={ref} className="polaroid-wait" style={near ? undefined : { animationPlayState: 'paused' }} />
   return <>
-    <img src={src} alt="" loading="lazy" draggable={false} />
+    <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />
     {onExpand && <ExpandButton kind="photo" onClick={onExpand} />}
   </>
 }
 
-function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }) {
+const Polaroid = memo(function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: (id: string) => void }) {
   const shots = shotsOf(m)
   const hasMedia = shots.length > 0
   const tilt = [-2.2, 1.6, -1, 2.4, -1.8, 1][i % 6]
@@ -127,12 +127,11 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
       id={`memory-${m.id}`}
       className={`polaroid ${hasMedia ? '' : 'note'} ${shots.length > 1 ? 'stack' : ''}`}
       style={{ rotate: tilt }}
-      onClick={onOpen}
+      onClick={() => onOpen(m.id)}
       initial={{ opacity: 0, y: 20, scale: 0.92 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       whileTap={{ scale: 0.95, rotate: 0 }}
       transition={{ type: 'spring', stiffness: 260, damping: 20, delay: Math.min(i, 8) * 0.04 }}
-      layout
       aria-label={hasMedia ? `${m.text ? m.text + ', ' : ''}${memoryDate(m)}, вложений: ${shots.length}` : undefined}
     >
       <span className="tape" aria-hidden />
@@ -148,7 +147,7 @@ function Polaroid({ m, i, onOpen }: { m: Memory; i: number; onOpen: () => void }
       <span className="polaroid-date">{memoryDate(m)}</span>
     </motion.button>
   )
-}
+})
 
 /** Плеер монтируется только на активном слайде. */
 function ShotCarousel({ shots, album }: { shots: Shot[]; album: Memory }) {
@@ -216,14 +215,14 @@ const MAX_BYTES = 25 * 1024 * 1024
 const playable = ['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'video/mp4', 'video/webm', 'video/quicktime']
 const aliases: Record<string, string> = { 'audio/x-m4a': 'audio/mp4', 'audio/x-wav': 'audio/wav', 'audio/mp3': 'audio/mpeg' }
 
-async function prepareMemoryFile(file: File) {
+async function prepareMemoryFile(file: File, photos: ReturnType<typeof albumPhotos>): Promise<Omit<Draft, 'id'>> {
   if (!file.size) throw new Error('В выбранном файле нет данных.')
   if (file.size > MAX_BYTES) throw new Error('Размер каждого файла — до 25 МБ.')
-  if (file.type.startsWith('image/')) return preparePhoto(file)
+  if (file.type.startsWith('image/')) return photos.prepare(file)
   const mime = file.type.split(';')[0]
   const type = aliases[mime] ?? mime
   if (!playable.includes(type)) throw new Error('Выбери фото, видео MP4, MOV, WebM или звук MP3, M4A, WAV, OGG, WebM.')
-  return file.slice(0, file.size, type)
+  return { blob: file.slice(0, file.size, type) }
 }
 
 function DraftPlayer({ blob }: { blob: Blob }) {
@@ -232,14 +231,14 @@ function DraftPlayer({ blob }: { blob: Blob }) {
   return src && kind !== 'photo' ? <div className="memory-review"><Playback kind={kind} src={src} /></div> : null
 }
 
-type Draft = { id: number; blob: Blob }
+type Draft = { id: number; blob: Blob; preview?: Blob }
 
 function MemoryEditor({ album, onClose, onSaved }: { album?: Memory; onClose: () => void; onSaved: (id: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const nextId = useRef(0)
   const [files, setFiles] = useState<Draft[]>([])
   const [review, setReview] = useState<number | null>(null)
-  const saved = album ? shotsOf(album) : []
+  const saved = useMemo(() => album ? shotsOf(album) : [], [album])
   const count = saved.length + files.length
   const [text, setText] = useState(album?.text ?? '')
   const [date, setDate] = useState(album?.date ?? localDate())
@@ -252,7 +251,9 @@ function MemoryEditor({ album, onClose, onSaved }: { album?: Memory; onClose: ()
   const endDate = period && end !== date ? end : undefined
   const unchanged = album && !files.length && text.trim() === album.text && date === album.date && endDate === album.endDate
   const [busy, setBusy] = useState(false)
-  const [preparing, setPreparing] = useState(false)
+  const batch = useRef<AbortController | null>(null)
+  useEffect(() => () => batch.current?.abort(), [])
+  const [preparing, setPreparing] = useState(0)
   const [upload, setUpload] = useState(0)
   const [error, setError] = useState('')
   const voice = useVoiceDraft(blob => {
@@ -260,27 +261,37 @@ function MemoryEditor({ album, onClose, onSaved }: { album?: Memory; onClose: ()
     setFiles(list => [...list, { id, blob }])
     setReview(id)
   }, setError)
-  const locked = busy || preparing || voice.seconds !== null
+  const locked = busy || preparing > 0 || voice.seconds !== null
   const canSave = !locked && !dateError && !unchanged && (count > 0 || !!text.trim())
   const preview = files.find(item => item.id === review)
   const choose = async (selected: File[]) => {
     if (!selected.length || locked) return
-    setPreparing(true)
-    setReview(null)
+    if (batch.current) return
+    const controller = batch.current = new AbortController()
+    const photos = albumPhotos(controller.signal)
     const room = MAX_SHOTS - count
+    const queue = selected.slice(0, room)
+    setPreparing(queue.length)
+    setReview(null)
     setError(selected.length > room ? `В альбоме может быть до ${MAX_SHOTS} файлов. Остальные можно добавить в новое воспоминание.` : '')
-    const added: Draft[] = []
-    for (const file of selected.slice(0, room)) {
-      if (!input.current) return
-      try {
-        const blob = await prepareMemoryFile(file)
-        added.push({ id: nextId.current++, blob })
-      } catch (e) {
-        setError(e instanceof Error && e.message ? e.message : 'Не удалось открыть файл')
+    try {
+      for (const file of queue) {
+        if (controller.signal.aborted) break
+        try {
+          const item = await prepareMemoryFile(file, photos)
+          if (controller.signal.aborted) break
+          const id = nextId.current++
+          setFiles(list => [...list, { id, ...item }])
+        } catch (e) {
+          if (controller.signal.aborted) break
+          setError(e instanceof Error && e.message ? e.message : 'Не удалось открыть файл')
+        }
+        setPreparing(left => left - 1)
       }
+    } finally {
+      photos.stop()
+      batch.current = null
     }
-    setFiles(list => [...list, ...added])
-    setPreparing(false)
   }
   const save = async () => {
     finishInput()
@@ -299,7 +310,7 @@ function MemoryEditor({ album, onClose, onSaved }: { album?: Memory; onClose: ()
   return (
     <Sheet title={album ? 'Дополнить альбом' : 'Новое воспоминание'} onClose={onClose}>
       <div className="memory-form">
-        {count === 0 ? (
+        {count === 0 && !preparing ? (
           <button className="memory-pick" disabled={locked} onClick={() => input.current?.click()}>
             <span>
               <Icon name="memory" size={30} />
@@ -316,12 +327,12 @@ function MemoryEditor({ album, onClose, onSaved }: { album?: Memory; onClose: ()
                   {n === 0 && <small className="memory-cover">Обложка</small>}
                 </span>
               ))}
-              {files.map(({ id, blob }, index) => {
+              {files.map(({ id, blob, preview }, index) => {
                 const n = saved.length + index
                 const kind = memoryKind(blob)
                 return (
-                  <motion.span key={id} className="memory-shot" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} layout>
-                    {kind === 'photo' ? <DraftPhoto blob={blob} alt={`Фото ${n + 1}`} /> : (
+                  <motion.span key={id} className="memory-shot" initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: .18 }}>
+                    {kind === 'photo' ? <DraftPhoto blob={preview ?? blob} alt={`Фото ${n + 1}`} /> : (
                       <button className="memory-inspect" disabled={locked} aria-label={`${labels[kind]} ${n + 1}`} aria-pressed={review === id} onClick={() => setReview(review === id ? null : id)}>
                         <MediaArt kind={kind} />
                       </button>
@@ -331,18 +342,22 @@ function MemoryEditor({ album, onClose, onSaved }: { album?: Memory; onClose: ()
                   </motion.span>
                 )
               })}
-              {count < MAX_SHOTS && (
+              {Array.from({ length: preparing }, (_, n) =>
+                <span key={'pending-' + n} className="memory-shot memory-pending" aria-hidden="true"><Icon name="memory" size={24} /></span>)}
+              {count + preparing < MAX_SHOTS && (
                 <button type="button" className="memory-shot add" disabled={locked} onClick={() => input.current?.click()} aria-label="Добавить ещё файлы">
                   <Icon name="plus" size={24} />
                 </button>
               )}
             </div>
-            <small className="memory-capacity">В альбоме {count} из {MAX_SHOTS} · до 25 МБ на файл</small>
+            <small className="memory-capacity" role="status">{preparing
+              ? `Подготовка файлов · осталось ${preparing}`
+              : `В альбоме ${count} из ${MAX_SHOTS} · до 25 МБ на файл`}</small>
             {preview && <DraftPlayer key={preview.id} blob={preview.blob} />}
           </>
         )}
         <input hidden ref={input} type="file" accept="image/*,video/*,audio/*" multiple disabled={locked} onChange={(e) => { const selected = Array.from(e.target.files ?? []); e.target.value = ''; void choose(selected) }} />
-        {count < MAX_SHOTS && <VoiceDraftControls voice={voice} disabled={locked} beforeStart={() => setReview(null)} />}
+        {count + preparing < MAX_SHOTS && <VoiceDraftControls voice={voice} disabled={locked} beforeStart={() => setReview(null)} />}
         <label className="memory-field">
           <span>Подпись</span>
           <textarea disabled={busy} {...doneText} rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Например, выходные у моря" />
@@ -465,7 +480,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   )
 }
 
-export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
+export function MemorySection({ onOpenGift, onWinter }: { onOpenGift: () => void; onWinter?: () => void }) {
   const chat = useChat()
   const saved = useRef<string | null>(null)
   const revealSaved = () => {
@@ -477,12 +492,12 @@ export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
   const [editor, setEditor] = useState<{ album?: Memory } | null>(null)
   const [openId, setOpenId] = useState<string>()
   const open = chat.memories.find(m => m.id === openId)
-  const items = [...chat.memories].sort((a, b) =>
-    (b.endDate ?? b.date).localeCompare(a.endDate ?? a.date) || b.createdAt - a.createdAt)
+  const items = useMemo(() => [...chat.memories].sort((a, b) =>
+    (b.endDate ?? b.date).localeCompare(a.endDate ?? a.date) || b.createdAt - a.createdAt), [chat.memories])
   return (
     <div className="page memory-page">
       <PageHead title="Память" sub="Общие альбомы, заметки и важные даты." />
-      <div className="memory-top">
+      <div className={onWinter ? "memory-top with-winter" : "memory-top"}>
         <motion.button className="memory-gift pane" onClick={onOpenGift} whileTap={{ scale: 0.97 }}>
           <GiftBox width={78} />
           <span>
@@ -490,6 +505,10 @@ export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
             <small>Открыть ещё раз</small>
           </span>
         </motion.button>
+        {onWinter && <motion.button className="ny-memory memory-gift pane" onClick={onWinter} whileTap={{ scale: .97 }}>
+          <span className="ny-souvenir" aria-hidden="true">✦</span>
+          <span><b>Ещё один год с тобой</b><small>Новый год · 2027</small></span>
+        </motion.button>}
         <motion.button className="memory-add" onClick={() => setEditor({})} whileTap={{ scale: 0.95 }}>
           <Icon name="plus" size={26} />
           <span>Новый альбом</span>
@@ -513,7 +532,7 @@ export function MemorySection({ onOpenGift }: { onOpenGift: () => void }) {
       ) : (
         <div className="memory-grid">
           {items.map((m, i) => (
-            <Polaroid key={m.id} m={m} i={i} onOpen={() => setOpenId(m.id)} />
+            <Polaroid key={m.id} m={m} i={i} onOpen={setOpenId} />
           ))}
           <button type="button" className="memory-another" onClick={() => setEditor({})}>
             <Icon name="plus" size={24} /> Ещё воспоминание

@@ -11,7 +11,7 @@ from fake_voice import install_mic
 from synthetic_video import record_clip
 
 with server_for([]) as (base, keys), sync_playwright() as pw:
-    browser = pw.webkit.launch() if os.getenv('WEBKIT') else pw.chromium.launch(executable_path=os.getenv('CHROME_BIN'))
+    browser = pw.webkit.launch(executable_path=os.getenv('WEBKIT_BIN')) if os.getenv('WEBKIT') else pw.chromium.launch(executable_path=os.getenv('CHROME_BIN'))
     errors = []
 
     def client(index, width, theme):
@@ -87,6 +87,8 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
     a.get_by_role('button', name='Ещё воспоминание').click()
     picker.set_input_files([photo, photo, video, audio, photo])
     expect(a.locator('.memory-shot img')).to_have_count(3)
+    a.wait_for_function("""() => [...document.querySelectorAll('.memory-shot img')].every(img =>
+        img.naturalWidth > 0 && img.naturalWidth <= 288 && img.naturalHeight === img.naturalWidth)""")
     a.get_by_label('Убрать фото 2').click()
     a.locator('.memory-form textarea').fill('Летний день')
     a.get_by_role('button', name='Период').click()

@@ -98,12 +98,21 @@ self.addEventListener('push', event => {
     }))
     return
   }
-  event.waitUntil(self.registration.showNotification('Forever', {
-    body: test ? 'Тестовое уведомление' : body,
-    icon: '/icons/forever-launch-192.png',
-    data: { tab },
-    ...(test ? { tag: 'forever-push-test' } : {}),
-  }))
+  event.waitUntil((async () => {
+    await self.registration.showNotification('Forever', {
+      body: test ? 'Тестовое уведомление' : body,
+      icon: '/icons/forever-launch-192.png',
+      data: { tab, shownAt: Date.now() },
+      ...(test ? { tag: 'forever-push-test' } : {}),
+    })
+    // A delayed push can arrive after the read receipt. No IDs or text in this signal.
+    if (!test && tab === 'chat') {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const client of windows) {
+        if (client.visibilityState === 'visible') client.postMessage({ type: 'forever-chat-notification' })
+      }
+    }
+  })())
 })
 
 self.addEventListener('notificationclick', event => {

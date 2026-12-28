@@ -347,6 +347,7 @@ let openChatViews = 0
 let visibleSection: string | null = null
 export function trackPushSection(section: string | null) {
   visibleSection = section
+  if (section === 'chat' && openChatViews) markRead()
 }
 let pushDeviceId: string | null = null
 
@@ -361,7 +362,25 @@ export function trackPushDevice(id: string | null) {
 
 export function observeOpenChat() {
   openChatViews++
-  return () => { openChatViews-- }
+  const resume = () => {
+    if (document.hidden || visibleSection !== 'chat') return
+    const socket = ws
+    if (!socket || !connected(socket)) return
+    // A backgrounded tab may still show the last cached page. Read after catch-up.
+    void sync(socket).then(() => {
+      if (connected(socket) && openChatViews) markRead()
+    }).catch(() => undefined)
+  }
+  const push = (event: MessageEvent) => {
+    if (event.data?.type === 'forever-chat-notification') resume()
+  }
+  document.addEventListener('visibilitychange', resume)
+  navigator.serviceWorker?.addEventListener('message', push)
+  return () => {
+    openChatViews--
+    document.removeEventListener('visibilitychange', resume)
+    navigator.serviceWorker?.removeEventListener('message', push)
+  }
 }
 
 function acknowledgeVisibleEvent(socket: WebSocket, messageId: string, tab: string) {
@@ -442,6 +461,7 @@ function connect() {
     if (data.type === 'push-check') acknowledgeVisibleEvent(socket, data.token, data.tab)
     if (data.type === 'typing') set({ partnerTyping: data.on === true })
     if (data.type === 'touch') receiveTouch(data.on === true)
+    if (data.type === 'winter-wishes') window.dispatchEvent(new Event('forever:winter-wishes'))
     if (data.type === 'shared') applyShared(data)
     if (data.type === 'favorites') acceptFavorites(data.favorites)
     if (data.type === 'paused') set({ paused: data.on === true })
@@ -553,7 +573,7 @@ type Sender = typeof senders[number]
 let authReady = false
 let latestQueuedAt = 0
 
-function accountScope() {
+export function accountScope() {
   return profileScope ??= key && crypto.subtle
     ? pushSubscriptionId('forever-outbox:' + key)
     : Promise.resolve('')
@@ -862,16 +882,37 @@ export const togglePin = (id: string) =>
     },
   )
 
+// Do not clear calls, test alerts, other sections or pushes that arrived
+// while an earlier read was in flight. Older workers only stored the tab.
+async function dismissChatAlerts(through: number) {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration()
+    if (!registration?.getNotifications) return
+    for (const alert of await registration.getNotifications()) {
+      if (alert.tag || alert.data?.tab !== 'chat') continue
+      const shown = alert.data.shownAt ?? ('timestamp' in alert ? Number(alert.timestamp) : 0)
+      if (shown > through) continue
+      alert.close()
+    }
+  } catch { /* Notification access is optional and may be revoked. */ }
+}
+
 export function markRead() {
+  if (document.hidden || visibleSection !== 'chat' || !openChatViews || !state.historyReady) return
+  const through = Date.now()
   // The server sends only an ID and sequence for messages hidden from this profile.
   const unread = (m: ChatMsg) => !m.hidden && m.author !== state.me.id && !m.readBy.includes(state.me.id)
-  if (!state.historyReady || !state.messages.some(unread)) return
+  if (!state.messages.some(unread)) {
+    if (state.mode === 'server' && state.connection === 'online') void dismissChatAlerts(through)
+    return
+  }
   if (state.mode === 'demo') {
     set({ messages: state.messages.map(m => unread(m) ? { ...m, readBy: [...m.readBy, state.me.id] } : m) })
     persistDemo()
     return
   }
-  void api('/api/read', { method: 'POST', body: JSON.stringify({ upTo: lastSeq }) }).catch(() => undefined)
+  void api('/api/read', { method: 'POST', body: JSON.stringify({ upTo: lastSeq }) })
+    .then(() => dismissChatAlerts(through)).catch(() => undefined)
 }
 
 let partnerActivityTimer = 0
@@ -1209,7 +1250,7 @@ export async function deleteBox(id: string) {
 
 // ——— Админ-панель владельца ———
 export type AdminStatus = { paused: boolean; messages: number; memories: number; media: number; mediaBytes: number; lastBackupAt: number | null; autoBackupAt: number | null; autoBackups: number; storage: 'supabase' | 'disk' }
-export type FileUse = { type: 'message' | 'memory' | 'avatar' | 'gift' | 'box'; id?: string; kind?: MsgKind; author?: string; at?: number; name?: string }
+export type FileUse = { type: 'message' | 'memory' | 'avatar' | 'gift' | 'winter' | 'box'; id?: string; kind?: MsgKind; author?: string; at?: number; name?: string }
 export type AdminFile = { id: string; type: string; size: number; owner: string; createdAt: number | null; uses: FileUse[] }
 export const adminFiles = () => api<{ files: AdminFile[] }>('/api/admin/files').then((r) => r.files)
 export const deleteAdminFile = (id: string) => api(`/api/admin/files/${id}`, { method: 'DELETE' })
@@ -1269,3 +1310,15 @@ export async function backupLink() {
   const { url } = await api<{ url: string }>('/api/admin/backup', { method: 'POST', body: '{}' })
   return url
 }
+
+export const winterApi = <T>(admin = false, body?: unknown) => api<T>(
+  admin ? '/api/admin/winter' : body ? '/api/winter/wish' : '/api/winter',
+  body ? { method: admin ? 'PUT' : 'POST', body: JSON.stringify(body) } : {},
+)
+export const presentWinter = async (revision: number, reply?: string, defer = false) => {
+  await api('/api/admin/winter/present', { method: 'POST', body: JSON.stringify({ revision, reply, defer }) })
+  window.dispatchEvent(new Event('forever:winter-wishes'))
+}
+export const uploadWinter = (blob: Blob, operation: string) => api<{ mediaId: string }>('/api/media', {
+  method: 'POST', body: blob, headers: { 'content-type': blob.type.split(';')[0], 'x-forever-operation': operation },
+})

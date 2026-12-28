@@ -23,7 +23,10 @@
 }
 .attachment-dialog:has(.camera-stage)::backdrop { backdrop-filter:blur(24px); }
 .camera-stage { width:min(100%, 55dvh); margin:auto; }
-.camera-stage .video-frame { filter:drop-shadow(0 0 2px var(--accent)) drop-shadow(0 8px 24px #40183322); }
+/* Keep the shadow on a static silhouette instead of filtering every camera frame. */
+.camera-stage .camera-shadow { position:absolute; inset:0; filter:drop-shadow(0 0 2px var(--accent)) drop-shadow(0 8px 24px #40183322); }
+.camera-shadow > div { height:100%; background:#31202d; }
+.camera-stage .video-frame-content { position:relative; }
 .camera-shapes { grid-template-columns: repeat(6,1fr); gap:2px; }
 .camera-shapes button { background:transparent; font-size:0; align-content:center; border-radius:50%; }
 .camera-shapes svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:.055; }
@@ -115,7 +118,7 @@
 .live .circle-bubble { width:min(220px,57vw); }
 .gallery-grid:not(:has(.gallery-tile)) .lens { grid-column:span 3; }
 .attachment-dialog[open]:has(.screen-light) { background:white; color:#322334; }
-.screen-light .video-frame { filter:drop-shadow(0 0 24px #30233255); }
+.screen-light .camera-shadow { filter:drop-shadow(0 0 24px #30233255); }
 .attachment-dialog:has(.screen-light) :is(.attachment-head button,.camera-shapes button) { color:#59384c; }
 .live .bubble:has(.watching) { max-width:100%; }
 .live .circle-bubble.watching { width:min(90vw, 56dvh, 440px); max-width:100%; }

@@ -1,0 +1,75 @@
+.ny-lens.to-house .ny-room { transform:translate3d(-4%, -14%, 53cqh); transition:transform 1.15s cubic-bezier(.5,0,.2,1) }
+.ny-lens.to-house { transition:opacity .94s .16s }
+.ny-sky-mark {
+  pointer-events:none; position:absolute; width:min(76cqw,49.4cqh);
+  left:50%; top:24.5%; transform:translate(-50%,-50%);
+  filter:drop-shadow(0 0 4px #ffcd8e) drop-shadow(0 0 17px #e86c55aa);
+}
+.ny-final[data-scene=house] {
+  background:linear-gradient(180deg,#170b2133,#260e22bf 36%,#210c1ab8 69%,#250d24cc);
+  animation:ny-shelter 1.22s both;
+}
+.ny-final[data-scene=house] .ny-inner {
+  padding-inline:6%; padding-top:calc(var(--top) + clamp(58px,8cqh,94px));
+  gap:clamp(7px,1.8cqh,20px); animation:ny-rise 1s .45s both;
+}
+.ny-final .ny-pair { position:relative; gap:4px; place-content:center; align-items:center }
+.ny-final .ny-pair::before,.ny-final .ny-pair::after {
+  content:"✦"; font-size:15px; color:#ffdf9a; margin-inline:12px; text-shadow:0 0 12px orange;
+}
+.ny-final .ny-pair span {
+  width:clamp(59px,10.6cqh,100px); height:auto; aspect-ratio:1;
+  background:radial-gradient(ellipse at 30% 10%,#a25c65,#4c193c);
+  border:2px solid #ffe2a6; box-shadow:0 0 0 4px #471730,0 0 0 5px #ffdf967a,0 0 43px #ff984454;
+}
+.ny-final .ny-pair span+span { margin:0 }
+.ny-pair i {
+  position:absolute; left:50%; top:74%; translate:-50% -50%; border-radius:50%;
+  font:20px/32px Georgia; color:#ffdf9f; width:34px; background:#9e3855; border:1px solid;
+}
+.ny-final[data-scene=house] h2 { font-size:clamp(32px,min(10cqw,5.1cqh),55px); text-shadow:0 2px 14px #230619 }
+.ny-final .ny-farewell {
+  font:400 clamp(15.5px,min(4.44cqw,2.24cqh),21px)/1.44 Lora,serif;
+  color:#fff9eb; max-width:35ch; text-wrap:balance; text-shadow:0 1px 5px #16091c,0 0 17px #1f071a;
+}
+.ny-final .ny-whisper { margin:0; color:#ffddac; font-size:15px }
+.ny-final .ny-hold { padding:5px 24px 12px; background:radial-gradient(ellipse,#fca65550,transparent 71%); transition:scale .45s }
+.ny-final .ny-hold:active { scale:1.13 }
+.ny-final .ny-hold svg { margin:0; width:clamp(75px,12cqh,132px) }
+.ny-final .ny-hold:active svg { filter:drop-shadow(0 0 12px #ffce63) drop-shadow(0 0 28px #ff785ead) }
+.ny-final[data-scene=end] {
+  background:linear-gradient(transparent 35%,#240e1e17 52%,#1b0b1c88 62%,#1e0a1df5 90%);
+}
+.ny-final[data-scene=end] .ny-inner {
+  margin:auto 0 0; padding:43cqh 6% calc(var(--foot) + clamp(16px,5cqh,70px));
+}
+.ny-curtain { display:grid; justify-items:center; gap:clamp(10px,2.3cqh,28px); width:100% }
+.ny-final[data-scene=end] h2 {
+  margin:0; color:#fff3d3; font-size:clamp(30px,min(10.3cqw,5.8cqh),61px);
+  text-shadow:0 3px 12px #300718,0 0 24px #f7a45895; line-height:1.08;
+}
+.ny-curtain .ny-declaration { font:500 clamp(26px,min(7.5cqw,4.2cqh),43px)/1.11 Caveat,cursive; color:#ffe4cc; animation:ny-rise 1.3s .8s both }
+.ny-declaration svg { display:inline-block; width:1.04em; height:.51em; vertical-align:-.025em }
+.ny-curtain .ny-gold { margin:1cqh 0 0; min-height:46px; animation:ny-offer .85s 8.95s both }
+.ny-share-info { color:#ffe5cf; max-width:38ch; font-size:14px; text-wrap:balance; animation:ny-offer .85s 8.6s both }
+@keyframes ny-offer {
+  0% { opacity:0; transform:translateY(12px); visibility:hidden }
+  100% { opacity:1; transform:none; visibility:visible }
+}
+@keyframes ny-shelter { 0%,35% { opacity:0 } 100% { opacity:1 } }
+@media (prefers-reduced-motion:reduce) {
+  .ny-lens.to-house .ny-room { transform:none }
+}
+@container (height < 680px) {
+  .ny-final[data-scene=house] .ny-inner { padding-block:calc(var(--top) + 52px) calc(var(--foot) + 5px); gap:6px }
+  .ny-final .ny-farewell { font-size:15px; line-height:1.32 }
+  .ny-final .ny-pair span { width:48px }
+  .ny-final .ny-hold svg { width:66px }
+  .ny-final .ny-whisper { font-size:13px }
+  .ny-curtain .ny-gold { padding-block:9px }
+}
+.ny-leave { position:absolute; inset:0; display:grid; place-items:center; background:#150818c9 }
+.ny-leave section { width:min(91%,390px); padding:30px 18px 18px; border-radius:26px; background:#35182c; border:1px solid #ffc39e70 }
+.ny-leave h2 { font:italic 29px Lora,serif }
+.ny-leave p { margin:15px auto 24px; max-width:32ch }
+.ny-leave button { display:flex; margin:4px auto }
