@@ -1,15 +1,11 @@
 import { WinterEditor } from './winter/Editor'
-import { doneField, doneText, finishInput } from './finishInput'
 import { motion } from 'motion/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { DraftPhoto } from './DraftPhoto'
-import { preparePhoto } from '../chat/preparePhoto'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useAttachment } from '../chat/useAttachment'
-import { adminFiles, adminStatus, backupLink, deleteAdminFile, renewLink, resetGift, saveGift, setPaused, snapshotNow, useChat, type AdminFile, type AdminStatus } from '../data/chat'
+import { adminFiles, adminStatus, backupLink, deleteAdminFile, renewLink, setPaused, snapshotNow, useChat, type AdminFile, type AdminStatus } from '../data/chat'
 import { MediaViewer } from '../chat/MediaViewer'
 import { Icon } from '../ui/Icons'
 import { useBack } from './back'
-import { giftLetter } from './giftLetter'
 import './admin.css'
 
 // Управление Forever — только у владельца (тот, кто дарит). Сервер проверяет это сам,
@@ -26,121 +22,6 @@ function Block({ icon, title, note, children }: { icon: string; title: string; n
       {note && <p className="set-note">{note}</p>}
       <div className="admin-card pane">{children}</div>
     </section>
-  )
-}
-
-function GiftPhoto({ mediaId }: { mediaId: string }) {
-  const { src } = useAttachment({ mediaId })
-  return src ? <img src={src} alt="Фото в письме" /> : <span className="admin-photo-wait" />
-}
-
-function GiftEditor({ onPreview }: { onPreview: () => void }) {
-  const { gift } = useChat()
-  // Без письма из админки редактор показывает письмо по умолчанию — его и видит она.
-  const shown = gift?.letter.length ? gift : giftLetter
-  const [title, setTitle] = useState(shown.title)
-  const [lead, setLead] = useState(shown.lead)
-  const [letter, setLetter] = useState(shown.letter.join('\n\n'))
-  const [signature, setSignature] = useState(shown.signature)
-  const [confirmReset, setConfirmReset] = useState(false)
-  const [photo, setPhoto] = useState<Blob | null>(null)
-  const [photoId, setPhotoId] = useState(gift?.photoMediaId)
-  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
-  const [error, setError] = useState('')
-  const input = useRef<HTMLInputElement>(null)
-  const paragraphs = letter.split(/\n\s*\n/).map((p) => p.trim().replace(/\s*\n\s*/g, ' ')).filter(Boolean)
-  const chars = paragraphs.join(' ').length
-
-  const save = async () => {
-    finishInput()
-    setError('')
-    if (!paragraphs.length) return setError('Напиши хотя бы один абзац письма')
-    setState('saving')
-    try {
-      const saved = await saveGift({ title: title.trim(), lead: lead.trim(), letter: paragraphs, signature: signature.trim(), photo: photo ?? (photoId ? undefined : null), photoMediaId: photoId })
-      setPhoto(null)
-      setPhotoId(saved.photoMediaId)
-      setState('saved')
-      window.setTimeout(() => setState('idle'), 2200)
-    } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : 'Не получилось сохранить')
-      setState('idle')
-    }
-  }
-
-  return (
-    <div className="admin-form">
-      <label className="admin-field">
-        <span>Обращение на коробочке и в письме</span>
-        <input {...doneField} value={title} maxLength={80} placeholder="Для тебя" onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label className="admin-field">
-        <span>Строчка под обращением</span>
-        <input {...doneField} value={lead} maxLength={300} placeholder="Открой, когда будешь готова ♡" onChange={(e) => setLead(e.target.value)} />
-      </label>
-      <label className="admin-field">
-        <span>Письмо <small>абзацы через пустую строку</small></span>
-        <textarea {...doneText} rows={10} value={letter} onChange={(e) => setLetter(e.target.value)} placeholder={'Первый абзац…\n\nВторой абзац…'} />
-        <small className={`admin-count ${chars > 1400 ? 'long' : ''}`}>
-          {paragraphs.length} абз. · {chars} знаков{chars > 1400 ? ' — длинновато для одного экрана, но прокрутка есть' : ' · лучше всего 600–1200'}
-        </small>
-      </label>
-      <label className="admin-field">
-        <span>Подпись</span>
-        <input {...doneField} value={signature} maxLength={80} placeholder="Твоя подпись" onChange={(e) => setSignature(e.target.value)} />
-      </label>
-      <div className="admin-photo">
-        {photo ? <DraftPhoto blob={photo} alt="Фото в письме" /> : photoId ? <GiftPhoto mediaId={photoId} /> : null}
-        <div>
-          <button type="button" className="pill-btn small ghost" onClick={() => input.current?.click()}>
-            {photo || photoId ? 'Другое фото' : 'Добавить фото в письмо'}
-          </button>
-          {(photo || photoId) && <button type="button" className="quiet-link" onClick={() => { setPhoto(null); setPhotoId(undefined) }}>Без фото</button>}
-        </div>
-        <input hidden ref={input} type="file" accept="image/*" onChange={async (e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (!file) return
-          try {
-            const blob = await preparePhoto(file, 1400)
-            setPhoto(blob)
-          } catch {
-            setError('Не удалось открыть фото')
-          }
-        }} />
-      </div>
-      {error && <p className="set-error" role="alert">{error}</p>}
-      <div className="admin-actions">
-        <button type="button" className="pill-btn" disabled={state === 'saving'} onClick={() => void save()}>
-          {state === 'saving' ? 'Сохраняем…' : state === 'saved' ? 'Сохранено ♡' : 'Сохранить письмо'}
-        </button>
-        <button type="button" className="pill-btn ghost" onClick={onPreview}>
-          <Icon name="play" size={16} /> Посмотреть, как увидит она
-        </button>
-      </div>
-      {gift?.letter.length ? (
-        confirmReset ? (
-          <div className="admin-confirm">
-            <p>Вернуть письмо по умолчанию? Текст из админки удалится.</p>
-            <div className="admin-actions">
-              <button type="button" className="quiet-link" onClick={() => setConfirmReset(false)}>Отмена</button>
-              <button type="button" className="pill-btn small" onClick={() => void resetGift().then(() => {
-                setTitle(giftLetter.title)
-                setLead(giftLetter.lead)
-                setLetter(giftLetter.letter.join('\n\n'))
-                setSignature(giftLetter.signature)
-                setPhoto(null)
-                setPhotoId(undefined)
-                setConfirmReset(false)
-              }, () => setError('Не получилось сбросить'))}>Сбросить</button>
-            </div>
-          </div>
-        ) : (
-          <button type="button" className="quiet-link" onClick={() => setConfirmReset(true)}>Сбросить на письмо по умолчанию</button>
-        )
-      ) : <p className="set-note">Сейчас показывается письмо по умолчанию.</p>}
-      <p className="set-note">Письмо хранится только на сервере Forever и открывается по личным ссылкам. В Git его нет.</p>
-    </div>
   )
 }
 
@@ -235,7 +116,7 @@ function LinkResult({ link, onDone }: { link: string; onDone: () => void }) {
   )
 }
 
-export function AdminScreen({ onClose, onPreviewGift }: { onClose: () => void; onPreviewGift: () => void }) {
+export function AdminScreen({ onClose }: { onClose: () => void }) {
   useBack(true, onClose)
   const chat = useChat()
   const [status, setStatus] = useState<AdminStatus | null>(null)
@@ -286,10 +167,6 @@ export function AdminScreen({ onClose, onPreviewGift }: { onClose: () => void; o
       </header>
       <div className="settings-scroll">
         <p className="set-note admin-intro">Видно только тебе. {chat.partner.name} этого раздела не видит.</p>
-
-        <Block icon="✉️" title="Подарок" note="Обращение, письмо и подпись, которые она увидит при первом открытии.">
-          <GiftEditor onPreview={onPreviewGift} />
-        </Block>
 
         <Block icon="✦" title="Новогодний подарок" note="Ещё один год с тобой · 2027">
           <WinterEditor />

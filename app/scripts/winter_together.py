@@ -42,6 +42,9 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
 
     click('Настройки')
     click('Управление Forever')
+    headings = page.locator('.admin-block h2')
+    expect(headings.first).to_contain_text('Новогодний подарок')
+    expect(page.get_by_role('heading', name='Подарок', exact=True)).to_have_count(0)
     click('Открыть мастерскую')
     editor = page.locator('.ny-editor')
     for i in range(4):
@@ -109,6 +112,7 @@ with server_for([]) as (base, keys), sync_playwright() as pw:
         fresh = window(who)
         click('Память', fresh)
         expect(fresh.locator('.memory-gift')).to_have_count(1)
+        expect(fresh.locator('.memory-gift')).to_contain_text('Первый подарок')
         expect(fresh.locator('.ny-memory, .ny')).to_have_count(0)
         fresh.context.close()
     print('Draft only in owner workshop, no gift in either Memory before archiving OK')
