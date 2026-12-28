@@ -31,6 +31,10 @@ export async function encodePhoto(image: HTMLImageElement, maxSide: number, crop
   context.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height)
   // Encoding a new image copies pixels and discards the original EXIF and location data.
   return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Не удалось подготовить фото.')), 'image/jpeg', 0.9)
+    canvas.toBlob(blob => {
+      canvas.width = canvas.height = 0
+      if (blob) resolve(blob)
+      else reject(new Error('Не удалось подготовить фото.'))
+    }, 'image/jpeg', 0.9)
   })
 }

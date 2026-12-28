@@ -1,3 +1,4 @@
+import { oneYearLater } from './wish-time.mjs'
 import { available, winterDraft, winterMedia, winterView, yearStats } from './winter.mjs'
 import { preview, forgetPreview } from './preview.mjs'
 // Сервер Forever для двоих: личные ссылки, переписка, реакции, медиа и обновления через WebSocket.
@@ -422,11 +423,13 @@ route('GET', /^\/api\/winter$/, async (req, res) => {
   const g = db.winter
   if (!available(g, now)) return send(res, 200, { gift: null, checkAfter: g?.scheduled ? g.openAt - now : undefined })
   if (!g.stats) await save({ winter: { ...g, stats: yearStats(db, g.offset, now) } })
-  send(res, 200, { gift: winterView(db.winter, now) })
+  const gift = winterView(db.winter, now)
+  send(res, 200, { gift, checkAfter: gift.wishesAt ? gift.wishesAt - now : undefined })
 })
 
 adminRoute('GET', /^\/api\/admin\/winter$/, async (req, res) => {
   const { reply: _reply, ...draft } = db.winter ?? {}
+  if (draft.wishesAt > Date.now()) draft.wish = ''
   send(res, 200, { draft, locked: available(db.winter), stats: draft.stats ?? yearStats(db, draft.offset) })
 })
 
@@ -442,14 +445,39 @@ adminRoute('PUT', /^\/api\/admin\/winter$/, async (req, res, me) => {
   send(res, 200, { draft: winter, locked: false, stats: yearStats(db, winter.offset) })
 })
 
-route('POST', /^\/api\/winter\/wish$/, async (req, res, me) => {
-  const { wish } = await readJson(req, 4096)
+// A shared-screen showing stays private until the owner explicitly archives it.
+adminRoute('POST', /^\/api\/admin\/winter\/present$/, async (req, res) => {
+  const { revision, reply, defer = false } = await readJson(req, 4096)
   const g = db.winter
-  if (isOwner(me) || !available(g) || Date.now() >= g.unlockAt) return send(res, 403, { error: 'Капсула недоступна' })
+  if (!g || g.revision !== revision || g.scheduled)
+    return send(res, 409, { error: 'Черновик изменился или вручение уже назначено. Открой мастерскую заново.' })
+  if (!g.album.length || !g.notes.length || !g.letter || !g.wish)
+    return send(res, 400, { error: 'Добавь кадр, записку, письмо и желание' })
+  if (reply != null && (typeof reply !== 'string' || !reply.trim() || reply.length > 500))
+    return send(res, 400, { error: 'Проверь второе желание' })
+  if (typeof defer !== 'boolean' || (defer && !reply)) return send(res, 400, { error: 'Проверь срок открытия желаний' })
+  const now = Date.now()
+  const winter = { ...g, together: true, scheduled: true, openAt: now,
+    wishesAt: defer ? oneYearLater(now, g.offset) : undefined,
+    stats: yearStats(db, g.offset), reply: reply?.trim(), revision: revision + 1 }
+  await save({ winter })
+  broadcast({ type: 'winter-wishes' })
+  send(res, 200, { ok: true })
+})
+
+route('POST', /^\/api\/winter\/wish$/, async (req, res, me) => {
+  const { wish, defer = false } = await readJson(req, 4096)
+  const g = db.winter
+  if (isOwner(me) || !available(g)) return send(res, 403, { error: 'Желание пока недоступно' })
   if (typeof wish !== 'string' || !wish.trim() || wish.length > 500) return send(res, 400, { error: 'Напиши желание' })
-  if (g.reply && g.reply !== wish.trim()) return send(res, 409, { error: 'Желание уже запечатано' })
-  if (!g.reply) await save({ winter: { ...g, reply: wish.trim() } })
-  send(res, 200, { sealed: true })
+  if (typeof defer !== 'boolean') return send(res, 400, { error: 'Проверь срок открытия желаний' })
+  if (g.reply && (g.reply !== wish.trim() || !!g.wishesAt !== defer)) return send(res, 409, { error: 'Желание уже загадано' })
+  if (!g.reply) {
+    await save({ winter: { ...g, reply: wish.trim(), wishesAt: defer ? oneYearLater(Date.now(), g.offset) : undefined } })
+    broadcast({ type: 'winter-wishes' })
+  }
+  const { wishes, wishesAt } = winterView(db.winter)
+  send(res, 200, { wishes, wishesAt })
 })
 
 adminRoute('PUT', /^\/api\/admin\/gift$/, async (req, res, me) => {
@@ -1199,7 +1227,7 @@ async function sendBackup(req, res, token) {
   try {
     // Ключи ссылок и адреса push-подписок в копию не попадают.
     const { keys: _keys, push: _push, favorites: _favorites, ...data } = db
-    if (data.winter && Date.now() < data.winter.unlockAt) data.winter = { ...data.winter, reply: undefined }
+    if (data.winter && !available(data.winter)) data.winter = { ...data.winter, reply: undefined }
     await zip.add('forever.json', Buffer.from(JSON.stringify({ exportedAt: Date.now(), members: config.members.map(publicMember), ...data }, null, 1)))
     for (const [id, media] of Object.entries(data.media ?? {})) {
       // Пропавший файл не ломает всю копию: его просто нет в архиве.

@@ -1,3 +1,4 @@
+import { NextOpening } from './winter/NextOpening'
 import { useWinter } from './winter/model'
 import { Winter } from './winter/Winter'
 import { doneField, finishInput } from './finishInput'
@@ -20,7 +21,7 @@ import { MemorySection, saveMessageToMemory } from './Memory'
 import { PlansSection } from './Plans'
 import { SettingsScreen } from './Settings'
 import { Sky } from './Sky'
-import { usePrefs } from './prefs'
+import { usePrefs, type Prefs } from './prefs'
 import { HomeUpdate } from './UpdateCards'
 import { useAppUpdate } from './useAppUpdate'
 import { InfinityMark, Wordmark } from '../brand/Brand'
@@ -50,6 +51,11 @@ function notificationTab(value: unknown): TabId | null {
 }
 
 export function App() {
+  const prefs = usePrefs()
+  return <NextOpening><House prefs={prefs} /></NextOpening>
+}
+
+function House({ prefs }: { prefs: Prefs }) {
   const params = new URLSearchParams(location.search)
   // ?first=1 или #first — показать первое открытие заново (для проверки).
   const forceFirst = params.get('first') === '1' || location.hash === '#first'
@@ -62,10 +68,14 @@ export function App() {
   useBack(Boolean(settings), () => setSettings(false))
   const [firstSplash, setFirstSplash] = useState(false)
   const [landed, setLanded] = useState(false)
-  const prefs = usePrefs()
   const chat = useChat()
   const winter = useWinter(chat.mode === 'server' && chat.connection === 'online', chat.me.id,
     stage === 'main' && tab === 'home' && !settings && !chat.admin && !chat.paused)
+  useEffect(() => {
+    const home = () => { setSettings(false); setTab('home'); setFirstSplash(true); setStage('splash') }
+    window.addEventListener('forever:winter-home', home)
+    return () => window.removeEventListener('forever:winter-home', home)
+  }, [])
   const lastMessage = useMemo(() => {
     if (tab !== 'home') return null
     const m = chat.messages.findLast((x) => !x.hidden && !x.deleted)
@@ -150,7 +160,7 @@ export function App() {
   return (
     <>
       {winter.open && winter.gift && <Winter gift={winter.gift} storage={winter.storage}
-        onSeal={winter.seal} onClose={() => winter.show(false)}
+        onReveal={winter.reveal} onClose={() => winter.show(false)}
         onDone={() => { winter.show(false); setTab('home'); setFirstSplash(true); setStage('splash') }} />}
       <AnimatePresence>{stage === 'splash' && <SplashScreen key="splash" first={firstSplash} onDone={toMain} />}</AnimatePresence>
       {(stage === 'main' || stage === 'splash') && (

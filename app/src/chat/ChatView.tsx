@@ -309,7 +309,7 @@ function ChatScreen({ onBack, onSaveToMemory, onWallpaper }: ChatProps) {
   }, [visible.length, chat.partnerTyping])
   useEffect(() => {
     if (chat.historyReady) markRead()
-  }, [visible.length, chat.historyReady])
+  }, [visible.length, chat.historyReady, chat.connection])
 
   const onScroll = () => {
     const el = historyRef.current

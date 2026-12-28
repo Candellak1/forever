@@ -64,3 +64,23 @@ test('a running app receives the destination without opening another window', as
     if (tab !== 'chat') assert.equal(delivered.tab, tab)
   }
 })
+
+test('only visible windows are prompted to check a delayed chat alert', async () => {
+  const handlers = {}
+  const signals = []
+  let shown, pending
+  const self = {
+    addEventListener: (type, handler) => { handlers[type] = handler },
+    registration: { showNotification: async (_, options) => { shown = options } },
+    clients: { matchAll: async () => ['hidden', 'visible'].map(visibilityState => ({
+      visibilityState, postMessage: data => signals.push([visibilityState, JSON.stringify(data)]),
+    })) },
+  }
+  runInNewContext(source, { self, URL })
+  for (const data of [{ event: 'memory', tab: 'memory' }, { test: true }, { event: 'text', tab: 'chat' }]) {
+    handlers.push({ data: { json: () => data }, waitUntil: promise => { pending = promise } })
+    await pending
+    assert.ok(Number.isFinite(shown.data.shownAt))
+  }
+  assert.deepEqual(signals, [['visible', '{"type":"forever-chat-notification"}']])
+})

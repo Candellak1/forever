@@ -88,7 +88,14 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         page = browser.new_page(service_workers='block')
         page.set_default_timeout(10000)
         page.add_init_script("""localStorage.setItem('forever.gift.done','1')
+          window.closedAlerts = []
+          window.alerts = [
+            {data:{tab:'chat',shownAt:Date.now()}}, {data:{tab:'chat'}},
+            {data:{tab:'memory'}}, {data:{tab:'plans'}}, {tag:'forever-call'},
+            {tag:'forever-push-test',data:{tab:'chat'}}, {data:{tab:'chat',shownAt:Date.now()+60000}}
+          ].map((item,i)=>({...item,close:()=>closedAlerts.push(i)}))
           Object.defineProperty(navigator.serviceWorker, 'getRegistration', {value: async () => ({
+            getNotifications: async () => alerts.filter((_,i)=>!closedAlerts.includes(i)),
             pushManager: {getSubscription: async () => ({endpoint:'second'})}
           })})""")
         page.goto(base+'/#key='+keys[1])
@@ -115,8 +122,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         page.locator('.pulse-row').get_by_text('Как хорошо, что ты есть').wait_for()
         post(a, 'memories', text=secret)
         page.wait_for_timeout(1500)
+        assert page.evaluate('closedAlerts.length') == 0
+        expect(page.locator('.tabbar .badge')).to_have_text('4')
         page.locator('.tabbar').get_by_text('Чат', exact=True).click()
         page.locator('.history').wait_for()
+        page.wait_for_function('closedAlerts.length === 2')
+        assert page.evaluate('closedAlerts') == [0,1]
         heart.focus()
         sender.keyboard.down('Enter')
         sender.locator('[data-home-heart].active').wait_for()
@@ -130,5 +141,31 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         assert sorted((device, data['event']) for device, data in recent) == [
             ('other','memory'), ('other','mood'), ('other','reaction-added'), ('other','text'), ('second','memory')
         ], recent
+        # A background chat must not consume a new message or dismiss its notification.
+        reads = []
+        page.on('request', lambda request: reads.append(True) if request.url.endswith('/api/read') else None)
+        page.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', {value:true, configurable:true})
+            document.dispatchEvent(new Event('visibilitychange'))
+            alerts.push({data:{tab:'chat',shownAt:Date.now()},close:()=>closedAlerts.push(7)})
+        }""")
+        post(a, 'messages', text='Пока чат свёрнут')
+        page.locator('.history').get_by_text('Пока чат свёрнут', exact=True).wait_for(state='attached')
+        page.wait_for_timeout(200)
+        assert not reads and page.evaluate('closedAlerts') == [0,1]
+        page.route('**/api/read', lambda route: route.fulfill(status=503, json={}))
+        with page.expect_response('**/api/read') as failed:
+            page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+        assert failed.value.status == 503
+        page.wait_for_timeout(200)
+        assert page.evaluate('closedAlerts') == [0,1]
+        page.unroute('**/api/read')
+        page.evaluate("""navigator.serviceWorker.dispatchEvent(new MessageEvent('message',
+              {data:{type:'forever-chat-notification'}}))""")
+        page.wait_for_function('closedAlerts.includes(7)')
+        assert page.evaluate('closedAlerts') == [0,1,7]
+        page.get_by_role('button', name='Назад', exact=True).first.click()
+        expect(page.locator('.tabbar .badge')).to_have_count(0)
+        print('Unread counter, hidden chat, failed receipt, retry and selective dismissal OK')
         browser.close()
         print('Only the visible section on the active subscription suppresses push OK')

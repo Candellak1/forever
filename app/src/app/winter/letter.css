@@ -1,0 +1,189 @@
+.ny .ny-stage:has(.ny-letter) { width:100% }
+.ny-overlay.ny-letter:not(.ny-final) {
+  background:
+    radial-gradient(ellipse at 50% 49%,#994a48 0,#592236 33%,transparent 69%),
+    radial-gradient(ellipse at 50% 100%,#502331,transparent 58%),#1d1023;
+  overflow-x:hidden; backdrop-filter:none; -webkit-backdrop-filter:none;
+}
+.ny-letter .ny-inner {
+  position:relative; isolation:isolate; height:100%; min-height:350px;
+  padding:0; gap:0; grid-template:100% / 100%;
+}
+.ny-letter-lights { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:-1 }
+.ny-letter-lights svg { position:absolute; width:min(40%,40cqh); top:-2%; left:-3% }
+.ny-letter-lights svg + svg { top:auto; left:auto; right:-3%; bottom:-3%; transform:rotate(180deg) }
+.ny-letter-lights g { animation:post-glow 3.8s infinite alternate }
+.ny-letter-lights i {
+  position:absolute; border-radius:50%; width:3px; height:3px; color:#ffcb84;
+  background:currentColor; box-shadow:0 0 7px 1px; animation:post-drift 6s ease infinite alternate;
+}
+.ny-letter-lights i:nth-child(3n) { width:19px; height:19px; filter:blur(7px); color:#ffad5c88 }
+.ny-letter-lights i:nth-child(5n) { border-radius:0; transform:rotate(45deg); width:5px; height:5px }
+@keyframes post-glow { from { opacity:.4 } to { opacity:1 } }
+@keyframes post-drift { from { opacity:.13 } to { opacity:.95; translate:6px -24px } }
+
+/* The flap pivots behind the liner. The note slides between the back and the pocket. */
+.ny-post {
+  position:relative; width:min(81%,60cqh,466px); margin-top:5cqh;
+  display:grid; justify-items:center; gap:clamp(22px,6cqh,62px);
+}
+.ny-post h2 { font-size:clamp(34px,min(11cqw,7cqh),60px); text-shadow:0 2px 24px #ffb76377 }
+.ny-post p { margin:14px auto 0; color:#ffe0c2; font:400 clamp(16px,2.4cqh,19px)/1.5 Lora,serif; max-width:24ch; text-wrap:balance }
+.ny-envelope { display:grid; width:100%; gap:inherit; justify-items:center }
+.ny-post-cover {
+  display:block; position:relative; width:100%; aspect-ratio:400/258; perspective:1100px;
+  border-radius:5px; background:repeating-linear-gradient(45deg,#ffdf9940 0 1px,transparent 1px 9px),linear-gradient(#971d40,#540e26);
+  box-shadow:0 2px 0 #c4855e,0 26px 26px -8px #17051499,0 0 95px #ffb86b55;
+  transform:rotate(-5deg); transition:transform .4s ease;
+}
+.ny-envelope:hover .ny-post-cover { transform:rotate(-2deg) translateY(-2%) }
+.ny-flap,.ny-pocket,.ny-flap span,.ny-flap span::before,.ny-flap span::after { position:absolute; inset:0; width:100%; height:100% }
+.ny-flap { z-index:3; transform-origin:50% 0; filter:drop-shadow(0 4px 3px #8e3f3866) }
+.ny-flap span,.ny-flap span::before,.ny-flap span::after {
+  content:""; clip-path:polygon(0 0,100% 0,52% 57%,50% 58%,48% 57%);
+  background:linear-gradient(165deg,#fff5df,#ffe1b3 52%,#cd835f);
+}
+.ny-flap span::before { background:#bc8549; transform:translateY(-4%) }
+.ny-flap span::after { transform:translateY(-4.6%) }
+.ny-pocket { z-index:2; border-radius:4px }
+.ny-envelope .ny-sprig { z-index:2; width:27%; top:auto; bottom:1%; left:3%; transform:scaleY(-1) }
+.ny-insert {
+  position:absolute; inset:5% 6%; border-radius:3px; background:#fff0d6; color:#b03b4f;
+  display:grid; place-items:center; font:32px Caveat,cursive; outline:1px solid #d5a976; outline-offset:-7px;
+}
+.ny-seal {
+  position:absolute; z-index:4; left:37%; top:34%; width:26%;
+  filter:drop-shadow(1px 5px 3px #63051e66); animation:post-pulse 1.8s ease-in-out infinite;
+}
+.ny-unseal,.ny-mail-number,.ny-mail-heart { display:flex; align-items:center; justify-content:center; gap:13px }
+.ny-unseal { min-height:44px; color:var(--gold); font:italic clamp(19px,3cqh,23px) Lora,serif }
+.ny-unseal::before,.ny-unseal::after,.ny-mail-heart::before,.ny-mail-heart::after {
+  content:""; width:42px; height:1px; background:linear-gradient(90deg,transparent,currentColor);
+}
+.ny-unseal::after,.ny-mail-heart::after { rotate:180deg }
+@keyframes post-pulse { 50% { scale:1.04; filter:drop-shadow(0 4px 4px #63051e66) drop-shadow(0 0 12px #fff095) } }
+.unsealed .ny-seal { animation:post-lift .48s both }
+.unsealed .ny-flap { animation:post-fold .68s .19s both }
+.unsealed .ny-insert { animation:post-rising .59s .58s both }
+.unsealed .ny-post-cover { animation:post-open 1.2s both }
+.unsealed header,.unsealed .ny-unseal { transition:opacity .32s; opacity:0 }
+@keyframes post-lift { 45% { transform:scale(1.25) rotate(12deg) } to { transform:translateY(38%) rotate(32deg) scale(.8); opacity:0 } }
+@keyframes post-fold { 0% { transform:rotateX(0); z-index:3 } 49% { z-index:3 } 50%,100% { z-index:0 } 100% { transform:rotateX(178deg) } }
+@keyframes post-rising { to { transform:translateY(-91%) scale(1.08) } }
+@keyframes post-open { 0% { transform:rotate(-5deg) } 60% { transform:translateY(16%) } 83% { opacity:1 } 100% { transform:translateY(23%); opacity:0 } }
+
+/* Keep the opening and the reading page on the same centre line. */
+.ny-mail {
+  display:grid; grid-template-columns:100%; grid-template-rows:auto minmax(0,1fr) auto; grid-auto-rows:auto;
+  width:min(93%,620px); height:100%; max-height:1050px;
+  padding:calc(var(--top) + 10px) 0 calc(var(--foot) + clamp(10px,2cqh,22px));
+  justify-items:center; gap:clamp(9px,1.9cqh,22px); animation:post-read .61s cubic-bezier(.16,.78,.2,1) both;
+}
+.ny-mail h2 {
+  font-size:clamp(23px,min(6.7cqw,4.6cqh),37px); display:grid; align-items:center; min-height:46px;
+  text-shadow:0 3px 14px #150611;
+}
+.ny-stack-paper {
+  width:100%; height:100%; position:relative; perspective:24000px;
+  border-radius:5px; box-shadow:0 15px 34px #19041188;
+}
+.ny-stack-paper::before,.ny-stack-paper::after {
+  content:""; position:absolute; inset:1px 4px -3px; background:#ddb287; border-radius:4px;
+  box-shadow:0 1px 3px #6b331eaa; transform:rotate(-.85deg);
+}
+.ny-stack-paper::after { transform:rotate(.64deg); background:#ffe0ac }
+.ny-paper,.ny-lifted {
+  --ink-red:#992e48;
+  position:relative; z-index:1; height:100%; width:100%; border-radius:5px;
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto; grid-template-columns:100%;
+  padding:clamp(16px,3cqh,30px) clamp(23px,6.6cqw,51px) clamp(10px,1.65cqh,19px);
+  gap:clamp(8px,2cqh,23px); color:#402332;
+  background:
+    radial-gradient(ellipse at 50% 40%,#fffaf0 10%,#fff4df99 68%,#f5c99577 100%),
+    repeating-linear-gradient(33deg,#fff1db 0 2px,#ffedd2 2px 3px);
+  box-shadow:0 2px 3px #77381577,inset 0 0 28px #d6944530;
+  touch-action:pan-y pinch-zoom; cursor:pointer;
+}
+/* The old sheet stays opaque as it lifts, so two lines of text never overlap. */
+.ny-lifted {
+  position:absolute; inset:0; z-index:2; pointer-events:none; user-select:none;
+  transform-origin:left center; --turn:-1;
+  box-shadow:0 2px 3px #77381577,inset 0 0 28px #d6944530,4px 0 18px #52240833;
+  animation:post-turn .96s cubic-bezier(.38,.04,.22,1) both;
+}
+.ny-lifted.reverse { transform-origin:right center; --turn:1 }
+.ny-lifted::after {
+  content:""; position:absolute; inset:0; border-radius:inherit;
+  background:linear-gradient(90deg,#793d274f,transparent 35%,#fff5ce80 78%,#c47e463d);
+  animation:post-fold-light .96s ease both;
+}
+.ny-lifted.reverse::after { scale:-1 1 }
+.ny-lifted .ny-signature { animation:none }
+.ny-stack-paper:has(.ny-lifted) .ny-paper .ny-page-ink { animation:post-ink .56s .22s ease-in-out both }
+.ny-paper::before,.ny-lifted::before {
+  content:""; pointer-events:none; position:absolute; inset:8px; border:1px solid #c7915399; border-radius:3px;
+  outline:1px solid #dea86552; outline-offset:3px;
+}
+.ny-stack-paper .ny-sprig { width:min(19%,11cqh,88px); top:4px; left:4px }
+.ny-mail-number { color:#8f4e2c; font:italic 16px/1.4 Lora,Georgia,serif; font-variant-numeric:tabular-nums }
+.ny-mail-number::before,.ny-mail-number::after { content:""; width:4px; height:4px; background:#b97e3e; rotate:45deg }
+.ny-letter-body {
+  position:relative; font:400 clamp(17px,min(4.75cqw,2.55cqh),21px)/1.52 Lora,Georgia,serif;
+  text-align:left; white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere; scrollbar-width:thin;
+}
+.ny-page-ink { min-height:100%; display:flex; flex-direction:column; justify-content:center }
+.ny-measure { position:absolute; top:0; width:100%; visibility:hidden; pointer-events:none; contain:layout; height:0; overflow:hidden }
+.ny-sign-size,.ny-signature {
+  display:block; white-space:pre-wrap; text-align:right; color:var(--ink-red); padding:12px 4px 4px;
+  font:500 clamp(26px,4cqh,35px)/1.12 Caveat,cursive;
+}
+.ny-signature { animation:post-sign 1.25s .28s ease both }
+.ny-mail-heart { color:var(--ink-red); font:26px/1 Georgia,serif; gap:7px }
+.ny-mail-heart::before,.ny-mail-heart::after { width:52px; color:#ca8f4d }
+.ny-leaf-nav { display:grid; width:100%; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; min-height:48px }
+.ny-leaf-nav .ny-prev { justify-self:end }
+.ny-leaf-nav .ny-link { justify-self:start }
+.ny-leaf-nav .ny-gold { grid-column:2 }
+.ny-leaf-nav .ny-gold { font-size:16px; padding:13px 28px; min-width:172px; white-space:nowrap; gap:14px }
+.ny-prev { border-radius:50%; width:46px; height:46px; border:1px solid #ffe4c266; background:#210c2066; font-size:23px }
+.ny-leaf-nav .ny-link { color:#ffe9ca; font-size:15px }
+@keyframes post-turn {
+  from { transform:rotateY(0); opacity:1 }
+  82% { opacity:1 }
+  to { transform:rotateY(calc(var(--turn) * 90deg)); opacity:0 }
+}
+@keyframes post-ink { from { opacity:0 } to { opacity:1 } }
+@keyframes post-fold-light { from { opacity:0 } to { opacity:1 } }
+@keyframes post-read { from { opacity:.3; transform:translateY(7%) scale(.8) } }
+@keyframes post-sign { from { clip-path:inset(0 100% 0 0) } to { clip-path:inset(0) } }
+
+.ny-voice {
+  width:100%; padding:2px 16px; font:500 15px var(--font-ui); border-radius:30px;
+  background:#b3546b16; display:flex; gap:11px; align-items:center; color:#9b304b;
+}
+.ny-letter .ny-voice { background:#290e21a6; box-shadow:inset 0 0 0 1px #ffdfab47; color:#ffebcc; max-width:440px }
+.ny-voice small { margin-left:auto; font-variant-numeric:tabular-nums }
+.ny-voice button { min-height:44px; display:flex; align-items:center; gap:6px }
+.ny-voice input[type=range] { min-width:30px; flex:1; height:40px; margin:0; color:inherit; accent-color:currentColor; cursor:pointer }
+
+@container (width < 460px) {
+  .ny-leaf-nav { gap:7px }
+  .ny-leaf-nav .ny-gold { padding-inline:17px; gap:8px; min-width:145px; font-size:15px }
+  .ny-leaf-nav .ny-link { padding-inline:4px; font-size:14px }
+}
+@container (width < 360px) {
+  .ny-leaf-nav { gap:3px }
+  .ny-leaf-nav .ny-gold { padding-inline:13px; font-size:14px }
+  .ny-leaf-nav .ny-gold b { display:none }
+  .ny-leaf-nav .ny-link { font-size:13px }
+}
+@container (height < 570px) {
+  .ny-post { gap:8px; width:min(76%,52cqh); margin-top:7cqh }
+  .ny-post h2 { font-size:29px }
+  .ny-post p { margin-top:5px; font-size:14px }
+  .ny-mail { padding-block:calc(var(--top) + 6px) calc(var(--foot) + 8px); gap:5px }
+  .ny-paper,.ny-lifted { padding-block:11px; gap:5px }
+  .ny-mail-heart { display:none }
+  .ny-letter-body { font-size:16px; line-height:1.4 }
+  .ny-mail .ny-gold { padding-block:10px }
+}

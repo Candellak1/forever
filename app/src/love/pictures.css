@@ -1,0 +1,78 @@
+/* Each local origin is the hinge of a wing, stem, paw or ribbon.
+   No persistent layers or animation objects on resting cards. */
+@media (prefers-reduced-motion: no-preference) {
+  .love-scene[data-play=true] {
+    --settle: cubic-bezier(.22,.62,.3,1);
+    & .sign-pop { animation: sign-pop .65s var(--settle) backwards }
+    & .sign-shine { animation: sign-shine .68s var(--settle) backwards }
+    & .sign-hug { animation: sign-hug .84s var(--settle) backwards }
+    & .sign-wrap { animation: sign-wrap .98s ease-in-out backwards }
+    & .sign-kiss { animation: sign-kiss 1.12s var(--settle) backwards }
+    & .sign-beat { animation: sign-beat 1.68s ease-in-out backwards }
+    & .sign-line { stroke-dasharray:1; animation: sign-draw 1.1s .1s var(--settle) backwards }
+    & .sign-join { animation: sign-join 1s var(--settle) backwards }
+    & .sign-leaf { animation: sign-leaf .81s var(--settle) backwards }
+    & .sign-grow { animation: sign-grow .94s var(--settle) backwards }
+    & .sign-petal { animation: sign-petal .86s .35s var(--settle) backwards }
+    & .sign-sun { animation: sign-sun 1.19s var(--settle) backwards }
+    & .sign-bob { animation: sign-bob .82s var(--settle) backwards }
+    & .sign-letter { animation: sign-letter .9s .22s var(--settle) backwards }
+    & .sign-fly { animation: sign-fly 1.55s var(--settle) backwards }
+    & .sign-flutter { animation: sign-flutter .54s ease-in-out 3 backwards }
+    & .sign-tuck { animation: sign-tuck .97s .14s var(--settle) backwards }
+    & .sign-bounce { animation: sign-bounce 1.24s ease-in-out backwards }
+    & .sign-cheer { animation: sign-cheer 1.24s ease-in-out backwards }
+    & .sign-medal { animation: sign-medal 1.6s var(--settle) backwards }
+    & .sign-flame { animation: sign-flame 1.6s var(--settle) backwards }
+    & .sign-cloud { animation: sign-cloud .72s var(--settle) backwards }
+    & .sign-thought { animation: sign-thought .65s var(--settle) backwards }
+    & .sign-rise { animation: sign-rise .6s var(--settle) backwards }
+    & .sign-light { animation: sign-light .5s ease backwards }
+    & .sign-smoke { animation: sign-smoke .86s var(--settle) backwards }
+  }
+}
+@keyframes sign-pop {
+  0% { transform:translateY(12px) scale(0) }
+  62% { transform:translateY(-2px) scale(1.18) }
+  82% { transform:scale(.95) }
+}
+@keyframes sign-shine {
+  0% { transform:scale(0) rotate(-54deg) }
+  57% { transform:scale(1.35) rotate(9deg) }
+}
+@keyframes sign-hug {
+  0% { transform:translate(-29px,4px) rotate(-6deg) }
+  77% { transform:translateX(3px) }
+}
+@keyframes sign-wrap {
+  0%,24% { opacity:0; transform:translateX(16px) rotate(-54deg) scaleX(.48) }
+  42% { opacity:1 }
+  80% { transform:rotate(6deg) }
+}
+@keyframes sign-kiss {
+  0% { opacity:0; transform:scale(.45) rotate(-16deg) }
+  36% { opacity:1; transform:scale(1.06,.92) }
+  61% { transform:scale(.74,1.18) }
+  79% { transform:scale(1.08,.96) }
+}
+@keyframes sign-beat { 0%,42%,86% { transform:scale(.96) } 22%,65% { transform:scale(1.1) } 29%,72% { transform:scale(1.03) } }
+@keyframes sign-draw { from { stroke-dashoffset:1 } }
+@keyframes sign-join { 0% { transform:translateX(-11px) rotate(-17deg) } 75% { transform:rotate(1deg) } }
+@keyframes sign-leaf { from { transform:rotate(39deg) scale(.05) } }
+@keyframes sign-grow { 0% { transform:scale(.3,.08) } 70% { transform:scale(.97,1.04) } }
+@keyframes sign-petal { from { transform:rotate(24deg) scaleX(.68) } }
+@keyframes sign-sun { from { transform:rotate(-65deg) scale(.36) } 70% { transform:rotate(4deg) scale(1.03) } }
+@keyframes sign-bob { from { opacity:0; transform:translateY(21px) rotate(-9deg) } 70% { transform:translateY(-3px) rotate(2deg) } }
+@keyframes sign-letter { 0% { transform:translateY(43px); opacity:0 } 28% { opacity:1 } 76% { transform:translateY(-5px) } }
+@keyframes sign-fly { 0% { opacity:0; transform:translate(-31px,52px) rotate(31deg) scale(.36) } 55% { opacity:1; transform:translate(5px,-10px) rotate(-12deg) } }
+@keyframes sign-flutter { 46% { transform:scaleX(.34) skewY(-14deg) } }
+@keyframes sign-tuck { 0% { transform:translateY(10px) scaleY(.26) } 71% { transform:scaleY(1.12) } }
+@keyframes sign-bounce { 26%,75% { transform:translateY(-14px) } 51% { transform:translateY(6px) scaleY(.94) } }
+@keyframes sign-cheer { 0%,53% { transform:rotate(-60deg) } 25%,77% { transform:rotate(9deg) } }
+@keyframes sign-medal { 0% { opacity:0; transform:translateY(-55px) rotate(19deg) } 32% { opacity:1; transform:rotate(-10deg) } 57% { transform:rotate(6deg) } 78% { transform:rotate(-3deg) } }
+@keyframes sign-flame { 0% { transform:scale(.4,.1) } 38% { transform:scaleY(1.06) skewX(5deg) } 60% { transform:scaleY(.9) skewX(-5deg) } 80% { transform:skewX(3deg) } }
+@keyframes sign-cloud { from { transform:translate(25px,-13px) } }
+@keyframes sign-thought { from { transform:translateY(30px) scale(.2); opacity:0 } }
+@keyframes sign-rise { from { transform:translateY(14px); opacity:0 } }
+@keyframes sign-light { from { opacity:0 } }
+@keyframes sign-smoke { from { transform:translate(-14px,28px) scale(0); opacity:0 } }

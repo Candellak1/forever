@@ -34,7 +34,7 @@ def check(page, received):
 
 
 with server_for(rows) as (base, keys), sync_playwright() as pw:
-    browser = (pw.webkit.launch() if os.getenv('WEBKIT') else
+    browser = (pw.webkit.launch(executable_path=os.getenv('WEBKIT_BIN')) if os.getenv('WEBKIT') else
                pw.chromium.launch(executable_path=os.getenv('CHROME_BIN')))
     errors = []
     p = browser.new_page(viewport={'width': 375, 'height': 812}, device_scale_factor=3,
@@ -62,6 +62,8 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
             p.wait_for_function("document.documentElement.dataset.theme === 'dark'")
         receive(sign)
         check(p, True)
+        if sign not in ('hands', 'tea', 'miss', 'umbrella'):
+            assert p.locator('.gesture-stage .love-scene').last.get_attribute('data-play') == 'true'
         if sign == 'withyou':
             assert p.locator('.gesture-big-title').last.text_content().split() == ['Я', 'с', 'тобой']
         if sign == 'hands':
@@ -132,6 +134,7 @@ with server_for(rows) as (base, keys), sync_playwright() as pw:
     for sign in ['withyou', 'rainbow', 'thinking', 'cottage']:
         receive(sign)
         assert p.locator('.gesture-burst,.gesture-rays,.gesture-shock').count() == 0
+        assert p.locator('.gesture-stage .love-scene').last.evaluate('el => !el.getAnimations({subtree:true}).length')
         close(p)
     assert not errors, errors
     browser.close()

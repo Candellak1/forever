@@ -5,13 +5,14 @@ import { buzz } from '../app/haptics'
 import { doneField, doneText, finishInput } from '../app/finishInput'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useBack } from '../app/back'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { sendMessage, useChat, type ChatMsg } from '../data/chat'
 import { senderCaption, type ProfileName } from '../data/nameCases'
 import { markSeen, useSeen } from '../data/seen'
 import { Icon } from '../ui/Icons'
 import { gestureById, gestures, openWhenTopics, type Gesture } from './gestures'
+import { LOOP_PATH } from '../brand/Brand'
 import { Scene } from './scenes'
 import { closeGesture, pinsStore, playGesture, readingStore, showStore, togglePin } from './store'
 import './love.css'
@@ -34,7 +35,7 @@ export const GestureOverlay = memo(function GestureOverlay() {
   const sender = show?.from ? senderCaption(show.from) : undefined
   return createPortal(
     <AnimatePresence>
-      {/* Keep one blur and one rotating light field during a crossfade. */}
+      {/* Keep one backdrop and one rotating light field during a crossfade. */}
       {show && (
         <motion.div key="backdrop" className="gesture-backdrop" aria-hidden initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.45 } }}>
           {!reduce && <div className="gesture-rays" />}
@@ -44,24 +45,29 @@ export const GestureOverlay = memo(function GestureOverlay() {
         <motion.div key={show.key} className="gesture-overlay" role="status" aria-label={sender ? `${title}, ${sender}` : title} onClick={closeGesture} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.45 } }}>
           {!reduce && <Shockwave />}
           {!reduce && <Burst glyphs={g.burst} />}
-          <motion.div className="gesture-stage" initial={{ scale: 0.4, y: 40, rotate: -6 }} animate={{ scale: 1, y: 0, rotate: 0 }} transition={{ type: 'spring', stiffness: 170, damping: 13 }}>
+          <motion.div className="gesture-stage" initial={reduce ? false : { scale: 0.4, y: 40, rotate: -6 }} animate={{ scale: 1, y: 0, rotate: 0 }} transition={{ type: 'spring', stiffness: 170, damping: 13 }}>
             <div className="gesture-glow" aria-hidden />
             <Scene id={g.id} play />
           </motion.div>
           <p className="gesture-big-title brand-italic" aria-hidden>
-            {Array.from(title).map((ch, i) => (
-              <motion.span key={i} initial={{ opacity: 0, y: 18, rotate: -8 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ delay: 0.45 + i * 0.035, type: 'spring', stiffness: 260, damping: 18 }}>
-                {ch === ' ' ? ' ' : ch}
-              </motion.span>
+            {Array.from(title.matchAll(/\S+/gu), ({ 0: word, index }) => (
+              <Fragment key={index}>
+                {index > 0 && ' '}
+                <span className="gesture-word">
+                  {Array.from(word, (ch, i) => (
+                    <span key={i} style={{ animationDelay: 450 + (index + i) * 35 + 'ms' }}>{ch}</span>
+                  ))}
+                </span>
+              </Fragment>
             ))}
           </p>
           {phrase && (
-            <motion.p className="gesture-big-phrase" initial={{ opacity: 0, y: 8, filter: 'blur(6px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ delay: 0.9, duration: 0.6 }}>
+            <motion.p className="gesture-big-phrase" initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.9, duration: 0.6 }}>
               {phrase}
             </motion.p>
           )}
           {sender && (
-            <motion.p className="gesture-big-from" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2, duration: 0.5 }}>
+            <motion.p className="gesture-big-from" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2, duration: 0.5 }}>
               {sender}
             </motion.p>
           )}
@@ -130,7 +136,11 @@ function Burst({ glyphs }: { glyphs: string[] }) {
   return (
     <div ref={root} className="gesture-burst" aria-hidden>
       {burstPaths.map((path, i) => (
-        <span key={i} style={{ fontSize: path.size }}>{glyphs[i % glyphs.length]}</span>
+        <span key={i} style={{ fontSize: path.size }}>
+          {glyphs[i % glyphs.length] === '♾️'
+            ? <svg viewBox="0 0 160 110" width="1em"><path d={LOOP_PATH} fill="none" stroke="var(--heart)" strokeWidth="14" strokeLinecap="round" /></svg>
+            : glyphs[i % glyphs.length]}
+        </span>
       ))}
     </div>
   )

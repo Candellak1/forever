@@ -1,0 +1,250 @@
+.ny .ny-stage:has(.ny-wish) { width:100% }
+.ny-overlay.ny-wish:not(.ny-final) {
+  --night:clamp(240px,calc(100cqh - var(--foot) - 394px),min(60cqh,128cqw));
+  --air:clamp(8px,1.8cqh,21px);
+  --night-ink:#1c102f;
+  background:linear-gradient(var(--night-ink) 45%,#29152f 81%,#1d1029);
+  overflow-x:hidden; -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+.ny-wish .ny-inner {
+  position:relative; isolation:isolate; min-height:100%; align-content:start;
+  padding:0 6% calc(var(--foot) + 10px); gap:0;
+  grid-template-rows:var(--night) auto auto;
+}
+.ny-wish-scene {
+  display:grid; width:100cqw; height:var(--night); place-items:center;
+  isolation:isolate; position:relative; grid-template:100% / 100%; pointer-events:none;
+}
+.ny-wish-heart { pointer-events:auto }
+.ny-wish .ny-story-title,.ny-night,.ny-twins,.ny-wish-heart { grid-area:1/1; position:relative }
+.ny-wish :is(.ny-close,.ny-sound) { z-index:2 }
+.ny-wish .ny-story-title { align-self:start; margin-top:calc(var(--top) + clamp(13px,4cqh - var(--top) * .35,55px)); z-index:1; pointer-events:none }
+.ny-wish .ny-story-title h2 {
+  color:#fff1df; font-size:clamp(26px,min(9.4cqw,5.3cqh),58px);
+  text-shadow:0 3px 14px #110c32,0 0 24px #fff0bc47;
+}
+.ny-night {
+  container-type:size; width:100cqw; height:100%; overflow:hidden; z-index:-1; pointer-events:none;
+  background:linear-gradient(#100e29,#372655 61%,#9f557b 69%,#1c102f);
+}
+/* Static paintings baked by scripts/winter/lake.py. Stretch between nearby
+   aspect ratios to keep both banks and the reflection inside the frame. */
+.ny-shore { position:absolute; inset:0; background:url('./lake-portrait.webp') center / 100% 100% }
+@container (aspect-ratio < 2/3) { .ny-shore { background-image:url('./lake-tall.webp') } }
+@container (aspect-ratio > 5/4) { .ny-shore { background-image:url('./lake-wide.webp') } }
+.ny-night::after {
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(transparent 78%,var(--night-ink) 100%);
+}
+.ny-stardust {
+  width:7px; height:11px; position:absolute;
+  clip-path:polygon(50% 0,61% 40%,100% 50%,61% 60%,50% 100%,39% 60%,0 50%,39% 40%);
+  background:#fffad9; animation:ny-polaris 3.2s ease-in-out infinite alternate;
+}
+.ny-meteor {
+  position:absolute; width:24%; height:1px; border-radius:100%;
+  right:4%; top:13%; rotate:-30deg; background:linear-gradient(90deg,#fff1be,transparent);
+  box-shadow:0 0 6px #fff1be6b; opacity:0; animation:ny-shoot 7.3s 1.2s infinite;
+}
+.ny-meteor::before { content:""; display:block; width:4px; height:4px; border-radius:100%; background:#fff6d2; box-shadow:0 0 7px #ffcb71 }
+@keyframes ny-shoot { 0% { opacity:0 } 4% { opacity:1 } 19%,100% { opacity:0; transform:translateX(-270%) } }
+@keyframes ny-polaris { 0%,22% { opacity:.15; transform:scale(.4) } 95%,100% { opacity:1; transform:scale(1.13) } }
+.ny-twins,.ny-wish-heart {
+  width:min(92cqw,calc(var(--night) * .81)); height:calc(var(--night) * .47);
+  position:relative; top:calc(var(--night) * -.074 + var(--top) * .52);
+  color:#ffda92; touch-action:manipulation;
+}
+.ny-wish-heart:active { scale:.97 }
+/* Keep the SVGs on independent layers. Match the 400 × 240 trail's
+   contain fit, with the two centres at (109,74) and (291,74). */
+.ny-stars { display:block; position:absolute; inset:0; container-type:size; pointer-events:none }
+.ny-gem {
+  --unit:min(.25cqw, .416667cqh);
+  width:calc(212 * var(--unit)); position:absolute; translate:-50% -50%;
+  left:calc(50% - 91 * var(--unit)); top:calc(50% - 46 * var(--unit));
+  animation:ny-gem-breathe 3.2s ease-in-out infinite alternate;
+}
+.ny-second { left:calc(50% + 91 * var(--unit)); animation-delay:-1.6s; color:#ffe0e4 }
+.ny-stars .ny-second { transition:opacity .55s, filter .55s }
+.ny-stars[data-lit=false] .ny-second { filter:grayscale(1); opacity:.57; animation:none }
+.ny-stars[data-lit=false] .ny-second > g > circle:first-child { opacity:.26 }
+@keyframes ny-gem-breathe { from { transform:scale(.93); opacity:.86 } to { transform:scale(1.05); opacity:1 } }
+@keyframes ny-wish-appear { from { opacity:0; translate:0 7px } to { opacity:1; translate:none } }
+
+.ny-wish-compose,.ny-wishes {
+  position:relative; width:min(100%,510px); display:grid; grid-template-columns:100%; justify-items:center; gap:var(--air);
+  margin-top:-1.5cqh;
+}
+.ny-wish-copy {
+  max-width:490px; margin:0; text-align:center; text-wrap:balance;
+  font:400 clamp(16px,4.4cqw,23px)/1.44 Lora,serif; color:#fff3e1;
+}
+.ny-wish-field {
+  position:relative; display:grid; width:100%; padding:13px 15px 8px; border-radius:20px;
+  background:linear-gradient(130deg,#30203f,#23132f) padding-box,linear-gradient(145deg,#ffe2ae99,#ffcdd025 55%,#ce9bc68c) border-box;
+  border:1px solid transparent;
+  box-shadow:0 9px 24px #0f092538;
+}
+.ny-wish-field::before {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:linear-gradient(145deg,#b2b4ff1a,transparent 58%,#eb9cbc14);
+}
+.ny-wish-field:focus-within { border-color:#ffda9d; box-shadow:0 0 22px #ffa46225 }
+.ny-wish-field textarea {
+  position:relative; width:100%; min-width:0; display:block; height:clamp(80px,11.8cqh,150px);
+  font:500 clamp(23px,6.6cqw,30px)/1.17 Caveat,var(--font-brand); color:#fff3df;
+  border:none; padding:0 3px; background:none; outline:none; resize:none; caret-color:#ffda9d;
+  scrollbar-color:#f4cba3a1 transparent; scrollbar-width:thin;
+}
+.ny-wish-field textarea::placeholder { opacity:1; color:#dcc4d7 }
+.ny-wish-field span { justify-self:end; color:#e4ccdf; font:400 12px/1.5 var(--font-ui); font-variant-numeric:tabular-nums }
+.ny-wish-compose small { max-width:410px; text-wrap:balance; color:#e1cddf; font:400 14px/1.4 var(--font-ui) }
+.ny-wish-compose [role=alert] { color:#ffd0c4; margin:0 }
+.ny-wish .ny-gold { width:min(100%,330px); min-height:50px; padding:12px 14px; gap:9px }
+.ny-wish .ny-gold:disabled { opacity:.77 }
+.ny-wish .ny-link { color:#ffe3bf; margin-top:6px; font-size:15px }
+.ny-wish button:focus-visible { outline:2px solid #fff3da; outline-offset:3px }
+.ny-wishes { gap:clamp(17px,2.8cqh,36px); margin-bottom:clamp(20px,3.5cqh,44px) }
+.ny-wish:has(.ny-wishes):not(.ny-final) { --night:min(48cqh,117cqw) }
+.ny-wish:not(:has(.ny-wishes,.ny-wish-compose)) .ny-inner { --night:min(64cqh,144cqw) }
+.ny-wishes article { width:100%; --tone:#ffda92; animation:ny-wish-appear .55s backwards }
+.ny-wishes article+article { --tone:#ffbacc; animation-delay:.18s }
+.ny-wishes h3 {
+  display:flex; justify-content:center; align-items:center; gap:12px; color:var(--tone); margin:0 0 9px;
+  font:italic 400 clamp(19px,5.3cqw,24px)/1.2 var(--font-brand);
+}
+.ny-wishes h3::before,.ny-wishes h3::after {
+  content:""; width:clamp(30px,12cqw,84px); height:11px; flex:none;
+  background:radial-gradient(circle at calc(100% - 5px) 50%,var(--tone) 2px,transparent 3px),
+    linear-gradient(90deg,transparent,var(--tone)) left center / calc(100% - 9px) 1px no-repeat;
+}
+.ny-wishes h3::after { rotate:180deg }
+.ny-wishes p {
+  margin:0; white-space:pre-wrap; text-wrap:pretty; color:#fff4e5;
+  font:500 clamp(23px,6.5cqw,30px)/1.15 Caveat,var(--font-brand);
+}
+.ny-wish .ny-inner > .ny-wish-copy { margin:2cqh 0 }
+.ny-wish:has(.ny-wishes) .ny-gold { animation:ny-wish-appear .45s .26s backwards }
+@media (max-height:700px) {
+  .ny-overlay.ny-wish:not(.ny-final) { --night:max(218px,calc(100cqh - var(--foot) - 341px)); --air:8px }
+  .ny-wish .ny-story-title { margin-top:calc(var(--top) + 14px) }
+  .ny-wish-field { padding:9px 12px 6px }
+  .ny-wish .ny-link { margin-top:1px }
+  .ny-wish-copy { font-size:16px }
+  .ny-wish-compose small { font-size:13px }
+  .ny-wish-field textarea { height:73px }
+  .ny-wish:has(.ny-wishes):not(.ny-final) { --night:max(202px,calc(100cqh - var(--foot) - 370px)) }
+  .ny-wishes p { font-size:22px }
+}
+@media (min-width:700px) and (min-aspect-ratio:11/10), (min-width:930px) {
+  .ny-overlay.ny-wish:not(.ny-final) .ny-inner { --night:100cqh; --air:clamp(12px,2.7cqh,30px) }
+  .ny-wish .ny-inner {
+    grid-template-columns:54% 46%; grid-template-rows:1fr auto auto 1fr; padding:0; align-content:center;
+  }
+  .ny-wish-scene { position:sticky; top:0; align-self:start; grid-area:1/1/5/2; width:100%; min-height:0; contain:size }
+  .ny-night { width:100% }
+  .ny-night::after { background:linear-gradient(90deg,transparent 77%,#1c102f 100%),linear-gradient(transparent 84%,#1c102f 100%) }
+  .ny-wish .ny-story-title { margin:10cqh 4% 0 0; width:92% }
+  .ny-wish .ny-story-title h2 { font-size:clamp(32px,min(6cqw,7.3cqh),72px) }
+  .ny-twins,.ny-wish-heart { top:-6cqh; left:-2%; width:min(48cqw,79cqh); height:45cqh }
+  .ny-wish-compose,.ny-wishes,.ny-wish .ny-inner > .ny-wish-copy { grid-area:2/2; width:min(84%,510px); margin-top:0; padding-top:58px }
+  .ny-wish .ny-inner > :is(.ny-link,.ny-gold) { grid-area:3/2; margin-bottom:52px }
+  .ny-wish-field textarea { height:clamp(110px,21cqh,230px) }
+  .ny-wish-copy { font-size:clamp(17px,1.8cqw,24px) }
+}
+@media (min-width:700px) and (max-height:550px) {
+  .ny-overlay.ny-wish:not(.ny-final) .ny-inner { --air:9px }
+  .ny-wish-compose,.ny-wishes,.ny-wish .ny-inner > .ny-wish-copy { width:87%; padding-top:40px }
+  .ny-wish .ny-inner > :is(.ny-link,.ny-gold) { margin-bottom:10px }
+  .ny-wish-field textarea { height:68px; font-size:22px }
+  .ny-wish .ny-gold { min-height:44px; padding:9px 14px }
+  .ny-wishes { gap:12px; margin-bottom:15px }
+  .ny-wishes h3 { font-size:19px; margin-bottom:5px }
+  .ny-wishes p { font-size:22px }
+}
+@media (max-width:699px) and (max-height:480px) {
+  .ny-overlay.ny-wish:not(.ny-final) { --night:195px }
+}
+.ny-overlay.ny-wish[data-keyboard]:not(.ny-final) { --air:8px; --night:0px; background:#1c102f }
+.ny-wish[data-keyboard] .ny-inner { display:flex; flex-direction:column; padding:8px 7% 0; justify-content:safe center }
+.ny-wish[data-keyboard] :is(.ny-wish-scene,.ny-wish-copy,.ny-close,.ny-sound) { display:none }
+.ny-wish[data-keyboard] .ny-wish-compose { width:min(100%,510px); padding:0; margin:0 }
+.ny-wish[data-keyboard] .ny-wish-field textarea { height:clamp(60px,22dvh,115px) }
+.ny-wish[data-keyboard] .ny-inner > button.ny-link { margin:0 }
+
+/* The sky fills the viewport while the two trails are drawing. */
+.ny-wish-scene[data-drawing=true] {
+  --journey:4.25s;
+  --rest-x:50%;
+  --rest-y:calc(42.6% + var(--top) * .52);
+  --rest-width:min(92cqw,calc(var(--night) * .81));
+  --rest-height:calc(var(--night) * .47);
+}
+.ny-wish:has([data-drawing=true]) { overflow:hidden }
+.ny-wish-scene[data-drawing=true] ~ :is(.ny-wishes,.ny-gold) { visibility:hidden; animation:none }
+.ny-wish-scene[data-drawing=true] ~ .ny-wishes article { animation:none }
+.ny-wish-scene[data-drawing=true] .ny-story-title { animation:ny-sky-title var(--journey) both }
+.ny-wish-scene[data-drawing=true] .ny-wish-heart {
+  position:absolute; translate:-50% -50%;
+  left:var(--rest-x); top:var(--rest-y); width:var(--rest-width); height:var(--rest-height);
+  animation:ny-join var(--journey) cubic-bezier(.27,.03,.19,1) both;
+}
+.ny-wish-scene[data-drawing=true] .ny-gem { animation:ny-gem-light var(--journey) both }
+.ny-wish .ny-night-full {
+  position:absolute; inset:0 auto auto 0; width:100cqw; height:100cqh; z-index:0;
+  animation:ny-night-open var(--journey) ease-in-out both;
+}
+.ny-night-full::after { background:linear-gradient(#11092352,transparent 58%,#160d2bbc 98%) }
+.ny-night-full .ny-meteor { display:none }
+.ny-skip-stars {
+  position:absolute; width:max-content; white-space:nowrap; left:50cqw; translate:-50% 0; top:calc(100cqh - var(--foot) - 74px);
+  pointer-events:auto; min-height:46px; padding:0 20px; font-size:15px; color:#ffe7bd;
+  text-shadow:0 1px 5px #1a0818; animation:ny-skip-fade var(--journey) both;
+}
+@keyframes ny-join {
+  0%,100% { transform:translate3d(0,0,0) scale(1) }
+  17%,82% { transform:translate3d(var(--shift-x),var(--shift-y),0) scale(var(--magnify)) }
+}
+@keyframes ny-night-open { 0%,100% { opacity:0 } 15%,82% { opacity:1 } }
+@keyframes ny-sky-title { 0%,100% { opacity:1 } 9%,88% { opacity:0 } }
+@keyframes ny-skip-fade { 0%,100% { opacity:0 } 18%,80% { opacity:1 } }
+@keyframes ny-gem-light {
+  0%,100% { transform:scale(1) }
+  17% { transform:scale(.79) }
+  33% { transform:scale(.68) }
+  37% { transform:scale(1.13) }
+  46%,65% { transform:scale(.65) }
+  71% { transform:scale(.85) }
+  82% { transform:scale(.72) }
+}
+@media (min-width:700px) and (min-aspect-ratio:11/10), (min-width:930px) {
+  .ny-wish-scene[data-drawing=true] {
+    --rest-x:48%; --rest-y:44%; --rest-width:min(48cqw,79cqh); --rest-height:45cqh;
+  }
+}
+
+.ny-wish-heart:disabled { opacity:1; pointer-events:none }
+.ny-wish:has(.ny-wish-choice,.ny-sealed):not(.ny-final) {
+  --night:clamp(210px,calc(100cqh - var(--foot) - 300px),60cqh);
+}
+.ny-wish-choice,.ny-sealed { gap:clamp(14px,2.4cqh,26px); margin-bottom:2.5cqh }
+.ny-wish-choice { --tone:#fff0d6 }
+.ny-wish-choice:not([inert]) { animation:ny-wish-appear .48s backwards }
+.ny-wish-choice h3 { font-size:clamp(23px,min(7.5cqw,4.2cqh),34px); margin:0 }
+.ny-wish-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; width:min(100%,410px) }
+.ny-wish-options button {
+  --glow:#ffcb86; --tint:#ffb5581f; --edge:#ffd69e9c;
+  display:grid; justify-items:center; align-content:center; gap:9px;
+  min-height:clamp(80px,11.8cqh,110px); padding:10px 2px; color:#fff5e3;
+  font:500 clamp(14px,4cqw,18px)/1.25 var(--font-ui); border-radius:20px;
+  border:1px solid var(--edge);
+  background:radial-gradient(ellipse at 50% 0%,var(--tint),transparent 82%),#ffffff06;
+  transition:transform .18s,background-color .18s;
+}
+.ny-wish-options button+button { --glow:#ffc3d5; --tint:#ff8baa21; --edge:#ffc3d599 }
+.ny-wish-options svg { width:29px; fill:none; stroke:var(--glow); stroke-width:1.55; stroke-linecap:round; stroke-linejoin:round }
+.ny-wish-options button:active { transform:scale(.97); background-color:var(--tint) }
+.ny-wish-choice small,.ny-sealed small { color:#e4ccdf; font:400 14px/1.45 var(--font-ui); text-wrap:balance }
+.ny-sealed h3 { font-size:clamp(16px,4.6cqw,21px) }
+.ny-sealed h3::before,.ny-sealed h3::after { width:min(7cqw,38px) }
+.ny-sealed time { color:#ffda92 }

@@ -15,21 +15,37 @@ export function winterDraft(body, media, owner, now = Date.now()) {
     return id
   }
   if (!Array.isArray(body.album) || body.album.length > 24 || !Array.isArray(body.notes) || body.notes.length > 24) throw new Error('Можно добавить до 24 кадров и 24 записок')
-  const album = body.album.map(row => {
+  const album = body.album.map((row, i) => {
     const kind = row?.kind === 'video' ? 'video' : 'image'
     const mediaId = file(row?.mediaId, kind)
     if (!mediaId) throw new Error('Не хватает файла')
-    return { kind, mediaId, caption: text(row.caption, 240) }
+    const paired = row.paired === true
+    const previous = body.album[i - 1]
+    if (paired && (!previous || previous.paired || previous.kind === 'video')) throw new Error('В паре первым должно быть отдельное фото')
+    const seconds = row.previewSeconds
+    if (seconds != null && (kind !== 'video' || !Number.isInteger(seconds) || seconds < 1 || seconds > 60)) throw new Error('Проверь длину отрывка')
+    const zoomPercent = row.zoomPercent
+    if (zoomPercent != null && (kind !== 'video' || !Number.isInteger(zoomPercent) || zoomPercent < 100 || zoomPercent > 150)) throw new Error('Проверь масштаб видео')
+    return { kind, mediaId, caption: text(row.caption, 240), label: text(row.label, 80), paired, previewSeconds: seconds,
+      ...(zoomPercent != null && { zoomPercent }) }
   })
   const openAt = Number.isSafeInteger(body.openAt) && body.openAt > 0 && body.openAt < 4102444800000 ? body.openAt : 0
   const offset = Number.isInteger(body.offset) && Math.abs(body.offset) <= 840 ? body.offset : 0
-  const date = new Date(openAt - offset * 60000)
-  date.setUTCFullYear(date.getUTCFullYear() + 1)
+  const yearLines = body.yearLines ?? []
+  if (!Array.isArray(yearLines) || yearLines.length > 6) throw new Error('В истории можно оставить до шести фраз')
+  const yearStart = text(body.yearStart, 10)
+  if (yearStart && (!/^\d{4}-\d{2}-\d{2}$/.test(yearStart) || !Number.isFinite(Date.parse(yearStart)) ||
+    new Date(yearStart).toISOString().slice(0, 10) !== yearStart || yearStart >= '2027-01-01')) {
+    throw new Error('Проверь дату начала вашей истории')
+  }
   const gift = {
-    scheduled: body.scheduled === true, openAt, offset, unlockAt: date.getTime() + offset * 60000,
+    yearLines: yearLines.map(line => text(line, 80)).filter(Boolean), yearStart,
+    scheduled: body.scheduled === true, openAt, offset,
     greeting: text(body.greeting, 80), letter: text(body.letter, 6000), signature: text(body.signature, 80),
-    finale: text(body.finale, 450), wish: text(body.wish, 500), notes: body.notes.map(n => text(n, 300)).filter(Boolean),
+    finale: text(body.finale, 450), fireworksTitle: text(body.fireworksTitle, 80), fireworksMessage: text(body.fireworksMessage, 80),
+    wish: text(body.wish, 500), notes: body.notes.map(n => text(n, 300)).filter(Boolean),
     album, voice: file(body.voice, 'audio'), music: file(body.music, 'audio'),
+    albumTitle: text(body.albumTitle, 80), albumReveal: text(body.albumReveal, 80), albumFuture: text(body.albumFuture, 240),
   }
   if (gift.scheduled && openAt <= now) throw new Error('Укажи будущее время вручения')
   if (gift.scheduled && !(gift.album.length && gift.notes.length && gift.letter && gift.wish)) throw new Error('Добавь кадр, записку, письмо и желание')
@@ -54,6 +70,7 @@ export function yearStats(db, offset = 0, now = Date.now()) {
 
 export function winterView(g, now = Date.now()) {
   if (!available(g, now)) return null
-  const { wish, reply, ...rest } = g
-  return { ...rest, sealed: !!reply, wish: '', wishes: now >= g.unlockAt ? [wish, reply].filter(Boolean) : undefined }
+  const { wish, reply, wishesAt, ...rest } = g
+  if (reply && wishesAt > now) return { ...rest, wish: '', wishesAt }
+  return { ...rest, wish: '', wishes: reply ? [wish, reply] : undefined }
 }

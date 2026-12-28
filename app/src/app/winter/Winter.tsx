@@ -1,50 +1,74 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react'
 import { useChat } from '../../data/chat'
 import { ProfileAvatar } from '../../ui/ProfileAvatar'
+import { LOOP_PATH } from '../../brand/Brand'
 import { coverPage } from '../coverage'
 import { useBack } from '../back'
 import { buzz } from '../haptics'
-import { Album, Letter, Notes, Recap, Wish } from './Stories'
-import { Exterior } from './Camera'
-import { useAsset, toys, type Assets, type Gift, type Scene, type Toy } from './model'
-import room from './room.webp'
+import { Album } from './Album'
+import { Year } from './Year'
+import { Notes } from './Notes'
+import { Letter } from './Letter'
+import { Wish } from './Wish'
+import { Exterior, Signature } from './Camera'
+import { Lights } from './Lights'
+import { useAlbumBuffer, useScreenAwake } from './viewing'
+import { useAsset, toys, type Assets, type Gift, type Scene, type Toy, type WishResult } from './model'
 import './winter.css'
+import './album.css'
+import './notes.css'
+import './wish.css'
+import './letter.css'
+import './finale.css'
+import { SoundCue, useCue, useScore } from './score'
+
+const sceneStyles = { album: 'ny-overlay ny-album', stats: 'ny-overlay ny-year', notes: 'ny-overlay ny-notes', wish: 'ny-overlay ny-wish', letter: 'ny-overlay ny-letter' }
+export type WinterPreview = boolean | 'house' | keyof typeof sceneStyles
 
 type Props = {
-  gift: Gift; assets?: Assets; storage?: string; preview?: boolean
-  onClose: () => void; onDone: () => void; onSeal?: () => void
+  gift: Gift; assets?: Assets; storage?: string; preview?: WinterPreview
+  onArchive?: (reply?: string, defer?: boolean) => Promise<void>
+  onClose: () => void; onDone: () => void; onReveal?: (result: WishResult) => void
 }
 const styleAt = (x: number, y: number) => ({ left: x + '%', top: y + '%' })
-const lights = [[50,16.3],[39,25],[60,26],[47,34],[28,42],[55,45],[77,39],[19,53],[51,59],[82,56],[17,65],[36,69],[72,70],[61,22]]
 const ease = [.2, .75, .25, 1] as const
 const prompts = {
   album: 'Помнишь эти мгновения? Листай, чтобы увидеть их снова.',
-  stats: 'За этими цифрами — наши разговоры, улыбки и долгие «ну всё, пока».',
-  notes: 'В каждой записке спрятано то, что мне хочется сказать тебе.',
-  letter: 'Эти строки я написал только для тебя.',
 }
 const guidance: Record<Toy, string> = {
   album: 'В розовом шаре с картинкой — наш альбом.',
-  stats: 'Бирюзовый шар помнит, сколько мы говорили в этом году.',
+  stats: 'В бирюзовом шаре со снежинкой спрятана наша история.',
   notes: 'В золотом шаре тебя ждут маленькие записки.',
   letter: 'Видишь конверт? Я кое-что написал тебе.',
   wish: 'Осталось загадать желание. Найди звезду на ёлке.',
   house: 'Коснись домика, чтобы заглянуть внутрь.',
 }
-const storyTitles = { album: 'Наши кадры', stats: 'Наш 2026 год', notes: 'Баночка записок', letter: 'Письмо тебе', wish: 'Две звезды' }
+const storyTitles = { album: 'Наши кадры', stats: 'Наш 2026 год', notes: 'Баночка записок' }
 
 function progress(storage?: string): Toy[] {
   try {
     const saved = storage && localStorage.getItem(storage)
     if (!saved) return []
     const ids = JSON.parse(saved)
-    return Array.isArray(ids) ? toys.slice(0, 5).map(t => t[0]).filter(id => ids.includes(id)) : []
+    if (!Array.isArray(ids)) return []
+    const opened = toys.map(t => t[0]).filter(id => ids.includes(id))
+    return opened.length === toys.length ? opened : opened.filter(id => id !== 'house')
   } catch { return [] }
 }
 
+function Declaration({ text }: { text: string }) {
+  // Both the emoji and the mathematical symbol use the same path as the fireworks.
+  return <p className="ny-declaration">{text.split(/([♾∞][\uFE0E\uFE0F]?)/u).map((part, i, parts) =>
+    i % 2 ? <svg key={i} role="img" aria-label="Бесконечность" viewBox="4 18 152 74">
+      <path d={LOOP_PATH} fill="none" stroke="currentColor" strokeWidth="10" strokeLinecap="round" />
+    </svg> : i < parts.length - 1 ? part.replace(/ $/, '\u00a0') : part
+  )}</p>
+}
+
 function Heart({ finish }: { finish: () => void }) {
+  const cue = useCue()
   const started = useRef(0)
   const frame = useRef(0)
   const fill = useRef<SVGRectElement>(null)
@@ -56,6 +80,7 @@ function Heart({ finish }: { finish: () => void }) {
   }
   function hold() {
     if (started.current) return
+    cue('pulse')
     started.current = performance.now()
     let beat = 0
     function step(now: number) {
@@ -74,23 +99,38 @@ function Heart({ finish }: { finish: () => void }) {
   }} onPointerUp={stop} onPointerCancel={stop} onContextMenu={e => e.preventDefault()} onClick={e => { if (!e.detail) finish() }}>
     <span className="ny-ripple" aria-hidden />
     <svg viewBox="0 0 110 105" aria-hidden>
-      <defs><clipPath id="ny-heart"><path d="M55 98C49 94 6 65 6 33C6 3 39 -2 55 21C71 -2 104 3 104 33C104 65 61 94 55 98Z" /></clipPath></defs>
-      <g clipPath="url(#ny-heart)"><rect width="110" height="105" fill="#ee89a54f" /><rect ref={fill} width="110" y="100" height="106" fill="#ffa1b5" /></g>
+      <defs><linearGradient id="ny-heart-light" x2="0" y2="1">
+        <stop stopColor="#fff8b6" /><stop offset=".33" stopColor="#ffba68" /><stop offset="1" stopColor="#ef4b70" />
+      </linearGradient><clipPath id="ny-heart"><path d="M55 98C49 94 6 65 6 33C6 3 39 -2 55 21C71 -2 104 3 104 33C104 65 61 94 55 98Z" /></clipPath></defs>
+      <g clipPath="url(#ny-heart)"><rect width="110" height="105" fill="#ee89a54f" /><rect ref={fill} width="110" y="100" height="106" fill="url(#ny-heart-light)" /></g>
       <path d="M55 98C49 94 6 65 6 33C6 3 39 -2 55 21C71 -2 104 3 104 33C104 65 61 94 55 98Z" stroke="#ffd8cd" strokeWidth="2" fill="none" />
       <path d="M17 33q1-12 13-15" stroke="#fff9" strokeWidth="5" strokeLinecap="round" fill="none" />
     </svg>
   </button>
 }
 
-export function Winter({ gift, storage, assets, preview = false, onClose, onDone, onSeal }: Props) {
+export function Winter({ gift, storage, assets, preview = false, onClose, onDone, onReveal, onArchive }: Props) {
   const { me, partner, admin } = useChat()
   const [seen, mark] = useState(() => progress(storage))
-  const [scene, set] = useState<Scene>(() => seen.length ? 'tree' : 'cabin')
-  const [sealed, seal] = useState(!!gift.sealed)
+  const [scene, set] = useState<Scene>(() => typeof preview === 'string' ? preview : seen.length ? 'tree' : 'cabin')
+  const [previewWishes, setPreviewWishes] = useState<WishResult & { reply: string }>()
+  const [wishDraft, writeWish] = useState('')
+  const result = preview ? previewWishes : gift
   const [menu, list] = useState(false)
   const [hint, tell] = useState(false)
-  const [auto, advance] = useState<'sealed' | 'house' | null>(null)
-  const [sound, enable] = useState(false)
+  const [narrating, setNarrating] = useState(false)
+  const [filmSound, setFilmSound] = useState(false)
+  const [exitCheck, askExit] = useState(false)
+  const [saving, wait] = useState(false)
+  const [archiveError, fail] = useState('')
+  async function finish() {
+    if (!onArchive) return onDone()
+    if (saving) return
+    wait(true)
+    fail('')
+    try { await onArchive(previewWishes?.reply, !!previewWishes?.wishesAt) }
+    catch (e) { fail((e as Error).message); wait(false) }
+  }
   const music = useAsset(gift.music, assets)
   const player = useRef<HTMLAudioElement>(null)
   const focus = useRef<HTMLDivElement>(null)
@@ -100,15 +140,19 @@ export function Winter({ gift, storage, assets, preview = false, onClose, onDone
   const entering = scene === 'entry'
   const inside = scene !== 'cabin' && !final
   const story = scene === 'album' || scene === 'stats' || scene === 'notes' || scene === 'letter' || scene === 'wish'
-  const suggestion = toys.find(t => !seen.includes(t[0]))?.[0] ?? 'house'
+  const titleBreak = gift.albumTitle?.indexOf('. ') ?? -1
+  const suggestion = toys.find(([id]) => id !== 'house' && !seen.includes(id))?.[0]
   const target = story ? toys[index] : null
   const roomStyle = {
-    backgroundImage: 'url(' + room + ')',
     '--pan-x': target ? (50 - target[2]) * .94 + '%' : '0%',
     '--pan-y': target ? (50 - target[3]) * .94 + '%' : '0%',
   } as CSSProperties
-  const locked = seen.length < 5
-  const quiet = (scene === 'letter' && !!gift.voice) || (scene === 'album' && gift.album.some(shot => shot.kind === 'video'))
+  const locked = !!suggestion
+  const quiet = (scene === 'letter' && narrating) || (scene === 'album' && filmSound)
+
+  const { buffer, warm } = useAlbumBuffer(gift, assets, scene === 'cabin' || scene === 'tree')
+  useScreenAwake(scene !== 'cabin' && scene !== 'end' && !exitCheck)
+  const { sound, enable, cue, start, active } = useScore(scene, quiet, !!gift.music)
 
   useLayoutEffect(coverPage, [])
   useLayoutEffect(() => {
@@ -131,74 +175,108 @@ export function Winter({ gift, storage, assets, preview = false, onClose, onDone
   useEffect(() => {
     const el = player.current
     if (!el) return
-    if (sound && !quiet) void el.play().catch(() => enable(false))
-    else el.pause()
-  }, [sound, quiet])
-  // Auto-advance only after an explicit action. Never time a page of personal text.
-  const nextBeat = useEffectEvent(() => {
-    if (entering) set('tree')
-    else if (auto === 'sealed' && scene === 'wish') complete()
-    else if (auto === 'house') select('house')
-  })
+    if (!active || !sound) { el.pause(); return }
+    let stopped = false, frame = 0
+    if (!quiet) void el.play().catch(() => { if (!stopped) enable(false) })
+    const start = performance.now(), volume = el.volume
+    const fade = (t: number) => {
+      const fraction = Math.min(1, Math.max(0, (t - start) / 360))
+      el.volume = volume + ((quiet ? 0 : 1) - volume) * fraction
+      if (fraction < 1) frame = requestAnimationFrame(fade)
+      else if (quiet) el.pause()
+    }
+    frame = requestAnimationFrame(fade)
+    return () => { stopped = true; cancelAnimationFrame(frame) }
+  }, [sound, quiet, active, music.src, enable])
+  // The door animation ends at the tree. Every toy, including the finale,
+  // waits for a deliberate tap.
   useEffect(() => {
-    if (!entering && (!auto || (auto === 'sealed' && scene !== 'wish'))) return
-    const delay = entering ? 1570 : auto === 'sealed' ? 4500 : 2950
+    if (!entering) return
     let timer: number
     const schedule = () => {
       window.clearTimeout(timer)
-      if (!document.hidden) timer = window.setTimeout(nextBeat, delay)
+      if (!document.hidden) timer = window.setTimeout(() => set('tree'), 2040)
     }
     schedule()
     document.addEventListener('visibilitychange', schedule)
     return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', schedule) }
-  }, [auto, entering, scene])
+  }, [entering])
 
   function back() {
+    if (saving) return
+    if (onArchive && !menu && (scene === 'tree' || scene === 'cabin' || scene === 'end')) {
+      askExit(!exitCheck)
+      return
+    }
     if (menu) list(false)
     else if (scene === 'tree' || scene === 'cabin' || scene === 'end') onClose()
     else if (story) complete()
     else set('tree')
   }
-  useBack(true, onClose)
+  useBack(!exitCheck, back)
+  useBack(exitCheck, () => askExit(false))
   useBack(story || scene === 'house', back)
   useBack(menu, () => list(false))
   function select(id: Toy) {
-    advance(null)
     list(false)
     buzz(12)
+    if (id === 'house' && locked && !hint) cue('bell')
     tell(id === 'house' && locked)
-    if (id !== 'house' || !locked) set(id)
+    if (id === 'house') {
+      if (locked) return
+      if (!seen.includes(id)) mark([...seen, id])
+    }
+    set(id)
   }
   function complete() {
     const id = toys[index][0]
-    const fresh = !seen.includes(id)
-    if (fresh) mark([...seen, id])
-    advance(fresh && seen.length === 4 && !reduce ? 'house' : null)
+    if (!seen.includes(id)) mark([...seen, id])
+    if (id === 'album') warm(gift.album[0])
     buzz([12, 45, 16])
     set('tree')
   }
 
-  return createPortal(<MotionConfig reducedMotion="user"><div ref={focus} role="dialog" aria-modal aria-label="Новогодний подарок" className="ny" tabIndex={-1}
-    onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); back() } }}>
-    <div className="ny-stage">
+  const controls = <>
+      <button className="ny-close" aria-label={story || menu || scene === 'house' ? 'Назад' : 'Закрыть подарок'} onClick={back}>{story || menu || scene === 'house' ? '‹' : '×'}</button>
+      <button className="ny-sound" aria-label="Музыка" aria-pressed={sound} disabled={quiet} onClick={() => { if (!sound) start(); enable(!sound) }}>
+        <svg aria-hidden width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round">
+          <path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4" />
+          {!sound && <path d="M3 3l18 18" />}
+        </svg>
+      </button>
+  </>
+
+  return createPortal(<SoundCue.Provider value={cue}><MotionConfig reducedMotion="user"><div ref={focus} role="dialog" aria-modal aria-label="Новогодний подарок" className="ny" tabIndex={-1}
+    onPointerDownCapture={e => { if (scene === 'house' && sound && (e.target as Element).closest('.ny-hold')) start() }}
+    onClickCapture={e => {
+      if (sound && !(e.target as Element).closest('.ny-sound,.ny-close')) start()
+    }}
+    onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); if (!document.fullscreenElement) back() } }}>
+    <div className="ny-stage" data-scene={scene} inert={exitCheck}>
       {(!inside || entering) && <Exterior entering={entering} final={final} burst={scene === 'end'} />}
-      <div className={'ny-lens' + (entering ? ' arriving' : '') + (story ? ' focusing' : '') + (inside ? ' indoors' : '')}>
+      <div className={'ny-lens' + (entering ? ' arriving' : '') + (story ? ' focusing' : scene === 'house' ? ' to-house' : '') + (menu ? ' menu-open' : '') + (inside ? ' indoors' : '')}>
         <div className="ny-room" style={roomStyle} aria-hidden={scene !== 'tree' || menu} inert={scene !== 'tree' || menu}>
           {inside && <i className="ny-fire" />}
-          {inside && lights.map(([x, y], i) => <i className="ny-spark" key={i} style={{ ...styleAt(x, y), animationDelay: -i * .71 + 's' }} />)}
+          {inside && <Lights tree paused={story || menu} />}
           {inside && !entering && toys.map(([id, name, x, y, color, path], i) => <motion.button key={id}
             aria-label={name} aria-pressed={seen.includes(id)} aria-description={id === 'house' && locked ? 'Откроется после остальных пяти игрушек' : undefined}
-            className={'ny-toy' + (seen.includes(id) || (id === 'house' && !locked) ? ' lit' : '') + (id === 'house' && locked ? ' locked' : '') + (id === suggestion ? ' guide' : '') + (scene === id ? ' chosen' : '')}
-            initial={{ opacity: 0, scale: reduce ? 1 : .55 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: reduce || seen.length ? 0 : .06 + i * .11, duration: .42, ease }}
+            className={'ny-toy' + (seen.includes(id) ? ' lit' : '') + (id === 'house' && locked ? ' locked' : '') + (id === suggestion ? ' guide' : '') + (scene === id ? ' chosen' : '')}
+            initial={{ opacity: 0, y: reduce ? 0 : -14, scale: reduce ? 1 : .82 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ delay: reduce || seen.length ? 0 : i * .105, duration: reduce ? 0 : .62, ease }}
             style={{ ...styleAt(x, y), '--bauble': color, '--delay': -i * .9 + 's' } as CSSProperties}
             onClick={() => select(id)}>
-            <span><svg viewBox="0 0 24 24" aria-hidden><path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+            <span aria-hidden>
+              <i className="ny-filigree" />
+              <svg viewBox="0 0 24 24"><path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <i className="ny-reflection" />
+            </span>
           </motion.button>)}
         </div>
       </div>
       {entering && <div className="ny-flash" />}
       <AnimatePresence mode="wait">
         {scene === 'cabin' && <motion.div key="outside" className="ny-front" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .5 }}>
+          <Signature />
           <div className="ny-intro">
             <div className="ny-kicker">Новый год · 2027</div>
             <h1>Ещё один год<br /><em>с тобой</em></h1>
@@ -209,51 +287,82 @@ export function Winter({ gift, storage, assets, preview = false, onClose, onDone
         </motion.div>}
         {scene === 'tree' && !menu && <motion.div key="tree" className="ny-front ny-tree" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <div className="ny-caption" aria-live="polite">
-            <h2>{locked ? seen.length ? 'Что откроем дальше?' : 'Мы дома' : 'Домик зажёгся'}</h2>
-            <p>{!locked ? auto === 'house' ? 'А вот и последний сюрприз…' : guidance.house : hint ? 'Домик загорится, когда ты откроешь пять игрушек.' : seen.length ? guidance[suggestion] : 'Выбери один из пяти шаров. В каждом — частичка нашего года.'}</p>
+            <h2>{locked ? seen.length ? 'Что откроем дальше?' : 'Мы дома' : seen.includes('house') ? 'Мы дома' : 'Последний сюрприз'}</h2>
+            <p>{!suggestion ? guidance.house : hint ? 'Сначала открой все пять шаров, а потом коснись домика.' : seen.length ? guidance[suggestion] : 'Выбери один из пяти шаров. В каждом — частичка нашего года.'}</p>
           </div>
-          <button className="ny-picker" onClick={() => { advance(null); tell(false); list(true) }}>
-            <span>{locked ? 'Открыто ' + seen.length + ' из 5' : 'Все игрушки открыты'} <b>⌃</b></span>
-            <i>{toys.slice(0, 5).map(([id]) => <i key={id} className={seen.includes(id) ? 'on' : ''} />)}</i>
+          <button className="ny-picker" onClick={() => { tell(false); list(true) }}>
+            <span>{locked ? 'Открыто ' + seen.length + ' из 5' : seen.includes('house') ? 'Все игрушки открыты' : 'Все шары открыты'} <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden><path d="M2 8l5-5 5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+            <i aria-hidden>{toys.slice(0, 5).map(([id]) => <i key={id} className={seen.includes(id) ? 'on' : ''} />)}</i>
           </button>
         </motion.div>}
-        {(story || menu) && <motion.div className="ny-overlay" key={menu ? 'menu' : scene} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: .24 } }} transition={{ delay: reduce || menu ? 0 : .32, duration: .38 }}>
-          <motion.div className="ny-inner" initial={{ y: 20 }} animate={{ y: 0 }} transition={{ ease, delay: reduce || menu ? 0 : .36, duration: .52 }}>
+        {(story || menu) && <motion.div className={story ? sceneStyles[scene] : 'ny-overlay'} key={menu ? 'menu' : scene} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: .24 } }} transition={{ delay: reduce || menu ? 0 : .32, duration: .38 }}>
+          <motion.div className="ny-inner" initial={{ transform: 'translateY(20px)' }} animate={{ transform: 'translateY(0px)' }} transition={{ ease, delay: reduce || menu ? 0 : .36, duration: .52 }}>
             {menu ? <>
               <h2>На ёлке</h2>
-              {toys.map(([id, name]) => <button key={id} className="ny-choice" onClick={() => select(id)} disabled={id === 'house' && locked}>
-                {name}<span>{seen.includes(id) ? '✦' : id === 'house' && locked ? 'В финале' : '→'}</span>
-              </button>)}
+              <div className="ny-choices">
+                {toys.map(([id, name, , , color, path]) => <button key={id} className="ny-choice"
+                  aria-pressed={seen.includes(id)} onClick={() => select(id)} disabled={id === 'house' && locked}>
+                  <i style={{ '--bauble': color } as CSSProperties}>
+                    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
+                  </i>
+                  {name}
+                  <span aria-hidden>{seen.includes(id) ? '✓' : id === 'house' && locked ? 'В финале' : '→'}</span>
+                </button>)}
+              </div>
+              {document.fullscreenEnabled && <button className="ny-link ny-expand" onClick={() => {
+                if (document.fullscreenElement === focus.current) void document.exitFullscreen().catch(() => {})
+                else void focus.current?.requestFullscreen().catch(() => {})
+                list(false)
+              }}><svg aria-hidden width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+                <span>На весь экран</span><span>Выйти из полного экрана</span>
+              </button>}
             </> : <>
-              {story && <header className="ny-story-title">
-                <h2>{storyTitles[scene]}</h2>
-                {scene !== 'wish' && <p>{scene === 'album' && gift.album.length < 2 ? 'Один из тех моментов, которые хочется запомнить.' : prompts[scene]}</p>}
+              {scene === 'wish' && controls}
+              {(scene === 'album' || scene === 'notes') && <header className="ny-story-title">
+                <h2>{scene === 'album' && gift.albumTitle
+                  ? titleBreak > 0 ? <><small>{gift.albumTitle.slice(0, titleBreak + 1)}</small>{gift.albumTitle.slice(titleBreak + 2)}</> : gift.albumTitle
+                  : storyTitles[scene]}</h2>
+                {scene !== 'notes' && !(scene === 'album' && gift.albumTitle) && <p>{scene === 'album' && gift.album.length < 2 ? 'Один из тех моментов, которые хочется запомнить.' : prompts[scene]}</p>}
               </header>}
-              {scene === 'album' && <Album gift={gift} assets={assets} />}
-              {scene === 'stats' && <Recap stats={gift.stats} />}
-              {scene === 'notes' && <Notes notes={gift.notes} />}
-              {scene === 'letter' && <Letter gift={gift} assets={assets} />}
-              {scene === 'wish' && <Wish gift={gift} preview={preview} owner={admin && !preview} sealed={sealed || !!gift.sealed} onSeal={() => { seal(true); onSeal?.(); if (!reduce) advance('sealed') }} />}
-              <button className="ny-link" onClick={complete}>{scene === 'wish' && (!admin || preview) && !sealed && !gift.wishes && !gift.sealed ? 'Загадаю позже' : 'Вернуться к ёлке'} <b>→</b></button>
+              {scene === 'album' && <Album gift={gift} assets={buffer} warm={warm} onSound={setFilmSound} onComplete={complete} />}
+              {scene === 'stats' && <Year gift={gift} onComplete={complete} />}
+              {scene === 'notes' && <Notes notes={gift.notes} onComplete={complete} />}
+              {scene === 'letter' && <Letter onPlaying={setNarrating} gift={gift} assets={assets} onComplete={complete} />}
+              {scene === 'wish' && <Wish draft={wishDraft} onChange={writeWish} onComplete={complete}
+                gift={gift} preview={!!preview} together={!!onArchive} owner={admin && !preview}
+                wishes={result?.wishes} wishesAt={result?.wishesAt}
+                onReveal={preview ? choice => setPreviewWishes({ ...choice, reply: wishDraft.trim() }) : onReveal} />}
             </>}
           </motion.div>
         </motion.div>}
-        {final && <motion.div key="final" className="ny-overlay ny-final" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+        {final && <motion.div key="final" className="ny-overlay ny-final" data-scene={scene} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
           <div className="ny-inner">
-            <div className="ny-pair"><ProfileAvatar member={admin ? me : partner} /><ProfileAvatar member={admin ? partner : me} /></div>
+            {scene === 'house' && <div className="ny-pair"><ProfileAvatar member={admin ? me : partner} /><ProfileAvatar member={admin ? partner : me} /><i aria-hidden>♥</i></div>}
             {scene === 'house' ? <>
-              <h2>Ты мой домик</h2><p>{gift.finale}</p>
-              <p className="ny-whisper">Удерживай сердце, пока оно не наполнится светом.</p>
+              <h2>Ты мой домик</h2>
+              {gift.finale && <p className="ny-farewell">{gift.finale}</p>}
+              <p className="ny-whisper">{gift.finale ? 'Удерживай сердце' : 'Удерживай сердце, пока оно не наполнится светом.'}</p>
               <Heart finish={() => { buzz([30, 50, 50]); set('end') }} />
-            </> : <motion.div initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1 }}>
-              <h2>С Новым<br />2027 годом!</h2><p>Ты мой домик. ♡</p>
-              <motion.button className="ny-gold" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reduce ? 0 : 1.15 }} onClick={onDone}>{preview ? 'Завершить просмотр' : 'В наш дом'}</motion.button>
+            </> : <motion.div className="ny-curtain" initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1 }}>
+              <h2>{gift.fireworksTitle || <>С Новым<br />2027 годом!</>}</h2>
+              <Declaration text={gift.fireworksMessage || 'Ты мой домик. ♡'} />
+              {onArchive && <small className="ny-share-info">{previewWishes?.wishesAt ? 'Желания откроются через год после сохранения.' : wishDraft.trim() ? 'Незавершённое желание не сохранится.' : 'Подарок увидите только вы двое.'} После сохранения изменить подарок уже нельзя.</small>}
+              {archiveError && <p role="alert">{archiveError}</p>}
+              <button className="ny-gold" disabled={saving} onClick={finish}>{saving ? 'Сохраняем…' : onArchive ? 'Сохранить в Памяти' : preview ? 'Завершить просмотр' : 'В наш дом'}</button>
             </motion.div>}
           </div>
         </motion.div>}
       </AnimatePresence>
-      <button className="ny-close" aria-label={story || menu || scene === 'house' ? 'Назад' : 'Закрыть подарок'} onClick={back}>{story || menu || scene === 'house' ? '‹' : '×'}</button>
-      {music.src && <><audio ref={player} src={music.src} loop /><button className="ny-sound" aria-label="Музыка" aria-pressed={sound} disabled={quiet} onClick={() => enable(!sound)}>♫</button></>}
+      {music.src && <audio ref={player} src={music.src} loop />}
+      {scene !== 'wish' && controls}
     </div>
-  </div></MotionConfig>, document.body)
+    {exitCheck && <div className="ny-leave" role="alertdialog" aria-label="Выйти из показа?">
+      <section>
+        <h2>Выйти из показа?</h2>
+        <p>Подарок останется в черновиках.{(previewWishes || wishDraft) && ' Второе желание не сохранится.'}</p>
+        <button className="ny-gold" autoFocus onClick={() => askExit(false)}>Продолжить показ</button>
+        <button className="ny-link" onClick={onClose}>Выйти без сохранения</button>
+      </section>
+    </div>}
+  </div></MotionConfig></SoundCue.Provider>, document.body)
 }
