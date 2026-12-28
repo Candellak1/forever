@@ -229,10 +229,9 @@ function WallpaperPicker() {
   )
 }
 
-export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate }: {
+export function SettingsScreen({ onClose, focus, update, onUpdate }: {
   onClose: () => void
   focus?: 'wallpaper' | 'updates'
-  onPreviewGift: () => void
   update: AppUpdate
   onUpdate: () => void
 }) {
@@ -334,7 +333,7 @@ export function SettingsScreen({ onClose, focus, onPreviewGift, update, onUpdate
           <small>Сделано с любовью. Только для нас двоих.</small>
         </footer>
       </div>
-      <AnimatePresence>{managing && <AdminScreen key="admin" onClose={() => setManaging(false)} onPreviewGift={onPreviewGift} />}</AnimatePresence>
+      <AnimatePresence>{managing && <AdminScreen key="admin" onClose={() => setManaging(false)} />}</AnimatePresence>
     </motion.section>
   )
 }

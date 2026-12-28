@@ -198,7 +198,7 @@ function House({ prefs }: { prefs: Prefs }) {
               </div>
             </>
           )}
-          <AnimatePresence>{settings && <SettingsScreen key="settings" update={update} onUpdate={install} focus={settings === 'all' ? undefined : settings} onClose={() => setSettings(false)} onPreviewGift={() => { setSettings(false); setStage('gift') }} />}</AnimatePresence>
+          <AnimatePresence>{settings && <SettingsScreen key="settings" update={update} onUpdate={install} focus={settings === 'all' ? undefined : settings} onClose={() => setSettings(false)} />}</AnimatePresence>
           <GestureOverlay />
           <LetterReader />
           {chat.paused && chat.admin && (

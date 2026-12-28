@@ -1257,21 +1257,6 @@ export const deleteAdminFile = (id: string) => api(`/api/admin/files/${id}`, { m
 export const snapshotNow = () => api<{ autoBackupAt: number }>('/api/admin/snapshot', { method: 'POST', body: '{}' })
 export const adminStatus = () => api<AdminStatus>('/api/admin/status')
 
-export async function saveGift(gift: { title: string; lead: string; letter: string[]; signature: string; photo?: Blob | null; photoMediaId?: string }) {
-  let photoMediaId = gift.photo === null ? undefined : gift.photoMediaId
-  if (gift.photo) photoMediaId = (await api<{ mediaId: string }>('/api/media', { method: 'POST', body: gift.photo, headers: { 'content-type': gift.photo.type.split(';')[0], 'x-forever-operation': uid() } })).mediaId
-  const { gift: saved } = await api<{ gift: GiftLetter }>('/api/admin/gift', { method: 'PUT', body: JSON.stringify({ title: gift.title, lead: gift.lead, letter: gift.letter, signature: gift.signature, photoMediaId }) })
-  set({ gift: saved })
-  safeSet(GIFT_CACHE, JSON.stringify(saved))
-  return saved
-}
-
-export async function resetGift() {
-  await api('/api/admin/gift', { method: 'DELETE' })
-  set({ gift: null })
-  try { localStorage.removeItem(GIFT_CACHE) } catch { /* нет хранилища */ }
-}
-
 export async function setPaused(paused: boolean) {
   await api('/api/admin/pause', { method: 'PUT', body: JSON.stringify({ paused }) })
   set({ paused })

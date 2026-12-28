@@ -27,20 +27,6 @@
 }
 .admin-field textarea { resize: vertical; min-height: 12rem; }
 .admin-field :is(input, textarea):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.admin-count { justify-self: end; font-size: 12px; color: var(--muted); }
-.admin-count.long { color: var(--accent); }
-.admin-photo { display: flex; align-items: center; gap: 12px; }
-.admin-photo img,
-.admin-photo-wait {
-  width: 72px;
-  height: 72px;
-  flex: none;
-  object-fit: cover;
-  border-radius: 10px;
-  background: var(--pill);
-  box-shadow: var(--shadow);
-}
-.admin-photo > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .admin-row span, .admin-line span { display: grid; gap: 2px; text-align: left; }
 .admin-row small, .admin-line small { font-size: 13px; color: var(--muted); line-height: 1.35; }
